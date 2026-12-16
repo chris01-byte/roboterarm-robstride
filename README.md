@@ -1,0 +1,50 @@
+# roboterarm-robstride
+
+Gemeinsames Arm-Repo für zwei Roboter: Amadeus ([Roboter_ws](https://github.com/chris01-byte/Roboter_ws)) und [HomeMy](https://github.com/chris01-byte/HomeMy). Hier liegt alles, was zum Arm selbst gehört. Was vom einzelnen Roboter abhängt, bleibt im jeweiligen Roboter-Repo.
+
+**Stand:** Gerüst. Noch kein Code, noch kein Motor-Test. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
+
+## Der Arm
+
+| Teil | Ausführung |
+| --- | --- |
+| Gelenke J1 bis J4 | RobStride RS02 |
+| Gelenke J5 und J6 | RobStride RS00 |
+| Getriebe | J2 mit zusätzlichem 5:1-Getriebe, alle anderen Gelenke direkt |
+| Bus der Motoren | CAN 2.0 mit 1 Mbit/s |
+| Greifer | 0 bis 85 mm, DYNAMIXEL XL330-M077-T an eigenem TTL-Bus |
+| Handkamera | Orbbec Gemini 305 am Greifer |
+| Dauer-Nutzlast | 0,85 kg am Greifpunkt, gerechnet und noch nicht gemessen |
+
+## Was hierher gehört
+
+| Dieses Repo | Je Roboter-Repo |
+| --- | --- |
+| Treiber für RobStride-Motoren und Greifer | Anbaulage des Arms am Roboter |
+| Armmodell mit Greifer und Handkamera | Körpermodell des Roboters für die Kollision |
+| Bahnplanung | Feste Haltungen, Suchblicke und Hub |
+| Werkzeuge für die Kalibrierung | Lage der Kopfkamera |
+| Sehen und Greifen mit der Handkamera | Not-Halt und Stromversorgung |
+| Schnittstellen und Tests | Ablauf im Verhaltensbaum |
+
+Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen nur Vorlagen und künstliche Testdaten.
+
+## Aufbau
+
+| Pfad | Inhalt | Stand |
+| --- | --- | --- |
+| `docs/` | Masterplan und Entscheidungen | vorhanden |
+| `contracts/` | Schnittstellen: Gelenke, Zustände, Aktionen | ab Meilenstein A1 |
+| `src/` | ROS-2-Pakete | ab Meilenstein A1 |
+
+## Einbinden in einen Roboter
+
+Jeder Roboter bindet dieses Repo in einer festen Version über eine `.repos`-Datei ein. Ein Beispiel folgt mit dem ersten Paket.
+
+## Sicherheit
+
+Der Arm ist ein Aktor. Es gelten die Regeln in [`AGENTS.md`](AGENTS.md): keine Bewegung ohne ausdrückliche Freigabe einer anwesenden Person.
+
+## Lizenz
+
+Noch nicht festgelegt.

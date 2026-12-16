@@ -1,0 +1,231 @@
+# Masterplan Arm und Greifen
+
+Abzug vom 16.12.2026.
+
+Der Arm lernt das Greifen in vier Abschnitten mit 29 Meilensteinen: Fundament, Kalibrieren mit der Gemini, Greifen im Stand und die ganze Kette von der OAK bis zum Griff. Der kürzeste Weg zum ersten Griff führt über Abschnitt A, B1 bis B5 und C1 bis C5.
+
+## Ziele und Leitgedanke
+
+Der Plan hat zwei Ziele:
+
+1. **Kalibrieren:** Der Arm wird mit der Handkamera Gemini 305 eingemessen.
+2. **Greifen:** Der Arm greift Gegenstände, die die OAK-D-S2 vorher erkannt hat, nachdem sich der Roboter davor aufgestellt hat.
+
+Der Plan folgt sechs Grundsätzen:
+
+- **Die Gemini führt den Griff, die OAK bringt nur in die Nähe.** Die OAK sieht eine 0,75 m hohe Tischplatte erst 0,79 m hinter der Tischkante. Der Arm reicht 0,40 m weit.
+- **Genauigkeit:** Gemini zu Greifer 3 mm, OAK zu Arm 10 mm.
+- **Erst sehen, dann bewegen, dann greifen.** Jeder Meilenstein läuft in bis zu drei Stufen: gerechnet, ohne Bewegung, beaufsichtigt.
+- **Bewegung nur mit Freigabe.** Kein Motor wird ohne die ausdrückliche Freigabe einer anwesenden Person freigegeben.
+- **Ein Arm, zwei Roboter.** Amadeus und HomeMy bekommen denselben Arm. Der Arm-Code liegt in einem eigenen Repo.
+- **Erst der rechte Arm.** Der linke wiederholt danach A2 bis B8.
+
+Die drei Stufen bedeuten:
+
+| Stufe | Bedeutung |
+| --- | --- |
+| Gerechnet | Rechnung, Simulation oder künstliche Daten, keine Hardware |
+| Ohne Bewegung | echte Hardware eingeschaltet, kein Motor freigegeben |
+| Beaufsichtigt | begrenzte Bewegung, von einer anwesenden Person freigegeben |
+
+## Entscheidungen
+
+Seit dem 16.12.2026 steht fest:
+
+| Thema | Entscheidung |
+| --- | --- |
+| Reihenfolge | Erst Greifen im Stand nur mit der Gemini, danach OAK und Fahrt |
+| Erste Gegenstände | Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch |
+| Tiefe für den Griff | Kommt in beiden Robotern von der Gemini |
+| Fokus der OAK | Die Farbkamera wird auf einen festen Wert gestellt |
+| Ort des Codes | Eigenes Arm-Repo, das beide Roboter einbinden |
+| Antrieb des Arms | J2 mit 5:1-Getriebe, J3 ohne Getriebe |
+| Nutzlast | 0,85 kg dauerhaft am Greifpunkt, zusätzlich zu Greifer und Kamera |
+
+Empfohlen, aber noch nicht bestätigt:
+
+| Thema | Empfehlung |
+| --- | --- |
+| Bahnplanung | MoveIt 2 mit dem Pilz-Planer, OMPL nur als Ausweg |
+| CAN unter Linux | Ein SocketCAN-Adapter nach CANable-Art für beide Roboter. Das RobStride-Board bleibt für das PC-Programm von RobStride |
+| Fertiger Motortreiber | Den freien Treiber robstride_ros2 prüfen, bevor ein eigener entsteht |
+
+Die Entscheidung zur Tiefe ändert eine frühere Festlegung. Im HomeMy-Repo steht seit dem 31.08.2026, dass die Tiefe für den Griff von der OAK kommt. Dieser Text ist noch nicht angepasst.
+
+## Bestand
+
+Für beide Ziele gibt es Vorarbeit, aber noch keinen Treiber und keinen Motor-Test.
+
+Vorhanden:
+
+- **Arm-Bericht, Nachträge 6 bis 14:** Gelenkgrenzen, feste Haltungen (Ruhe, Fahr, Trage, Bereit), Suchblicke der Gemini, Kalibrieraufbau mit Wandbrett und 24 Lagen, Nonius für J2, Anschlag für J3.
+- **Greifer:** fertig konstruiert. Die Unterlagen liegen im HomeMy-Repo im Branch `claude/robotergreifer` unter `hardware/gripper/85mm-xl330`.
+- **Roboter_ws (Amadeus):** der Ablauf „Holen und Ablegen“ als Verhaltensbaum, die OAK-Erkennung mit 3D-Lage, die Navigation und ein ungetestetes Kalibrierpaket für eine fest montierte Kamera.
+- **Fremde Bausteine:** ein freier ROS-2-Treiber für RobStride-Motoren, noch ungeprüft.
+
+Es fehlt:
+
+- Motor-Tests. Bisher wurde kein Motor am Bus gelesen.
+- Treiber für Greifer und Gemini und ein geprüfter Treiber für die Motoren.
+- Das Modell des echten Arms und die Bahnplanung.
+- Die Berechnung von Standplatz und Griff und die Feinerkennung mit der Gemini.
+- Echte Arm-Dienste. Im Verhaltensbaum sind sie bisher Attrappen.
+
+Der Greifer in Zahlen:
+
+| Merkmal | Wert |
+| --- | --- |
+| Antrieb | DYNAMIXEL XL330-M077-T, 5 V mit mindestens 2 A |
+| Bus | TTL, über U2D2 oder OpenRB-150 |
+| Öffnung | 0 bis 85 mm, die Finger bleiben parallel |
+| Spindel | Tr8×2, hält ohne Strom, 6,33 Umdrehungen für den vollen Hub |
+| Greifkraft | 27 bis 30 N je Finger bei 1,0 A |
+| Zeit für den vollen Hub | 5 bis 8 s |
+| Referenz | Fahrt gegen den Anschlag AUF mit 200 bis 300 mA |
+| Fingerspitzen | wandern beim Öffnen um 10,5 mm |
+| Masse | etwa 0,27 kg, geschätzt |
+
+## Aufteilung der Repos
+
+Der Arm hat ein eigenes Repo. Amadeus und HomeMy binden es in einer festen Version ein, so wie Roboter_ws heute LiDAR und SLAM einbindet.
+
+| Gemeinsames Arm-Repo | Je Roboter-Repo |
+| --- | --- |
+| Treiber für RobStride-Motoren und Greifer | Anbaulage des Arms am Roboter |
+| Armmodell mit Greifer und Gemini | Körpermodell des Roboters für die Kollision |
+| Bahnplanung | Feste Haltungen, Suchblicke und Hub |
+| Werkzeuge für die Kalibrierung | Lage der OAK |
+| Sehen und Greifen mit der Gemini | Not-Halt und Stromversorgung |
+| Schnittstellen und Tests | Ablauf im Verhaltensbaum |
+
+Zwei Regeln gelten für alle drei Repos:
+
+- Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter.
+- Kamerabilder, Karten, Wohnungsdaten und Zugangsdaten kommen in kein Repo.
+
+Gelenkgrenzen, Haltungen und Suchblicke aus dem Arm-Bericht gelten bisher nur für den Körper des HomeMy. Für den Amadeus müssen sie neu gerechnet werden.
+
+## Abschnitt A: Fundament
+
+Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und sich nur mit Freigabe bewegt. Beide Ziele bauen darauf auf.
+
+| Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
+| --- | --- | --- | --- | --- |
+| A1 | **Arm-Repo, Schnittstellen und Testgerüst.** Repo anlegen, Regeln und Verträge festschreiben: Gelenknamen, Nullstellung, Grenzen, Zustände, Aktionen. Eine CAN-Attrappe für Tests. | Alle Tests laufen ohne Hardware. Kein Test öffnet einen echten Bus. | Gerechnet | In Arbeit |
+| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | Offen |
+| A3 | **Armmodell.** Achsen, Grenzen, Greifpunkt, Kameralage und Kollisionskörper aus der STEP-Datei. Je Roboter kommen Anbaulage und Körper dazu. | Der von Hand bewegte Arm deckt sich am Bildschirm mit dem echten. | Ohne Bewegung | Offen |
+| A4 | **Sicherheitskette.** Not-Halt, der den Motorstrom trennt. Freigabe, Momenten- und Geschwindigkeitsgrenzen im Motor, Softgrenzen. Verhalten bei Busausfall und Stromausfall. | Alle Fehlertests sind bestanden, erst mit der Attrappe, dann am Arm. | Gerechnet, dann ohne Bewegung | Offen |
+| A5 | **Einzelachsen.** Jede Achse einzeln mit kleiner Momentengrenze bewegen. Richtung, Regelart und Grenzen festhalten. J3 hat seinen Anschlag. | Sechs Achsprotokolle liegen vor. Die Haltemomente passen zu Nachtrag 14. | Beaufsichtigt | Offen |
+| A6 | **Feste Haltungen.** Fahrten zwischen Ruhe, Fahr, Trage, Bereit und Suchblick in der geprüften Reihenfolge. | 20 Runden ohne Fehler. Die Motortemperaturen bleiben im Rahmen. | Beaufsichtigt | Offen |
+| A7 | **Greifer.** Dynamixel-Treiber, Referenzfahrt, Öffnungsweite, Kraftgrenze über den Strom, Erkennung „gegriffen“. | Öffnungsweite auf 1 mm. Die Greifkraft ist begrenzt und gemessen. | Ohne Bewegung, dann beaufsichtigt | Offen |
+| A8 | **Gemini.** Treiber, Einstellung für den Nahbereich, Kabel durch den Arm. | 30 Minuten Dauerlauf mit bewegtem Kabel. Die Tiefe misst ab 50 mm. | Ohne Bewegung | Offen |
+| A9 | **Bahnplanung.** Kollisionsmodell von Arm, Roboter und Tisch. Ziele im Raum anfahren. | Ziele werden kollisionsfrei angefahren oder abgelehnt. | Gerechnet, dann beaufsichtigt | Offen |
+
+A7 und A9 können neben Abschnitt B laufen. Die Kalibrierung braucht weder Greifer noch Bahnplanung, nur feste, vorab geprüfte Lagen.
+
+## Abschnitt B: Kalibrieren mit der Gemini
+
+Abschnitt B misst ein, wo die Gemini am Greifer sitzt und wo die Gelenke ihre Nullpunkte haben. Das Ziel sind 3 mm zwischen Kamera und Greifpunkt.
+
+| Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
+| --- | --- | --- | --- | --- |
+| B1 | **Nullpunkte mechanisch.** Jedes Gelenk mit Neigungsmesser oder Absteckbohrung ausrichten. Die Werte kommen in die Kalibrierdatei. | 0,2° je Gelenk, dreimal wiederholt. | Ohne Bewegung | Offen |
+| B2 | **Kamera und Brett prüfen.** Ein Brett mit Schachbrett-Marken (ChArUco, 200 × 150 mm) steif aufziehen und das Feldmaß nachmessen. Die Werkswerte der Gemini prüfen. | Brettecken auf 1 Bildpunkt, Tiefe auf 2 %. | Ohne Bewegung | Offen |
+| B3 | **Rechenweg am Schreibtisch.** Programm für Aufnahme und Ausgleichsrechnung. Es bestimmt gemeinsam die Lage der Kamera am Greifer, die Lage des Bretts und die Nullpunkte von J2 bis J5. Dazu die 24 Lagen mit geprüften Wegen. | Die Rechnung findet eingebaute Fehler in künstlichen Daten wieder. | Gerechnet | Offen |
+| B4 | **24 Lagen aufnehmen.** Der Roboter steht vor dem Wandbrett, Brettmitte 1,13 m über dem Boden. Jede Lage aus derselben Richtung anfahren, 2 s stillstehen, 8 Bilder mitteln. | 24 gültige Aufnahmen. | Beaufsichtigt | Offen |
+| B5 | **Ausgleichsrechnung und Abnahme.** Rechnen und das Ergebnis in die Kalibrierdatei schreiben. Die alte Datei bleibt als Rückfall. | Restfehler höchstens 1,5 Bildpunkte. Eine Brettecke wird auf 3 mm getroffen. | Gerechnet, dann beaufsichtigt | Offen |
+| B6 | **OAK zum Arm.** Den Fokus der OAK auf den Wert der Werkskalibrierung festlegen. Die OAK nimmt dasselbe Brett auf, 20 Bilder gemittelt. | Eine Marke am Greifer liegt in 5 Stellungen auf 10 mm richtig. | Ohne Bewegung, dann beaufsichtigt | Offen |
+| B7 | **Hubachse.** Je 6 Lagen bei 120 und 250 mm Hub. Nur für Roboter mit Hub. | Die Brettlage stimmt aus drei Hubhöhen auf 3 mm überein. | Beaufsichtigt | Offen |
+| B8 | **Schnelltest vor der Arbeit.** Eine Prüfmarke am Roboter aus drei Lagen ansehen. Dazu die Liste der Auslöser für eine neue Einmessung. | Die Marke liegt auf 3 mm richtig. Sonst wird nicht gegriffen. | Beaufsichtigt | Offen |
+
+Mit 24 Lagen sind am Wandbrett gerechnet 1,4 mm zu erwarten. B6 und B7 werden erst für Abschnitt D gebraucht, B8 gehört vor die Serie in C6.
+
+## Abschnitt C: Greifen im Stand
+
+In Abschnitt C greift der Arm Gegenstände vom Tisch, während der Roboter von Hand an die Tischkante gestellt ist. OAK und Fahrt sind noch nicht beteiligt.
+
+| Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
+| --- | --- | --- | --- | --- |
+| C1 | **Aufgabe festlegen.** Drei Gegenstände, Tisch 0,75 m, Griffrichtung und Fehlerbudget. Die Gegenstände stehen fest: Dose, Becher und Schachtel bis 65 mm Breite. | Griffrichtung und Fehlerbudget sind im Masterplan eingetragen. | Gerechnet | In Arbeit |
+| C2 | **Sehen.** Tischebene finden, Gegenstände trennen, Lage und Breite bestimmen. Erst mit künstlichen Tiefenbildern, dann mit der Kamera auf einem Stativ. | Die Lage der Gegenstände stimmt auf 5 mm. | Gerechnet, dann ohne Bewegung | Offen |
+| C3 | **Griff berechnen.** Regeln je Gegenstand: Öffnungsweite, Vorposition, Zustellrichtung. Prüfung auf Erreichbarkeit und Kollision. Das Wandern der Fingerspitzen ist eingerechnet. | In der Simulation besteht kein Vorschlag mit Kollision die Prüfung. | Gerechnet | Offen |
+| C4 | **Hinsehen, annähern, neu messen.** Aus dem Suchblick auf 15 bis 25 cm heranfahren, neu messen, Vorposition anfahren. Noch ohne Zugreifen. | Der Greifpunkt steht an 20 Plätzen auf 3 mm vor dem Gegenstand. | Beaufsichtigt | Offen |
+| C5 | **Erster Griff.** Gerade zustellen, mit Kraftgrenze schließen, 30 mm anheben, prüfen, in die Trage-Haltung fahren. | 10 von 10 Griffen mit einem Gegenstand an einem Platz. | Beaufsichtigt | Offen |
+| C6 | **Serie und Fehlerfälle.** Drei Gegenstände an zehn Plätzen, je dreimal. Dazu die Fehlerfälle: nichts gefunden, nicht erreichbar, Gegenstand verloren, Not-Halt mitten im Griff. | 90 Griffe mit mindestens 90 % Erfolg. Jeder Fehler endet im Halt. | Beaufsichtigt | Offen |
+
+Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe. Jede Bewegung gibt eine anwesende Person frei.
+
+## Abschnitt D: Von der OAK bis zum Griff
+
+Abschnitt D verbindet die Erkennung der OAK, die Fahrt zum Tisch und den Griff zu einem Ablauf. Er braucht eine fahrende Basis mit Navigation.
+
+| Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
+| --- | --- | --- | --- | --- |
+| D1 | **OAK merkt sich Gegenstand und Tisch.** Die Lage kommt aus der ganzen Fläche des Gegenstands statt aus einem Bildpunkt. Mehrere gleiche Gegenstände bleiben getrennt. Die Lage gilt zum Roboter, nicht zur Karte. Dazu Tischkante und Tischhöhe. | Lage auf 5 cm. Gleiche Gegenstände sind unterscheidbar. | Gerechnet, dann ohne Bewegung | Offen |
+| D2 | **Standplatz berechnen.** Aus Gegenstand und Tischkante folgt, wo der Roboter stehen muss und wie hoch der Hub steht. | Nach dem Anfahren liegt der Gegenstand im Greiffeld. Sonst wird die Aufgabe abgelehnt. | Gerechnet | Offen |
+| D3 | **Anfahren in zwei Schritten.** Halt 0,5 m vor dem Tisch, Arm in den ersten Suchblick, dann an die Tischkante. Der Arm bewegt sich nur bei stehendem Roboter. | In 19 von 20 Anfahrten liegt der Gegenstand im Bild der Gemini. | Beaufsichtigt | Offen |
+| D4 | **Wiederfinden.** Die Gemini ordnet den gemerkten Gegenstand ihrem eigenen Bild zu. | Der richtige Gegenstand wird zugeordnet. Bei Zweifel wird nicht gegriffen. | Beaufsichtigt | Offen |
+| D5 | **Ganze Kette.** Fahren, suchen, greifen und tragen laufen im Verhaltensbaum mit echten Diensten statt Attrappen. | Drei Läufe hintereinander ohne Eingriff. | Beaufsichtigt | Offen |
+| D6 | **Abnahme.** 30 Läufe an drei Tischplätzen. | Mindestens 80 % Erfolg, keine Kollision. | Beaufsichtigt | Offen |
+
+Am Amadeus sind Navigation und OAK-Erkennung schon vorhanden. Am HomeMy sind Fahrbasis und Navigation noch nicht in Betrieb.
+
+## Reihenfolge
+
+Der erste Griff braucht weder OAK noch Fahrt.
+
+```mermaid
+flowchart LR
+    A["A Fundament<br/>A1 bis A6, A8"] --> B["B Kalibrieren<br/>B1 bis B5"]
+    B -->|"Abnahme B5: auf 3 mm"| C["C Greifen im Stand<br/>C1 bis C5"]
+    A --> N["A7 Greifer<br/>A9 Bahnplanung"] --> C
+    C -->|"Erster Griff: 10 von 10"| D["D OAK bis Griff<br/>D1 bis D6"]
+    B --> M["B6 bis B8<br/>OAK, Hub, Schnelltest"] --> D
+    D -->|"30 Läufe"| K(["Ganze Kette"])
+```
+
+Der kürzeste Weg zum ersten Griff führt durch Abschnitt A, die Meilensteine B1 bis B5 und C1 bis C5. A7 und A9 laufen neben der Kalibrierung. B6 bis B8 und Abschnitt D folgen danach und brauchen OAK, Hub und eine fahrende Basis.
+
+Der nächste Schritt ist A1 und A2: Schnittstellen festschreiben und einen Motor am Tisch nur lesen.
+
+## Voraussetzungen und Regeln
+
+Vier Dinge müssen außerhalb dieses Plans vorhanden sein:
+
+| Voraussetzung | Gebraucht für |
+| --- | --- |
+| Strom und Not-Halt für den Arm. Die Stromverteilung des HomeMy ist noch nicht gebaut. Bis dahin reicht ein Labornetzteil mit Strombegrenzung und ein Not-Aus in der Zuleitung. | ab A2 |
+| Rechner mit ROS 2: Jetson mit Humble im Amadeus, Linux-PC im HomeMy. Humble läuft im Mai 2027 aus. | ab A1 |
+| Adapter: SocketCAN-Adapter für die Motoren, U2D2 oder OpenRB-150 für den Greifer. | A2 und A7 |
+| Hub, OAK am Roboter, Fahrbasis und Navigation. | B7, B6 und Abschnitt D |
+
+Für jeden Meilenstein gelten fünf Regeln:
+
+- Keine Bewegung ohne ausdrückliche Freigabe einer anwesenden Person. Einschalten, Neustart und Fehlerbehebung geben nie von selbst frei.
+- Erst gerechnet, dann ohne Bewegung, dann begrenzt und beaufsichtigt.
+- Zugangsdaten, Wohnungsdaten, Kamerabilder, Karten und Aufzeichnungen kommen in kein Repo.
+- Änderungen an Sicherheit, Sensoren und Kalibrierung laufen einzeln und haben einen Rückfallweg.
+- Fällt der Strom aus, fallen J2, J4 und J6 in die Hängestellung. Der Bereich unter dem Arm bleibt bei Tests frei.
+
+## Offene Punkte
+
+- [x] Arm-Repo anlegen und benennen.
+- [ ] Festlegen, welcher Roboter den Arm zuerst bekommt, und klären, ob er am Amadeus so sitzt wie am HomeMy.
+- [ ] ROS-Version des HomeMy-PCs nennen und ob er eine NVIDIA-Grafikkarte hat.
+- [ ] Empfehlungen zu Bahnplanung und CAN-Adapter bestätigen oder ändern.
+- [ ] Den freien Treiber robstride_ros2 prüfen: Liest er beide Encoder, setzt er Grenzen, was tut er bei Busausfall?
+- [ ] Die Festlegung vom 31.08.2026 im HomeMy-Repo anpassen: Tiefe für den Griff von der Gemini.
+- [ ] Servo-Maße des Greifers am echten Servo nachmessen, wie es die README des Greifers verlangt.
+- [ ] Aus dem Arm-Bericht: Anschlag für J3 bauen, Schultern 20 mm nach außen setzen, Arm mit der Küchenwaage nachmessen.
+- [ ] Lizenz dieses Repos festlegen.
+
+## Quellen
+
+- Arm-Bericht (Konstruktionsprüfung mit den Nachträgen 6 bis 14), liegt nicht in diesem Repo
+- Greifer: [HomeMy, Branch claude/robotergreifer](https://github.com/chris01-byte/HomeMy/tree/claude/robotergreifer/hardware/gripper)
+- Bestehender Ablauf und Kalibrierkonzept: [Roboter_ws](https://github.com/chris01-byte/Roboter_ws)
+- RobStride zum eigenen USB-CAN-Modul unter Ubuntu: [robstride_ros_sample](https://github.com/RobStride/robstride_ros_sample)
+- Freier Motortreiber: [robstride_ros2](https://github.com/s2015-turtle/robstride_ros2)
+- Bahnplanung: [MoveIt 2](https://github.com/moveit/moveit2)
+- Fester Fokus der OAK: [Luxonis-Beispiel rgb_depth_aligned.py](https://github.com/luxonis/depthai-python/blob/main/examples/StereoDepth/rgb_depth_aligned.py) und [Parameter im ROS-Treiber](https://github.com/luxonis/depthai-ros/blob/humble/depthai_ros_driver/src/param_handlers/sensor_param_handler.cpp)
+- Laufzeit der ROS-Versionen: [ROS 2 Releases](https://docs.ros.org/en/rolling/Releases.html)

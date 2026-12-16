@@ -1,0 +1,21 @@
+# ROS 2 / colcon
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Editor
+.vscode/
+.idea/
+
+# Lokale Daten: nie ins Repo (Aufzeichnungen, Aufnahmen, Kalibrierung einzelner Roboter)
+*.bag
+*.db3
+*.mcap
+**/local/
+aufnahmen/
