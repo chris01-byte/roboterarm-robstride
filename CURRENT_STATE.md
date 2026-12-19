@@ -17,6 +17,7 @@ Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmod
 - Nullstellung ist die stromlose Hängestellung mit der Kamera innen, zum Roboter hin. In ihr fährt der Roboter. Am HomeMy gerechnet: 11 mm Abstand zwischen Kamera und Säule, mit Schulter 20 mm weiter außen und schlankerer Glocke.
 - Der Fokus der Kopfkamera OAK-D-S2 wird auf einen festen Wert gestellt.
 - Gültige Geometrie ist die CAD „HomeMy_Arm_neu V1.0“ vom 19.12.2026 in [`hardware/cad/`](hardware/cad/README.md). Ältere Fassungen gelten nicht mehr.
+- Drehbereich von J5 als Arbeitsstand: −10° bis +200°, mit entspannten Kabeln bei „Kamera vorn“.
 
 ## Empfohlen, noch nicht bestätigt
 
@@ -29,8 +30,7 @@ Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmod
 - Welcher Roboter den Arm zuerst bekommt und ob er am Amadeus so sitzt wie am HomeMy.
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Lizenz dieses Repos.
-- Drehbereich von J5: Vorschlag −10° bis +200°, mit entspannten Kabeln bei „Kamera vorn“. Noch nicht bestätigt.
-- Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft.
+- Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft. Die genauen Drehbereiche werden am gebauten Arm geprüft.
 - Die neue Abstützlagerung an J1 und unter J3 ist noch nicht nachgerechnet.
 
 ## Nächster sicherer Schritt

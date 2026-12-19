@@ -46,7 +46,7 @@ Die Grenzen stammen aus der Armprüfung am früheren CAD. Am CAD V1.0 sind sie n
 | +90° | vorn | Tragen, Bereit, Greifen |
 | +180° | außen | Suchblicke |
 
-Der Bereich von −10° bis +200° ist ein Vorschlag und noch nicht bestätigt. Er deckt Ruhe, Arbeit und Suchblicke ab. Die Mitte liegt bei „Kamera vorn“. Dort sollten die Kabel an J5 entspannt sein, dann verdrehen sie sich nach beiden Seiten um höchstens 105°.
+Der Bereich von −10° bis +200° ist der Arbeitsstand vom 19.12.2026. Er deckt Ruhe, Arbeit und Suchblicke ab. Die genauen Bereiche aller Gelenke werden am gebauten Arm nachgeprüft. Die Mitte liegt bei „Kamera vorn“. Dort sollten die Kabel an J5 entspannt sein, dann verdrehen sie sich nach beiden Seiten um höchstens 105°.
 
 ## Feste Rahmen am letzten Glied
 
