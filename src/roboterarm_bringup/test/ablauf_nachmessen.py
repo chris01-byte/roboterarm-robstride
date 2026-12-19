@@ -32,8 +32,8 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
 from roboterarm_nachmessen import kuenstlich
-from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, unknown_volume
-from roboterarm_planning import griff, griffablauf, szene
+from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
+from roboterarm_planning import griff, griffablauf
 from roboterarm_planning.planer import Planer
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
@@ -80,15 +80,6 @@ class Check(Node):
         return next((c.state for c in result.controller if c.name == name), 'fehlt')
 
 
-def body_for_moveit(m, kind):
-    """The measured object as a collision body: an upright cylinder around it."""
-    r = max(m.width, m.length) / 2 if kind == 'schachtel' else m.width / 2
-    if kind == 'schachtel':
-        r = math.hypot(m.width, m.length) / 2
-    # 1 mm über dem Tisch: hängt der Gegenstand später am Greifer, berührt er sonst schon beim Anheben den Tisch
-    return szene.Cylinder('ziel', (m.center[0], m.center[1], m.table_z + 0.001 + m.height / 2), r + 0.002, m.height - 0.002)
-
-
 def one_place(c, looker, planer, sc, kind, x, y, hint, entry, scene, place_all, lateral_all):
     """Look, measure, look closer, measure again, drive to the pre-grasp pose. scene: bodies now in MoveIt."""
     unknown = unknown_volume(hint, sc.table_top_z)
@@ -109,7 +100,7 @@ def one_place(c, looker, planer, sc, kind, x, y, hint, entry, scene, place_all, 
     # jetzt ist der Gegenstand bekannt: statt des groben Zylinders der gemessene Körper
     planer.remove(['unbekannt'])
     scene.clear()
-    target = body_for_moveit(first, kind)
+    target = body_of(first, kind)
     planer.add([target])
     scene[:] = [target]
     q, look2 = looker.view_pose([first.center[0], first.center[1], sc.table_top_z + first.height / 2],
@@ -128,7 +119,7 @@ def one_place(c, looker, planer, sc, kind, x, y, hint, entry, scene, place_all, 
 
     planer.remove(['ziel'])
     scene.clear()
-    target = body_for_moveit(second, kind)
+    target = body_of(second, kind)
     planer.add([target])
     scene[:] = [target]
     grip_z = sc.table_top_z + float(np.clip(second.height / 2, 0.03, 0.06))

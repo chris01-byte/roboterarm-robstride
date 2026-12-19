@@ -175,16 +175,34 @@ class Planer:
         scene.robot_state.attached_collision_objects.append(att)
         self.apply_scene(scene)
 
+    def objects(self):
+        """Names of the objects in the world and of those hanging on the robot."""
+        request = GetPlanningScene.Request()
+        request.components.components = (PlanningSceneComponents.WORLD_OBJECT_NAMES
+                                          | PlanningSceneComponents.ROBOT_STATE_ATTACHED_OBJECTS)
+        response = self._spin(self.get_scene.call_async(request), 10.0)
+        if response is None:
+            raise RuntimeError('Planungsszene nicht lesbar')
+        world = {o.id for o in response.scene.world.collision_objects}
+        attached = {a.object.id for a in response.scene.robot_state.attached_collision_objects}
+        return world, attached
+
     def remove(self, names):
-        """Remove objects, whether they hang on the gripper or stand in the world."""
+        """Remove objects, whether they hang on the gripper or stand in the world. Unknown names are skipped."""
+        world, attached = self.objects()
         for name in names:
-            self.detach(name)
+            if name in attached:
+                self.detach(name)
+                world.add(name)             # MoveIt puts it back into the world
         scene = PlanningScene()
         for name in names:
+            if name not in world:
+                continue
             obj = CollisionObject(id=name, operation=CollisionObject.REMOVE)
             obj.header.frame_id = FRAME
             scene.world.collision_objects.append(obj)
-        self.apply_scene(scene)
+        if scene.world.collision_objects:
+            self.apply_scene(scene)
 
     def allow(self, name, link, allowed=True):
         """Allow or forbid contact between a world object and a link."""

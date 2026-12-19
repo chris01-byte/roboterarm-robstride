@@ -1,8 +1,8 @@
 """Tiefenkamera-Attrappe: Tiefenbilder der Gemini aus der wahren Armstellung der Simulation.
 
 Liest die wahren Gelenkwinkel der Motor-Attrappe (sim/joint_states) und die
-Gegenstände auf dem Tisch (sim/gegenstaende, JSON-Liste aus [Art, Name, x, y,
-Drehung]). Zeichnet Tisch, Rumpf, Gegenstände und die eigenen Finger.
+Gegenstände (sim/gegenstaende, JSON-Liste aus [Art, Name, x, y, Drehung] und
+wahlweise der Unterkante, wenn ein Gegenstand gehoben ist). Zeichnet Tisch, Rumpf, Gegenstände und die eigenen Finger.
 
 Themen: gemini/depth/image_raw (16UC1, Millimeter) und gemini/depth/camera_info.
 Nur für die Simulation.

@@ -44,10 +44,12 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `src/roboterarm_planning/` | Prüfszene, Griffe, unabhängige Kollisionsprüfung | vorhanden |
 | `src/roboterarm_kalibrierung/` | Kalibrierung mit der Gemini: Lagen, Ausgleichsrechnung, künstliche Bilder | vorhanden |
 | `src/roboterarm_nachmessen/` | Nachmessen mit der Gemini an einer gemeldeten Stelle, Blickstellungen, künstliche Tiefenbilder | vorhanden |
+| `src/roboterarm_greifer/` | Treiber für den 85-mm-Greifer mit XL330, Attrappe des Servos | vorhanden |
 | `tools/cad/` | Werkzeuge von der STEP-Datei zum Armmodell | vorhanden |
 | `tools/moveit/` | Erzeugt das SRDF aus den Kollisionskörpern | vorhanden |
 | `tools/kalibrierung/` | Studie zur Brettlage, erzeugt die Aufnahmelagen | vorhanden |
 | `tools/nachmessen/` | Studie zur Genauigkeit des Nachmessens | vorhanden |
+| `tools/greifer/` | Suche nach einer Haltung zum Tragen am Tisch | vorhanden |
 
 ## Einbinden in einen Roboter
 

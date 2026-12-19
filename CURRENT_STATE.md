@@ -4,7 +4,7 @@ Stand: 19.12.2026
 
 ## Phase
 
-Simulation mit Bahnplanung, Kalibrierung und Nachmessen. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappen, Treiber, Bahnregler und MoveIt. Er greift dort eine Dose vom Tisch, kalibriert sich am Wandbrett mit der Handkamera und misst Gegenstände an einer gemeldeten Stelle nach, bevor er den Vorgriff anfährt. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu fünf Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor am Bus gelesen oder bewegt.
+Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappen, Greifer-Attrappe, Treibern, Bahnregler und MoveIt. Er kalibriert sich am Wandbrett mit der Handkamera, misst Gegenstände an einer gemeldeten Stelle nach, greift sie mit begrenzter Kraft, hebt, trägt und stellt sie wieder ab. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu sechs Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor und kein echter Greifer-Servo gelesen oder bewegt.
 
 ## Entschieden
 
@@ -12,6 +12,7 @@ Simulation mit Bahnplanung, Kalibrierung und Nachmessen. Der Arm läuft in der S
 - Reihenfolge: erst Greifen im Stand nur mit der Handkamera, danach Kopfkamera und Fahrt.
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
 - Die OAK findet, die Gemini greift. Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini sucht nicht, sie misst an dieser Stelle nach und führt den Griff. In Abschnitt C wird die Stelle von Hand gemeldet.
+- Greifer-Treiber eigen, über ROBOTIS' `dynamixel_sdk`: Betriebsart „Lage mit Stromgrenze“, Stromgrenze 1,0 A im Servo, Referenzfahrt gegen den Anschlag AUF, Bus-Watchdog 0,5 s. Nach dem Griff hält die Spindel, der Strom sinkt auf 0,3 A. Vertrag: [`contracts/zustaende.md`](contracts/zustaende.md), Abschnitt Greifer.
 - Nachmessen über die Oberseite des Gegenstands, nach einem Suchblick aus 26 bis 32 cm und einem näheren Blick aus 18 bis 22 cm. Rechenweg: [`src/roboterarm_nachmessen`](src/roboterarm_nachmessen/README.md).
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
@@ -47,6 +48,10 @@ Simulation mit Bahnplanung, Kalibrierung und Nachmessen. Der Arm läuft in der S
 - Die Nullpunkte aus der Kalibrierdatei gehören als `position_offset` in den Treiber. Diese Änderung ist noch nicht gemacht.
 - Der Maßstab der Gemini-Tiefe muss auf 1 % stimmen. Bei 1 % liegt die Lage beim Nachmessen höchstens 2,6 mm daneben, bei 2 % bis 7 mm. Ob die Werkskalibrierung das schafft, zeigt B2.
 - Glänzende, durchsichtige und schwarze Gegenstände sind in den künstlichen Tiefenbildern nicht abgebildet.
+- **Entscheidung nötig:** Die Haltung „Tragen“ (0/0/0/90/90/0) legt den Greifer am Tisch 1 cm unter die Tischplatte, bei ganz oben stehendem Hub. Entweder fährt der Roboter vor „Tragen“ vom Tisch weg, oder es gibt eine eigene Haltung „Tragen am Tisch“. Die Simulation nutzt dafür den Vorschlag J1 −73°, J2 78°, J3 143°, J4 112°, J5 141°, J6 40°: Dose aufrecht, 9 cm über der Platte, nah an der Schulter. Gefunden mit `tools/greifer/trage_suche.py`.
+- Die Padmitte wandert mit der Öffnung: bei 65 mm liegt sie 3,5 mm näher am Handgelenk als der Greifpunkt im Armmodell. Gehört in C3.
+- Greifer vor dem ersten echten Einsatz: Drehrichtung, Stromeinheit und Kraft am Pad nachmessen. Ob 1,0 A beim Greifen den Servo zu warm macht, ist offen.
+- Rutscht ein Gegenstand beim Anheben nach unten durch, merkt der Greifer das nicht. Das kann nur die Kamera prüfen.
 
 ## Nächster sicherer Schritt
 
@@ -55,6 +60,7 @@ Simulation mit Bahnplanung, Kalibrierung und Nachmessen. Der Arm läuft in der S
 3. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
 4. A4 in der Stufe „gerechnet“: Fehlerfälle an der Attrappe, vor allem das selbstständige Wiederfreigeben des Treibers.
 5. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
-6. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
+6. A7 ohne Bewegung: den Greifer-Servo am U2D2 nur lesen, Modell und Einheiten prüfen. Erst danach mit Freigabe einer Person die Referenzfahrt.
+7. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

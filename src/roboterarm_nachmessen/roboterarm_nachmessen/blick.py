@@ -33,6 +33,17 @@ def unknown_volume(hint, table_z, radius=0.09, height=0.16):
     return szene.Cylinder('unbekannt', (hint[0], hint[1], table_z + height / 2), radius, height)
 
 
+def body_of(m, kind, name='ziel'):
+    """The measured object as a collision body for the planning: an upright cylinder around it.
+
+    1 mm above the table and 2 mm lower than measured: hanging on the gripper later, it
+    would otherwise touch the table already when lifting starts.
+    """
+    r = math.hypot(m.width, m.length) / 2 if kind == 'schachtel' else m.width / 2
+    return szene.Cylinder(name, (m.center[0], m.center[1], m.table_z + 0.001 + m.height / 2), r + 0.002,
+                          m.height - 0.002)
+
+
 def find_view(world, target, looks, extra=(), start=None, why=None):
     """Joint angles of the first reachable, free camera pose looking at target, and which look it was.
 

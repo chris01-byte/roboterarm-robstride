@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Ablaufprüfung erster Griff in der Simulation (C5, Stufe „gerechnet“).
+
+Vorher in einem zweiten Fenster starten:
+
+    ros2 launch roboterarm_bringup greifen_sim.launch.py
+
+Eine Dose steht an einem Platz. Zehnmal von Ruhe aus: hinsehen, nachmessen, näher
+heran, noch einmal messen, Vorgriff, öffnen, gerade zustellen, mit Kraftgrenze
+schließen, 30 mm anheben, prüfen, tragen, zurück, absetzen,
+öffnen, zurückziehen, Ruhe. Die Dose bleibt stehen, wo der Arm sie abstellt. Die
+nächste Runde bekommt die Stelle wie von der OAK, 1 bis 3 cm daneben, und misst neu.
+
+Danach zwei Fehlerfälle: die Dose ist vor dem Schließen weg, und die Dose rutscht
+nach dem Anheben heraus. Beide enden im Halt und dann in Ruhe.
+
+Freigaben von Arm und Greifer gibt das Skript wie eine anwesende Person.
+Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
+"""
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import rclpy
+from builtin_interfaces.msg import Duration
+from control_msgs.action import GripperCommand
+from controller_manager_msgs.srv import ListControllers, SetHardwareComponentState, SwitchController
+from lifecycle_msgs.msg import State
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from sensor_msgs.msg import JointState
+from std_msgs.msg import String
+from std_srvs.srv import SetBool, Trigger
+
+from roboterarm_nachmessen import kuenstlich
+from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
+from roboterarm_planning import griffablauf
+from roboterarm_planning.planer import Planer
+
+JOINTS = [f'arm_j{i}' for i in range(1, 7)]
+RUHE = [0.0] * 6
+# Die Haltung „Tragen“ (0/0/0/90/90/0) legt den Greifer am Tisch in die Tischplatte. Bis entschieden ist, ob der
+# Roboter vorher zurückfährt oder es eine eigene Haltung gibt, trägt die Prüfung die Dose so: aufrecht, 9 cm über
+# der Tischplatte, nah an der Schulter. Gefunden mit tools/greifer/trage_suche.py. Ein Vorschlag, nicht im SRDF.
+TRAGEN_AM_TISCH = [math.radians(v) for v in (-73, 78, 143, 112, 141, 40)]
+ROUNDS = 10
+FORCE = 20.0            # N je Finger
+LIFT = 0.03             # C5: 30 mm anheben
+SPARE = 0.020           # so viel weiter als die Dose öffnet der Greifer vor dem Zustellen
+WIDTH = 0.065
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+SUCCEEDED, ABORTED = 4, 6
+
+
+class Check(Node):
+    def __init__(self):
+        super().__init__('ablauf_greifen')
+        self.failed = 0
+        self.truth = None
+        self.objects = {}
+        self.gripper_truth = {}
+        self.status = {}
+        self.create_subscription(JointState, 'sim/joint_states', lambda m: setattr(
+            self, 'truth', np.array([m.position[m.name.index(n)] for n in JOINTS])), 10)
+        self.create_subscription(String, 'sim/gegenstaende', self._on_objects, LATCHED)
+        self.create_subscription(String, 'sim/greifer', lambda m: setattr(self, 'gripper_truth', json.loads(m.data)), 10)
+        self.create_subscription(String, 'greifer/status', lambda m: setattr(self, 'status', json.loads(m.data)), 10)
+        self.place_pub = self.create_publisher(String, 'sim/gegenstaende_setzen', LATCHED)
+        self.gripper = ActionClient(self, GripperCommand, 'greifer/greifen')
+        self.clients_ = {}
+
+    def _on_objects(self, msg):
+        self.objects = {o[1]: o for o in json.loads(msg.data)}
+
+    def call(self, srv_type, name, request, timeout=30.0):
+        client = self.clients_.setdefault(name, self.create_client(srv_type, name))
+        if not client.wait_for_service(timeout_sec=timeout):
+            raise RuntimeError(f'Dienst {name} fehlt')
+        future = client.call_async(request)
+        rclpy.spin_until_future_complete(self, future, timeout_sec=timeout)
+        return future.result()
+
+    def ok(self, condition, text, detail=''):
+        self.failed += 0 if condition else 1
+        print(('  ok     ' if condition else '  FEHLER ') + text + (f'  [{detail}]' if detail else ''), flush=True)
+        return condition
+
+    def release_arm(self):
+        request = SetHardwareComponentState.Request(name='RoboterarmRobstride', target_state=State(
+            id=State.PRIMARY_STATE_ACTIVE, label='active'))
+        a = self.call(SetHardwareComponentState, 'controller_manager/set_hardware_component_state', request).ok
+        time.sleep(1.0)
+        request = SwitchController.Request(activate_controllers=['arm_controller'],
+                                           strictness=SwitchController.Request.STRICT, timeout=Duration(sec=5))
+        return a and self.call(SwitchController, 'controller_manager/switch_controller', request).ok
+
+    def controller_state(self, name):
+        result = self.call(ListControllers, 'controller_manager/list_controllers', ListControllers.Request())
+        return next((c.state for c in result.controller if c.name == name), 'fehlt')
+
+    def grip(self, position, effort, timeout=40.0):
+        """Greifer-Aktion: (Status, Ergebnis)."""
+        if not self.gripper.wait_for_server(timeout_sec=10.0):
+            return None, None
+        goal = GripperCommand.Goal()
+        goal.command.position, goal.command.max_effort = float(position), float(effort)
+        sent = self.gripper.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self, sent, timeout_sec=10.0)
+        handle = sent.result()
+        if handle is None or not handle.accepted:
+            return None, None
+        done = handle.get_result_async()
+        rclpy.spin_until_future_complete(self, done, timeout_sec=timeout)
+        if not done.done():
+            return None, None
+        return done.result().status, done.result().result
+
+    def place(self, x, y):
+        self.place_pub.publish(String(data=json.dumps([['dose', 'ziel', x, y, 0.0]])))
+
+    def spin(self, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            rclpy.spin_once(self, timeout_sec=0.02)
+
+
+def across(world, q, xy):
+    """Versatz der Dose zur Mitte zwischen den Pads, quer zu den Backen, m."""
+    g = world.arm.grasp_point(q)
+    u = g[:3, 1].copy()
+    u[2] = 0.0
+    u /= np.linalg.norm(u)
+    return float((np.asarray(xy) - g[:2, 3]) @ u[:2])
+
+
+def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None):
+    """Ein ganzer Griff. scene: Körper, die gerade in MoveIt stehen. ctx: was der Rückweg wissen muss.
+
+    Gibt True zurück, wenn alles bestand, beim Fehlerfall dessen Namen.
+    """
+    sc = world.scene
+    table = sc.table_top_z
+    start = np.array(c.objects['ziel'][2:4])
+
+    unknown = unknown_volume(hint, table)
+    planer.add([unknown])
+    scene[:] = [unknown]
+    looker.spin(1.0)
+    q, _ = looker.view_pose([hint[0], hint[1], table + 0.06], FIRST_LOOK, extra=[unknown])
+    if not c.ok(q is not None, 'Suchblick gefunden'):
+        return False
+    ok, text = looker.drive(q, extra=[unknown])
+    if not c.ok(ok, 'Suchblick angefahren', text):
+        return False
+    first = looker.measure(hint, 'dose')
+    if not c.ok(first.ok, 'erste Messung', first.reason):
+        return False
+    planer.remove(['unbekannt'])
+    scene.clear()
+    target = body_of(first, 'dose')
+    planer.add([target])
+    scene[:] = [target]
+    q, _ = looker.view_pose([first.center[0], first.center[1], table + first.height / 2], SECOND_LOOK,
+                            extra=[target])
+    second = first
+    if q is not None and looker.drive(q, extra=[target])[0]:
+        second = looker.measure(first.center[:2], 'dose')
+    if not second.ok:
+        second = first
+    err = float(np.linalg.norm(second.center[:2] - start))
+    entry.update(messung_mm=round(err * 1000, 2), breite_gemessen_mm=round(second.width * 1000, 1))
+    c.ok(err < 0.005, 'Lage auf 5 mm', f'{err * 1000:.2f} mm, Breite {second.width * 1000:.1f} mm')
+
+    planer.remove(['ziel'])
+    scene.clear()
+    target = body_of(second, 'dose')
+    planer.add([target])
+    scene[:] = [target]
+    grip_z = table + float(np.clip(second.height / 2, 0.03, 0.06))
+    out = griffablauf.plan_grasp(planer, 'ziel', second.center[:2], grip_z, planer.start(looker.joints),
+                                 body=target, lift=LIFT)
+    if not c.ok(out.ok, 'Griff geplant', out.reason):
+        return False
+    g = out.grasp
+    ctx['g'] = g
+    ok, text = looker.drive(out.steps[0][1].end, extra=[target])
+    if not c.ok(ok, 'Vorgriff angefahren', text):
+        return False
+    looker.spin(1.0)
+    q_cmd = np.array(out.steps[0][1].end)
+    looker.drive(q_cmd + (q_cmd - looker.joints), extra=[target])      # Nachstellen gegen den Durchhang
+    looker.spin(0.5)
+
+    wide = min(second.width + SPARE, 0.085)
+    status, res = c.grip(wide, 0.0)
+    if not c.ok(status == SUCCEEDED, 'Greifer geöffnet', f'{res.position * 1000:.1f} mm' if res else 'keine Antwort'):
+        return False
+    planer.allow('ziel', 'arm_link6', True)
+    ctx['near'] = True
+    ok, text = looker.run(planer.pose(g.position, g.quaternion, start=planer.start(looker.joints), linear=True),
+                          extra=[target], skip={('arm_link6', 'ziel')})
+    if not c.ok(ok, 'gerade zugestellt', text):
+        return False
+    looker.spin(1.0)
+    before = np.array(c.objects['ziel'][2:4])
+    offset = across(world, c.truth, before)
+    entry['versatz_quer_mm'] = round(offset * 1000, 2)
+
+    if fault == 'weg':
+        c.place(0.0, 2.0)                                       # die Dose ist plötzlich weg
+        c.spin(0.5)
+    status, res = c.grip(second.width, FORCE)
+    if fault == 'weg':
+        c.ok(status == ABORTED and res is not None and not res.stalled, 'leerer Griff erkannt',
+             f'Öffnung {res.position * 1000:.1f} mm' if res else 'keine Antwort')
+        return 'weg'
+    gripped = status == SUCCEEDED and res is not None and res.stalled
+    detail = f'Breite {res.position * 1000:.1f} mm, Kraft {res.effort:.1f} N' if res else 'keine Antwort'
+    if not c.ok(gripped, 'mit Kraftgrenze geschlossen', detail):
+        return False
+    c.spin(0.5)
+    after = np.array(c.objects['ziel'][2:4])
+    entry.update(breite_mm=round(res.position * 1000, 1), kraft_n=round(res.effort, 1),
+                 zentriert_mm=round(float(np.linalg.norm(after - before)) * 1000, 2))
+    c.ok(abs(res.position - WIDTH) <= 0.002 and abs(res.effort - FORCE) <= 0.15 * FORCE, 'Breite und Kraft',
+         f'{res.position * 1000:.1f} mm bei {WIDTH * 1000:.0f} mm, {res.effort:.1f} N bei {FORCE:.0f} N, '
+         f'Dose um {entry["zentriert_mm"]:.1f} mm zur Mitte geschoben')
+
+    planer.attach('ziel')
+    scene.clear()
+    ok, text = looker.run(planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints), linear=True))
+    if not c.ok(ok, '30 mm angehoben', text):
+        return False
+    c.spin(1.0)
+    if fault == 'verloren':
+        c.call(Trigger, 'sim/greifer/verlieren', Trigger.Request())
+        end = time.time() + 3.0
+        while time.time() < end and not c.status.get('verloren'):
+            c.spin(0.1)
+        c.ok(bool(c.status.get('verloren')), 'Verlust erkannt, Halt', 'die Finger schließen weiter')
+        planer.detach('ziel')
+        planer.remove(['ziel'])
+        return 'verloren'
+    lifted = c.objects['ziel'][5] - world.scene.table_top_z
+    held = c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel'
+    entry['angehoben_mm'] = round(lifted * 1000, 1)
+    if not c.ok(held and lifted > 0.02, 'Dose im Greifer', f'{lifted * 1000:.1f} mm über dem Tisch'):
+        return False
+
+    ok, text = looker.drive(TRAGEN_AM_TISCH)
+    if not c.ok(ok, 'Tragen am Tisch', text):
+        return False
+    c.spin(1.0)
+    c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')
+
+    ok, text = looker.run(planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints)))
+    if not c.ok(ok, 'zurück über den Platz', text):
+        return False
+    ok, text = looker.run(planer.pose(g.position, g.quaternion, start=planer.start(looker.joints), linear=True))
+    if not c.ok(ok, 'abgesetzt', text):
+        return False
+    planer.detach('ziel')
+    scene[:] = [target]
+    status, res = c.grip(wide, 0.0)
+    c.spin(0.5)
+    stands = c.gripper_truth.get('zustaende', {}).get('ziel') == 'steht'
+    if not c.ok(status == SUCCEEDED and stands, 'losgelassen, die Dose steht'):
+        return False
+    put = np.array(c.objects['ziel'][2:4])
+    entry['versetzt_mm'] = round(float(np.linalg.norm(put - start)) * 1000, 2)
+    ok, text = looker.run(planer.pose(g.pre, g.quaternion, start=planer.start(looker.joints), linear=True),
+                          extra=[target], skip={('arm_link6', 'ziel')})
+    planer.allow('ziel', 'arm_link6', False)
+    ctx['near'] = not ok
+    return c.ok(ok, 'zurückgezogen', text)
+
+
+def finish(c, looker, planer, scene, home, ctx):
+    """Jede Runde endet in Ruhe, auch nach einem Fehler. Was in MoveIt steht, steht dabei noch im Weg."""
+    _, attached = planer.objects()
+    if attached:                                   # nach einem Abbruch: loslassen, dann geht es ohne Last zurück
+        c.grip(0.085, 0.0)
+        planer.remove(list(attached))
+    g = ctx.get('g')
+    if ctx.get('near') and g is not None:          # der Greifer steht noch um die Stelle: erst gerade zurück
+        c.grip(0.085, 0.0)
+        planer.allow('ziel', 'arm_link6', True)
+        ok, text = looker.run(planer.pose(g.pre, g.quaternion, start=planer.start(looker.joints), linear=True),
+                              extra=list(scene), skip={('arm_link6', 'ziel')})
+        planer.allow('ziel', 'arm_link6', False)
+        c.ok(ok, 'gerade zurückgezogen', text)
+    ok, text = looker.drive(RUHE, extra=list(scene))
+    c.ok(ok, 'zurück nach Ruhe', text)
+    planer.remove(['ziel', 'unbekannt'])
+    scene.clear()
+    state = c.gripper_truth.get('zustaende', {}).get('ziel')
+    if state != 'steht':                           # umgefallen oder weg: neu hinstellen
+        c.place(*home)
+        c.spin(1.0)
+
+
+def main():
+    rclpy.init()
+    c = Check()
+    world = kuenstlich.World()
+    planer = Planer(c)
+    looker = Looker(c, planer, world)
+    sc = world.scene
+    rng = np.random.default_rng(5)
+    report = {'runden': []}
+    print('Warte auf MoveIt, Attrappen, Greifer und Regler ...', flush=True)
+    end = time.time() + 90
+    while time.time() < end:
+        try:
+            if planer.wait(1.0) and c.truth is not None and looker.depth is not None \
+                    and c.status.get('verbunden') and c.controller_state('arm_controller') == 'inactive':
+                break
+        except RuntimeError:
+            pass
+        looker.spin(0.5)
+    looker.spin(2.0)
+
+    print('0. Freigaben wie durch eine Person')
+    c.ok(c.release_arm(), 'Arm: Hardware und Bahnregler aktiv')
+    c.ok(c.status.get('freigegeben') is False, 'Greifer startet ohne Moment')
+    r = c.call(SetBool, 'greifer/freigeben', SetBool.Request(data=True))
+    c.ok(r.success, 'Greifer freigegeben', r.message)
+    r = c.call(Trigger, 'greifer/referenzfahrt', Trigger.Request(), timeout=40.0)
+    c.ok(r.success, 'Referenzfahrt', r.message)
+
+    x0, y0 = sc.table_front_x + 0.18, -0.04
+    c.place(x0, y0)
+    looker.spin(1.0)
+    passed = 0
+    for n in range(ROUNDS + 2):
+        fault = {ROUNDS: 'weg', ROUNDS + 1: 'verloren'}.get(n)
+        if fault == 'verloren':
+            c.place(x0, y0)
+            looker.spin(1.0)
+        truth = np.array(c.objects['ziel'][2:4])
+        a, miss = rng.uniform(0, 2 * math.pi), rng.uniform(0.01, 0.03)
+        hint = truth + miss * np.array([math.cos(a), math.sin(a)])
+        title = {None: f'Griff {n + 1}', 'weg': 'Fehlerfall: Dose vor dem Schließen weg',
+                 'verloren': 'Fehlerfall: Dose rutscht nach dem Anheben heraus'}[fault]
+        print(f'{n + 1}. {title}, gemeldet {miss * 100:.1f} cm daneben', flush=True)
+        entry = {'runde': n + 1, 'fehlerfall': fault, 'gemeldet_daneben_mm': round(miss * 1000)}
+        scene, ctx = [], {}
+        try:
+            result = one_round(c, looker, planer, world, hint, entry, scene, ctx, fault)
+        finally:
+            finish(c, looker, planer, scene, (x0, y0), ctx)
+        if fault is None and result is True:
+            passed += 1
+        entry['bestanden'] = result is True or result == fault
+        report['runden'].append(entry)
+
+    rounds = [e for e in report['runden'] if e['fehlerfall'] is None]
+    print()
+    for key, text in (('messung_mm', 'Lage gemessen'), ('versatz_quer_mm', 'Versatz quer vor dem Schließen'),
+                      ('zentriert_mm', 'Dose beim Schließen verschoben'), ('versetzt_mm', 'Dose nach dem Absetzen versetzt')):
+        values = [abs(e[key]) for e in rounds if key in e]
+        if values:
+            print(f'{text}: Mittel {np.mean(values):.2f} mm, höchstens {np.max(values):.2f} mm')
+    c.ok(passed == ROUNDS, f'{ROUNDS} von {ROUNDS} Griffen', f'{passed} bestanden')
+    report['bestanden'] = passed
+    r = c.call(SetBool, 'greifer/freigeben', SetBool.Request(data=False))
+    c.ok(r.success, 'Greifer abgeschaltet', r.message)
+    print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
+    if len(sys.argv) > 1:
+        Path(sys.argv[1]).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
+    c.destroy_node()
+    rclpy.try_shutdown()
+    return 1 if c.failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

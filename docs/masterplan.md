@@ -117,11 +117,11 @@ Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und 
 | A4 | **Sicherheitskette.** Not-Halt, der den Motorstrom trennt. Freigabe, Momenten- und Geschwindigkeitsgrenzen im Motor, Softgrenzen. Verhalten bei Busausfall und Stromausfall. | Alle Fehlertests sind bestanden, erst mit der Attrappe, dann am Arm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | A5 | **Einzelachsen.** Jede Achse einzeln mit kleiner Momentengrenze bewegen. Richtung, Regelart und Grenzen festhalten. J3 hat seinen Anschlag. | Sechs Achsprotokolle liegen vor. Die Haltemomente passen zu Nachtrag 14. | Beaufsichtigt | Offen |
 | A6 | **Feste Haltungen.** Fahrten zwischen Ruhe, Fahr, Trage, Bereit und Suchblick in der geprüften Reihenfolge. | 20 Runden ohne Fehler. Die Motortemperaturen bleiben im Rahmen. | Beaufsichtigt | Offen |
-| A7 | **Greifer.** Dynamixel-Treiber, Referenzfahrt, Öffnungsweite, Kraftgrenze über den Strom, Erkennung „gegriffen“. | Öffnungsweite auf 1 mm. Die Greifkraft ist begrenzt und gemessen. | Ohne Bewegung, dann beaufsichtigt | Offen |
+| A7 | **Greifer.** Dynamixel-Treiber, Referenzfahrt, Öffnungsweite, Kraftgrenze über den Strom, Erkennung „gegriffen“. | Öffnungsweite auf 1 mm. Die Greifkraft ist begrenzt und gemessen. | Ohne Bewegung, dann beaufsichtigt | In Arbeit |
 | A8 | **Gemini.** Treiber, Einstellung für den Nahbereich, Kabel durch den Arm. | 30 Minuten Dauerlauf mit bewegtem Kabel. Die Tiefe misst ab 50 mm. | Ohne Bewegung | Offen |
 | A9 | **Bahnplanung.** Kollisionsmodell von Arm, Roboter und Tisch. Ziele im Raum anfahren. | Ziele werden kollisionsfrei angefahren oder abgelehnt. | Gerechnet, dann beaufsichtigt | In Arbeit |
 
-A7 und A9 können neben Abschnitt B laufen. Die Kalibrierung braucht weder Greifer noch Bahnplanung, nur feste, vorab geprüfte Lagen.
+Für A7 steht der Treiber und ist an einer Attrappe des Servos geprüft, siehe `src/roboterarm_greifer`. Der echte Servo ist noch nicht gelesen. A7 und A9 können neben Abschnitt B laufen. Die Kalibrierung braucht weder Greifer noch Bahnplanung, nur feste, vorab geprüfte Lagen.
 
 ## Abschnitt B: Kalibrieren mit der Gemini
 
@@ -154,6 +154,8 @@ In Abschnitt C greift der Arm Gegenstände vom Tisch, während der Roboter von H
 | C6 | **Serie und Fehlerfälle.** Drei Gegenstände an zehn Plätzen, je dreimal. Dazu die Fehlerfälle: nichts gefunden, nicht erreichbar, Gegenstand verloren, Not-Halt mitten im Griff. | 90 Griffe mit mindestens 90 % Erfolg. Jeder Fehler endet im Halt. | Beaufsichtigt | Offen |
 
 In der Simulation sind C2 und C4 durchgelaufen, siehe `src/roboterarm_nachmessen`. An 8 von 8 Plätzen fand der Arm von einer 1,4 bis 4,7 cm danebenliegenden Meldung aus den Gegenstand, maß ihn auf höchstens 0,81 mm genau und stand am Ende mit dem Greifpunkt höchstens 1,25 mm quer neben dem Vorgriff. Dafür muss der Maßstab der Gemini-Tiefe auf 1 % stimmen, das gehört zu B2. Als Nächstes folgt C2 ohne Bewegung: die Gemini auf einem Stativ über echten Gegenständen, sobald A8 die Kamera liefert.
+
+Auch C5 ist in der Simulation durchgelaufen, mit dem Greifer-Treiber an einer Attrappe des Servos: 10 von 10 Griffen an einem Platz, 20 N je Finger, die Dose stand nach dem Absetzen höchstens 0,8 mm vom alten Platz. Erkannt wurden auch „nichts gegriffen“ und „verloren“. Offen ist, wohin der Arm am Tisch trägt: Die Haltung „Tragen“ liegt dort in der Tischplatte. Die Simulation nutzt einen Vorschlag „Tragen am Tisch“, siehe `CURRENT_STATE.md`.
 
 Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe. Jede Bewegung gibt eine anwesende Person frei.
 

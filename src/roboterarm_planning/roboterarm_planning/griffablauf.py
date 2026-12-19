@@ -32,9 +32,10 @@ class Outcome:
         return self.steps[-1][1].end if self.steps else None
 
 
-def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None, body=None):
+def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None, body=None, lift=griff.LIFT):
     """Find and plan a grasp of object name standing at center.
 
+    lift: how far the object is lifted after closing, m.
     body: the object as a collision body. With it, the object is hung onto the gripper
     where it will be after the approach, not where the arm happens to stand.
     check(step_name, result) -> True if the planned path is acceptable.
@@ -44,7 +45,7 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
     out = Outcome()
     check = check or (lambda step, result: True)
     tried = set()
-    for g in griff.candidates(center, grip_height):
+    for g in griff.candidates(center, grip_height, lift):
         for seed in SEEDS:
             q_grasp = planer.ik_solution(g.position, g.quaternion, seed=seed, avoid_collisions=False)
             if q_grasp is None:

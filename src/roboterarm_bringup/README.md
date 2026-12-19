@@ -44,6 +44,24 @@ ros2 launch roboterarm_bringup nachmessen_sim.launch.py
 
 Wie die Bahnplanung, dazu eine Tiefenkamera-Attrappe. Sie zeichnet aus der wahren Armstellung Tiefenbilder mit Tisch, Rumpf, den eigenen Fingern und den Gegenständen, die auf dem Thema `sim/gegenstaende` gemeldet sind.
 
+## Greifen in der Simulation
+
+```bash
+ros2 launch roboterarm_bringup greifen_sim.launch.py
+```
+
+Wie das Nachmessen, dazu die Greifer-Attrappe und der Greifer-Treiber. Die Attrappe ist ein XL330 an einem Pseudo-Terminal, der Treiber öffnet es wie den echten USB-Adapter. Gegenstände setzt man über `sim/gegenstaende_setzen`. Die Attrappe meldet auf `sim/gegenstaende`, wo sie wirklich stehen, und gibt die Masse eines gehaltenen Gegenstands an die Motor-Attrappe weiter.
+
+Der Greifer startet ohne Moment. Freigabe und Referenzfahrt sind Schritte einer Person:
+
+```bash
+ros2 service call greifer/freigeben std_srvs/srv/SetBool "{data: true}"
+```
+
+```bash
+ros2 service call greifer/referenzfahrt std_srvs/srv/Trigger
+```
+
 ## Nur lesen
 
 ```bash
@@ -62,9 +80,10 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |
+| `ablauf_greifen.py` | C5: eine Dose an einem Platz, zehnmal von Ruhe aus nachmessen, zustellen, mit 20 N je Finger schließen, 30 mm heben, tragen, absetzen, loslassen, Ruhe. Danach zwei Fehlerfälle: Dose vor dem Schließen weg, Dose rutscht nach dem Anheben heraus. Startet mit `greifen_sim.launch.py`, dauert etwa 15 Minuten. |
 | `ablauf_planung.py` | Ruhe nach Bereit und zurück, Griffkarte an 30 Stellen, Ablehnungen, ein ganzer Griff mit Absetzen und Rückkehr nach Ruhe. Startet mit `planung_sim.launch.py`, dauert etwa 6 Minuten. |
 
-Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 2.12: alle fünf ohne Fehler.
+Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.12 und `dynamixel_sdk` 4.1.0: alle sechs ohne Fehler.
 
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |
@@ -102,6 +121,18 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 
 | Breite | Dose und Becher 65,0 bis 65,6 mm bei 65 mm; Schachtel 38,0 und 40,1 mm bei 40 mm |
 | Greifpunkt vor dem Gegenstand, quer | nach einmal Nachstellen im Mittel 0,81 mm, höchstens 1,25 mm |
 | Greifpunkt vor dem Gegenstand, längs | höchstens 0,61 mm |
+
+| Messwert aus `ablauf_greifen.py` | Wert |
+| --- | --- |
+| Griffe | 10 von 10, eine Dose an einem Platz, gemeldet 1,1 bis 3,0 cm daneben |
+| Lage nach dem Nachmessen | im Mittel 0,22 mm, höchstens 0,29 mm daneben |
+| Dose quer zur Mitte der Backen vor dem Schließen | im Mittel 0,27 mm, höchstens 0,45 mm |
+| Beim Schließen | 63,7 mm bei 65 mm Dose, 20,0 N je Finger bei 20 N Vorgabe; die Dose wandert 0,7 mm zur Mitte |
+| Nach dem Anheben um 30 mm | Dose 25,1 bis 25,3 mm über dem Tisch, der Arm hängt mit 0,4 kg Last durch |
+| Tragen | in der vorgeschlagenen Haltung „Tragen am Tisch“, Dose aufrecht, hält |
+| Nach dem Absetzen | Dose 0,66 bis 0,80 mm vom Platz davor, steht |
+| Fehlerfall Dose weg | „nichts gegriffen“ erkannt, Greifer bei 55 mm, gerade zurück, Ruhe |
+| Fehlerfall Dose rutscht heraus | „verloren“ erkannt, Halt, gerade zurück, Ruhe |
 
 Die Tiefenbilder der Attrappe sind ohne Maßstabsfehler. Mit 1 % Maßstabsfehler wäre die Lage bis 2,6 mm daneben, siehe `roboterarm_nachmessen`.
 

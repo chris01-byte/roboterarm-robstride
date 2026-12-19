@@ -37,7 +37,7 @@ def grasp_rotation(yaw, pitch):
     return np.column_stack([x, y, z])
 
 
-def candidates(center, grip_height):
+def candidates(center, grip_height, lift=LIFT):
     """Grasp poses for an object whose axis stands at center (x, y), grip point height grip_height.
 
     The base direction points from the shoulder to the object. Around it the
@@ -52,7 +52,7 @@ def candidates(center, grip_height):
             pos = np.array([center[0], center[1], grip_height])
             approach = rot[:, 2]
             out.append(Grasp(dyaw, pitch, tuple(pos), rot, tuple(pos - PRE_GRASP * approach),
-                             tuple(pos + np.array([0.0, 0.0, LIFT]))))
+                             tuple(pos + np.array([0.0, 0.0, lift]))))
     return out
 
 

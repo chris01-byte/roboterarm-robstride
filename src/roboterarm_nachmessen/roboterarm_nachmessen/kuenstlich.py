@@ -40,9 +40,13 @@ class World:
         self.fixed = [tiefe.Box(b.name, b.center, b.size) for b in self.scene.obstacles]
 
     def objects(self, placements):
-        """placements: (kind, name, x, y, yaw) -> bodies standing on the table."""
-        return [tiefe.make_object(kind, self.cfg['gegenstaende'][kind], name, x, y, self.scene.table_top_z, yaw)
-                for kind, name, x, y, yaw in placements]
+        """placements: (kind, name, x, y, yaw[, bottom z]) -> bodies, standing on the table unless z is given.
+
+        A lifted object is drawn upright at its height. Tilted objects are not drawn tilted.
+        """
+        return [tiefe.make_object(p[0], self.cfg['gegenstaende'][p[0]], p[1], p[2], p[3],
+                                  p[5] if len(p) > 5 else self.scene.table_top_z, p[4])
+                for p in placements]
 
     def gripper_triangles(self, link6_pose):
         return self.gripper_mesh @ link6_pose[:3, :3].T + link6_pose[:3, 3]

@@ -45,4 +45,41 @@ Regeln dazu:
 
 Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann genau so gefahren. Ein Plan ist keine Freigabe.
 
-Noch nicht festgelegt sind der Not-Halt und die Aktionen des Greifers. Sie folgen mit A4 und A7.
+## Greifer
+
+Der Greifer hat einen eigenen Servo (DYNAMIXEL XL330-M077-T) am TTL-Bus und einen eigenen Knoten `greifer`. Die Spindel Tr8x2 hemmt selbst: Ohne Moment hält der Greifer, was er hat.
+
+| Zustand | Servo | Woran zu erkennen | Der Greifer |
+| --- | --- | --- | --- |
+| Aus | ohne Strom | keine Antwort am Bus | hält, was er hat |
+| Nicht freigegeben | Moment aus | `greifer/status`: `freigegeben` false | hält, was er hat |
+| Freigegeben, ohne Referenz | Moment an, Stromgrenze im Servo | `freigegeben` true, `referenziert` false | steht, fährt nur zur Referenz |
+| Bereit | Moment an | `freigegeben` und `referenziert` true | fährt und greift auf Auftrag |
+| Hält | Moment an, Haltestrom | `gegriffen` und `haelt` true | hält mit der Kraft des Griffs |
+| Fehler | Moment aus oder Watchdog ausgelöst | `fehler` nicht leer, `freigegeben` false | steht und hält |
+
+| Von | Nach | Auslöser |
+| --- | --- | --- |
+| Nicht freigegeben | Freigegeben | eine anwesende Person ruft `greifer/freigeben` mit true |
+| Freigegeben | Bereit | eine anwesende Person startet `greifer/referenzfahrt` |
+| Bereit, Hält | Nicht freigegeben | `greifer/freigeben` mit false |
+| jeder | Fehler | Busausfall, Watchdog des Servos, Hardwarefehler |
+| Fehler | Nicht freigegeben | eine anwesende Person gibt neu frei |
+
+Regeln:
+
+- Der Start schaltet das Moment ab. Kein Programm gibt den Greifer von selbst frei.
+- Nach jedem Einschalten des Servos kommt die Referenzfahrt. Der Servo vergisst beim Abschalten seine Umdrehungen.
+- Die Stromgrenze steht im Servo selbst, Vorgabe 1,0 A, also 27 bis 30 N je Finger. Mehr gibt der Treiber nicht frei.
+- Schweigt der Treiber länger als 0,5 s, hält der Bus-Watchdog den Servo an.
+- Schließt der Greifer beim Halten um mehr als 3 mm weiter, meldet er `verloren`. Ein Halt des Arms folgt aus dem Ablauf, nicht aus dem Greifer.
+
+| Schnittstelle | Art | Inhalt |
+| --- | --- | --- |
+| `greifer/freigeben` | Dienst `std_srvs/SetBool` | Moment ein oder aus. Nur durch eine Person. |
+| `greifer/referenzfahrt` | Dienst `std_srvs/Trigger` | gegen den Anschlag AUF fahren |
+| `greifer/greifen` | Aktion `control_msgs/GripperCommand` | weiter als jetzt: dorthin fahren. Enger mit `max_effort` > 0: greifen, `position` ist die erwartete Breite. Ergebnis: Öffnung, Kraft je Finger, `stalled` = gegriffen. Ohne Griff endet sie abgebrochen. |
+| `greifer/zustand` | Thema `sensor_msgs/JointState` | `greifer_oeffnung` in m, Kraft je Finger in N |
+| `greifer/status` | Thema `std_msgs/String`, JSON | freigegeben, referenziert, gegriffen, haelt, verloren, fehler |
+
+Noch nicht festgelegt ist der Not-Halt. Er folgt mit A4.

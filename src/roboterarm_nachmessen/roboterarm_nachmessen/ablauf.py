@@ -6,7 +6,6 @@ pre-grasp in front of the object. Every path is planned, checked and then
 driven exactly. Nothing moves unless hardware and trajectory controller were
 released by a person before.
 """
-import math
 import time
 
 import numpy as np
@@ -19,6 +18,7 @@ from . import blick, messen
 
 JOINTS = blick.JOINTS
 FIRST_LOOK, SECOND_LOOK, unknown_volume = blick.FIRST_LOOK, blick.SECOND_LOOK, blick.unknown_volume
+body_of = blick.body_of
 
 
 def depth_of(msg):
@@ -53,7 +53,12 @@ class Looker:
         return blick.find_view(self.world, target, looks, extra, start=self.joints)
 
     def drive(self, q, extra=(), skip=()):
+        """Plan to joint angles q from the controller's set point, check, drive."""
         result, _ = self.planer.joints(list(q), start=self.planer.start(self.joints))
+        return self.run(result, extra, skip)
+
+    def run(self, result, extra=(), skip=()):
+        """Check a planned path on its own and drive exactly it."""
         if not result.ok:
             return False, f'kein Weg ({result})'
         hit = check_path(self.world.geometry, self.world.scene, JOINTS, result.positions, extra=extra,
