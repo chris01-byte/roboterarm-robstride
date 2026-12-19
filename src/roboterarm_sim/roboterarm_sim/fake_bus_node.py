@@ -10,6 +10,9 @@ Prüfstand, alles unter sim/:
   sim/strom          Dienst: Motorstrom ein oder aus (std_srvs/SetBool)
   sim/bus            Dienst: Busleitung verbunden oder getrennt (std_srvs/SetBool)
   sim/nutzlast       Thema: Masse am Greifpunkt in kg (std_msgs/Float64)
+
+Mit dem Parameter zero_error_deg melden die Motoren den wahren Winkel minus
+einen eingebauten Nullpunktfehler. sim/joint_states zeigt immer die wahren Winkel.
 """
 import json
 import math
@@ -40,6 +43,7 @@ class FakeBusNode(Node):
         self.declare_parameter('motors_file', '')
         self.declare_parameter('sim_file', '')
         self.declare_parameter('start_deg', [0.0] * 6)
+        self.declare_parameter('zero_error_deg', [0.0] * 6)
         self.declare_parameter('can_tx_topic', 'to_can_bus')
         self.declare_parameter('can_rx_topic', 'from_can_bus')
         config = joints.load(self.get_parameter('motors_file').value or None)
@@ -50,6 +54,9 @@ class FakeBusNode(Node):
         if not urdf:
             raise RuntimeError('Parameter robot_description fehlt')
         start = [math.radians(v) for v in self.get_parameter('start_deg').value]
+        errors = list(self.get_parameter('zero_error_deg').value)
+        if any(errors):
+            sim['nullpunktfehler_deg'] = errors       # Prüfstand: eingebaute Nullpunktfehler
         self.arm = FakeArm(config, urdf, sim, start)
         self.dt = 1.0 / float(sim['physics_rate'])
         self.sim_time = 0.0

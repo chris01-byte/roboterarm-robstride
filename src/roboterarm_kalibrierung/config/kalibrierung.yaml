@@ -1,0 +1,38 @@
+# Einstellungen für die Kalibrierung mit der Gemini 305 (Abschnitt B).
+# Maße in m und Grad, Bildpunkte in px.
+
+brett:                      # ChArUco-Brett, steif aufgezogen
+  felder_breit: 8
+  felder_hoch: 6
+  feld: 0.025               # Kantenlänge eines Feldes, 8 x 6 Felder = 200 x 150 mm
+  marke: 0.018              # Kantenlänge der ArUco-Marke im weißen Feld
+  woerterbuch: DICT_4X4_50
+
+kamera:                     # Farbkamera der Gemini 305. Annahme bis B2, dann die Werkswerte der Kamera.
+  breite: 1280
+  hoehe: 800
+  fx: 663.0                 # entspricht 88 Grad waagrecht
+  fy: 663.0
+  cx: 640.0
+  cy: 400.0
+  rand: 40                  # Ecken nur so weit innerhalb des Bildrands verwenden
+
+wandbrett:                  # Lage des Bretts für die Aufnahme, gewählt mit tools/kalibrierung/studie.py
+  vor_der_schulter: 0.60    # Abstand der Wand vor der J1-Achse
+  seitlich: 0.00            # Brettmitte seitlich, + zur Robotermitte
+  ueber_boden: 1.00         # Brettmitte über dem Boden, Hub ganz oben
+
+aufnahme:
+  lagen: 24
+  stillstand: 2.0           # s
+  bilder: 8                 # je Lage gemittelt
+  vorlauf: 3.0              # Grad, jede Lage wird aus dieser Richtung angefahren
+
+# Für die künstlichen Daten: wie groß die eingebauten Fehler sind und wie stark das Rauschen
+kuenstlich:
+  nullpunkt: 0.5            # Grad, Streuung der Nullpunktfehler je Gelenk
+  kamera_lage: 0.005        # m, Streuung des Kamerasitzes
+  kamera_winkel: 1.5        # Grad
+  ecken: 0.2                # px, Rauschen einer Ecke nach Mittelung über 8 Bilder
+  gelenk: 0.03              # Grad, Rauschen eines gemessenen Gelenkwinkels
+  spiel_j2: 0.05            # Grad, Rest des Getriebespiels an J2 bei gleicher Anfahrrichtung

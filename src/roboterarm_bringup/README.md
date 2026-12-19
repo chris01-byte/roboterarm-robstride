@@ -28,6 +28,14 @@ ros2 launch roboterarm_bringup planung_sim.launch.py rviz:=true
 
 Das startet zusätzlich MoveIt und lädt die Prüfszene aus `roboterarm_planning`: Rumpf, Tisch und Boden. Planen geht sofort, Ausführen erst nach den beiden Freigabeschritten oben.
 
+## Kalibrierung in der Simulation
+
+```bash
+ros2 launch roboterarm_bringup kalibrierung_sim.launch.py
+```
+
+Wie die Bahnplanung, dazu eine Kamera-Attrappe und das Wandbrett statt des Tischs. Die Motor-Attrappe hat eingebaute Nullpunktfehler, die Kamera-Attrappe einen verschobenen Kamerasitz. Beide sind Startargumente.
+
 ## Nur lesen
 
 ```bash
@@ -44,9 +52,10 @@ Zwei Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen i
 | --- | --- |
 | `ablauf_sim.py` | Start ohne Freigabe, Freigabe in zwei Schritten, Fahrt nach „Bereit“, 0,85 kg Last, Busausfall, kein selbstständiges Wiederfreigeben |
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
+| `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_planung.py` | Ruhe nach Bereit und zurück, Griffkarte an 30 Stellen, Ablehnungen, ein ganzer Griff mit Absetzen und Rückkehr nach Ruhe. Startet mit `planung_sim.launch.py`, dauert etwa 6 Minuten. |
 
-Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 2.12: alle drei ohne Fehler.
+Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 2.12: alle vier ohne Fehler.
 
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |
@@ -64,6 +73,16 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 
 | Ganzer Griff | Vorgriff, Anfahrt, Anheben, Absetzen, Zurückziehen, Ruhe: alle Bahnen geprüft und gefahren |
 | Abweichung am Ende jeder Bahn | höchstens 0,6° |
 | Schnellstes Gelenk beim Fahren | 0,50 rad/s, genau an der Grenze. Geplant sind 0,4 rad/s, der Regler schießt darüber hinaus. |
+
+| Messwert aus `ablauf_kalibrierung.py` | Wert |
+| --- | --- |
+| Aufnahme | 24 von 24 Lagen, je 35 Ecken in 8 Bildern, etwa 170 s |
+| Restfehler der Ausgleichsrechnung | 0,17 px |
+| Nullpunkte J2, J3, J4, J5 | eingebaut 0,6°, −0,4°, 0,5°, −0,5°; gefunden 0,604°, −0,395°, 0,501°, −0,490° |
+| Kamerasitz | auf 0,10 mm und 0,03° wiedergefunden |
+| Fingerspitze vor vier Brettecken, ohne Kalibrierung | 9 bis 11 mm daneben |
+| Fingerspitze vor vier Brettecken, mit Kalibrierung | 3 bis 4,5 mm, nach einmal Nachstellen 0,2 bis 1,4 mm |
+| Modellfehler gegenüber dem Brett | 0,7 bis 0,8 mm, fast alles vom nicht eingemessenen Nullpunkt von J6 (0,2°) |
 
 Die Werte gelten für die Attrappe. Sie sagen nichts über den echten Arm.
 

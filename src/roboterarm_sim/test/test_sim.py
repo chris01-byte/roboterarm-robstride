@@ -300,3 +300,17 @@ def test_reader_notices_a_silent_motor():
     for frame in inbox:
         reader.on_frame(frame, 0.0)
     assert reader.stale(0.1, 0.5) == ['arm_j3']
+
+
+def test_zero_error_shifts_what_the_motor_reports():
+    """Ein eingebauter Nullpunktfehler: Der Motor meldet den wahren Winkel minus den Fehler."""
+    sim = dict(SIM, nullpunktfehler_deg=[0.0, 0.5, 0.0, -0.3, 0.0, 0.0])
+    arm = FakeArm(CFG, URDF, sim, deg(0, 20, 0, 30, 0, 0))
+    arm.qd[:] = 0
+    reported = [j.joint_position(m.position) for j, m in zip(arm.joints, arm.motors)]
+    assert math.degrees(reported[1]) == pytest.approx(19.5)
+    assert math.degrees(reported[3]) == pytest.approx(30.3)
+    enable_all(arm)
+    run(arm, 2.0, hold=deg(0, 20, 0, 30, 0, 0))
+    assert math.degrees(arm.q[1]) == pytest.approx(20.5, abs=0.3), 'der Regler bringt den gemeldeten Winkel ans Ziel'
+

@@ -1,0 +1,273 @@
+erzeugt_mit: tools/kalibrierung/lagen_erzeugen.py
+wandbrett:
+  vor_der_schulter: 0.6
+  seitlich: 0.0
+  ueber_boden: 1.0
+fuss_ueber_boden: 1.057
+gepruefte_ziele: 600
+brauchbare_lagen: 91
+lagen:
+- gelenke_deg:
+  - -52.347
+  - 46.77
+  - 36.307
+  - 73.415
+  - 33.156
+  - 46.404
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 45
+  drehung_deg: -90
+- gelenke_deg:
+  - -64.004
+  - 86.569
+  - 66.266
+  - 73.443
+  - 38.856
+  - 43.366
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 0
+  drehung_deg: -135
+- gelenke_deg:
+  - -44.247
+  - 53.959
+  - 56.233
+  - 53.828
+  - 83.719
+  - 42.913
+  abstand_m: 0.27
+  neigung_deg: 30
+  seite_deg: 45
+  drehung_deg: -45
+- gelenke_deg:
+  - -43.109
+  - 88.948
+  - 88.703
+  - 39.052
+  - 88.331
+  - 46.069
+  abstand_m: 0.22
+  neigung_deg: 30
+  seite_deg: 0
+  drehung_deg: -90
+- gelenke_deg:
+  - -56.304
+  - 52.279
+  - 89.779
+  - 70.198
+  - 136.06
+  - 44.803
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 45
+  drehung_deg: 0
+- gelenke_deg:
+  - -64.031
+  - 91.249
+  - 112.978
+  - 72.717
+  - 138.997
+  - 43.19
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 0
+  drehung_deg: -45
+- gelenke_deg:
+  - -45.29
+  - 31.003
+  - 56.19
+  - 110.56
+  - 65.188
+  - -18.465
+  abstand_m: 0.32
+  neigung_deg: 15
+  seite_deg: 90
+  drehung_deg: -45
+- gelenke_deg:
+  - -49.499
+  - 65.372
+  - 88.458
+  - 107.49
+  - 54.391
+  - -42.967
+  abstand_m: 0.27
+  neigung_deg: 15
+  seite_deg: 90
+  drehung_deg: -90
+- gelenke_deg:
+  - -29.788
+  - 88.948
+  - 90.289
+  - 105.359
+  - 88.909
+  - -78.574
+  abstand_m: 0.22
+  neigung_deg: 15
+  seite_deg: 180
+  drehung_deg: -90
+- gelenke_deg:
+  - -3.017
+  - 88.948
+  - 89.811
+  - 79.824
+  - 88.932
+  - -104.805
+  abstand_m: 0.22
+  neigung_deg: 40
+  seite_deg: 180
+  drehung_deg: -90
+- gelenke_deg:
+  - -5.81
+  - 90.996
+  - 52.829
+  - 80.278
+  - 99.409
+  - -103.985
+  abstand_m: 0.22
+  neigung_deg: 40
+  seite_deg: 225
+  drehung_deg: -45
+- gelenke_deg:
+  - -15.799
+  - 55.433
+  - 44.567
+  - 101.13
+  - 66.384
+  - -63.687
+  abstand_m: 0.22
+  neigung_deg: 15
+  seite_deg: 180
+  drehung_deg: -45
+- gelenke_deg:
+  - -0.05
+  - 59.078
+  - 0.014
+  - 105.409
+  - 90.045
+  - -77.487
+  abstand_m: 0.22
+  neigung_deg: 15
+  seite_deg: 270
+  drehung_deg: 0
+- gelenke_deg:
+  - -0.043
+  - 85.894
+  - 0.01
+  - 80.8
+  - 90.044
+  - -104.693
+  abstand_m: 0.22
+  neigung_deg: 40
+  seite_deg: 270
+  drehung_deg: 0
+- gelenke_deg:
+  - -30.815
+  - 95.592
+  - 29.933
+  - 109.744
+  - 140.13
+  - -107.357
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 270
+  drehung_deg: -45
+- gelenke_deg:
+  - -30.852
+  - 82.384
+  - -8.738
+  - 87.355
+  - 144.785
+  - -107.071
+  abstand_m: 0.32
+  neigung_deg: 40
+  seite_deg: 315
+  drehung_deg: 0
+- gelenke_deg:
+  - -32.06
+  - 54.625
+  - -17.769
+  - 83.348
+  - 164.662
+  - -83.199
+  abstand_m: 0.32
+  neigung_deg: 40
+  seite_deg: 0
+  drehung_deg: 45
+- gelenke_deg:
+  - -34.445
+  - 45.08
+  - 27.859
+  - 107.584
+  - 124.359
+  - -42.106
+  abstand_m: 0.27
+  neigung_deg: 15
+  seite_deg: 0
+  drehung_deg: 0
+- gelenke_deg:
+  - -45.742
+  - 78.036
+  - 67.775
+  - 92.6
+  - 121.686
+  - -33.015
+  abstand_m: 0.22
+  neigung_deg: 15
+  seite_deg: 315
+  drehung_deg: -45
+- gelenke_deg:
+  - -5.752
+  - 86.863
+  - 126.834
+  - 78.805
+  - 78.883
+  - -103.845
+  abstand_m: 0.22
+  neigung_deg: 40
+  seite_deg: 135
+  drehung_deg: -135
+- gelenke_deg:
+  - -19.958
+  - 57.007
+  - 100.417
+  - 106.152
+  - 33.376
+  - -97.822
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 135
+  drehung_deg: -90
+- gelenke_deg:
+  - -38.459
+  - 63.662
+  - 128.393
+  - 82.226
+  - 15.79
+  - -84.553
+  abstand_m: 0.32
+  neigung_deg: 40
+  seite_deg: 90
+  drehung_deg: -135
+- gelenke_deg:
+  - -7.727
+  - 26.607
+  - 33.332
+  - 71.131
+  - 142.133
+  - 46.521
+  abstand_m: 0.32
+  neigung_deg: 30
+  seite_deg: 90
+  drehung_deg: 45
+- gelenke_deg:
+  - -0.059
+  - 47.093
+  - 0.099
+  - 36.503
+  - 90.073
+  - 48.403
+  abstand_m: 0.22
+  neigung_deg: 30
+  seite_deg: 90
+  drehung_deg: 0

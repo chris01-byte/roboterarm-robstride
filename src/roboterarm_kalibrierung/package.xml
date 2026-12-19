@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>roboterarm_kalibrierung</name>
+  <version>0.1.0</version>
+  <description>Kalibrierung des Arms mit der Handkamera Gemini 305: Lagen am Wandbrett, Ausgleichsrechnung, künstliche Bilder und Kamera-Attrappe.</description>
+  <maintainer email="chris01-byte@users.noreply.github.com">chris01-byte</maintainer>
+  <license>Nicht festgelegt</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>controller_manager_msgs</exec_depend>
+  <exec_depend>roboterarm_description</exec_depend>
+  <exec_depend>roboterarm_planning</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-scipy</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -4,7 +4,7 @@ Stand: 19.12.2026
 
 ## Phase
 
-Simulation mit Bahnplanung. Der Arm läuft in der Simulation mit Motor-Attrappe, Treiber, Bahnregler und MoveIt. Er greift dort eine Dose vom Tisch, setzt sie ab und kehrt nach Ruhe zurück. 113 Prüfungen laufen ohne Hardware und ohne ROS, dazu drei Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor am Bus gelesen oder bewegt.
+Simulation mit Bahnplanung und Kalibrierung. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappe, Treiber, Bahnregler und MoveIt. Er greift dort eine Dose vom Tisch und kalibriert sich am Wandbrett mit der Handkamera. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu vier Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor am Bus gelesen oder bewegt.
 
 ## Entschieden
 
@@ -22,6 +22,7 @@ Simulation mit Bahnplanung. Der Arm läuft in der Simulation mit Motor-Attrappe,
 - Zustände und Aktionen des Arms: [`contracts/zustaende.md`](contracts/zustaende.md). Start, Neustart und Fehlerbehebung geben nie frei.
 - Bahnplanung mit MoveIt 2: Pilz zuerst, OMPL als Ausweg, TRAC-IK für die Kinematik. Jede Bahn wird geplant, geprüft und dann genau so gefahren.
 - Zwischen Schulter und Tischkante liegen mindestens 0,25 m. Bei 0,20 m stößt schon die Haltung Bereit an die Kante.
+- Kalibrierung am Wandbrett: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden, 24 Lagen. Ergebnis der Studie: Fingerspitze quer im Mittel 0,64 mm daneben. Rechenweg und Ablauf: [`src/roboterarm_kalibrierung`](src/roboterarm_kalibrierung/README.md).
 
 ## Empfohlen, noch nicht bestätigt
 
@@ -37,12 +38,17 @@ Simulation mit Bahnplanung. Der Arm läuft in der Simulation mit Motor-Attrappe,
 - Der Weg aus Ruhe zum Vorgriff kommt immer von OMPL und sieht jedes Mal anders aus. Zu klären ist, ob ein fester, vorab geprüfter Übergang besser ist.
 - Beim Fahren erreicht der Arm in der Simulation 0,50 rad/s, genau die Grenze. Geplant sind 0,4 rad/s. Mit A5 am echten Arm nachmessen.
 - Bei inaktiver Hardware liefert der Treiber keine Winkel. MoveIt plant dann nur mit vorgegebener Startstellung.
+- Der Regler gleicht die Schwerkraft nicht aus. J3 und J4 bleiben bis 0,6° hinter dem Sollwinkel, an der Fingerspitze sind das 4 bis 6 mm. Einmal Nachstellen behebt es in der Simulation. Besser wäre eine Vorsteuerung der Schwerkraft, zu klären in A5.
+- J6 lässt sich am Wandbrett nicht einmessen, sein Nullpunkt kommt nur aus B1. 0,2° sind 0,7 mm an der Fingerspitze.
+- Die Ruhestellung liegt genau auf der unteren Grenze von J2. Startstellungen bis 2° außerhalb einer Grenze setzt der Planungszugang auf die Grenze, sonst würde MoveIt schon bei kleinstem Nullpunktfehler nicht planen.
+- Die Nullpunkte aus der Kalibrierdatei gehören als `position_offset` in den Treiber. Diese Änderung ist noch nicht gemacht.
 
 ## Nächster sicherer Schritt
 
 1. A2: einen Motor am Tisch nur lesen. Kein Motor wird dabei freigegeben. Die Aufzeichnungen zeigen, ob die Attrappe sich wie der echte Motor verhält.
-2. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
-3. A4 in der Stufe „gerechnet“: Fehlerfälle an der Attrappe, vor allem das selbstständige Wiederfreigeben des Treibers.
-4. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
+2. B2: ChArUco-Brett 200 × 150 mm drucken, steif aufziehen, Feldmaß nachmessen. Die Werkswerte der Gemini auslesen und in `kalibrierung.yaml` eintragen.
+3. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
+4. A4 in der Stufe „gerechnet“: Fehlerfälle an der Attrappe, vor allem das selbstständige Wiederfreigeben des Treibers.
+5. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

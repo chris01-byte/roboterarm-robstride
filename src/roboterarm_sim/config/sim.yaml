@@ -9,6 +9,7 @@ physics_rate: 1000.0        # Schritte je Sekunde
 hard_stop_margin_deg: 5.0   # Anschlag so weit hinter der Vertragsgrenze
 temperature: 30.0           # gemeldete Motortemperatur in Grad Celsius
 supply_voltage: 48.0
+nullpunktfehler_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # der Motor meldet den wahren Winkel minus diesen Fehler
 
 links:                      # Masse in kg, Schwerpunkt im Rahmen des Glieds in m
   arm_link1: {mass: 0.43, com: [0.0, 0.0, -0.045]}

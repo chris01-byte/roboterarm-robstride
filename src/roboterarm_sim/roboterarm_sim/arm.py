@@ -75,6 +75,8 @@ class FakeArm:
         margin = math.radians(sim['hard_stop_margin_deg'])
         self.stops = [(j.lower - margin, j.upper + margin) for j in self.joints]
         self.payload = 0.0          # extra mass at the grasp point, kg
+        # zero error of every joint: the motor reports the real angle minus this, rad
+        self.zero_error = np.radians(sim.get('nullpunktfehler_deg', [0.0] * len(self.joints)))
         self.bus_connected = True
         self.time = 0.0
         self._steps = 0
@@ -116,8 +118,8 @@ class FakeArm:
     # ---- motion ------------------------------------------------------------------------
 
     def _sync_motors(self):
-        for joint, motor, q, qd in zip(self.joints, self.motors, self.q, self.qd):
-            motor.position = joint.motor_position(q)
+        for joint, motor, q, qd, e in zip(self.joints, self.motors, self.q, self.qd, self.zero_error):
+            motor.position = joint.motor_position(q - e)
             motor.velocity = joint.motor_velocity(qd)
 
     def gravity_and_inertia(self):

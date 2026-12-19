@@ -25,7 +25,11 @@ def generate_launch_description():
         Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
-        Node(package='roboterarm_sim', executable='attrappe', parameters=[description], output='screen'),
+        DeclareLaunchArgument('nullpunktfehler_deg', default_value='[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]',
+                              description='Eingebaute Nullpunktfehler der Motor-Attrappe in Grad'),
+        Node(package='roboterarm_sim', executable='attrappe', output='screen',
+             parameters=[description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
+                                                                        value_type=None)}]),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
         Node(package='controller_manager', executable='ros2_control_node',
              parameters=[description, controllers], output='screen'),

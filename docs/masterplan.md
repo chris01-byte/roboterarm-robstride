@@ -131,14 +131,14 @@ Abschnitt B misst ein, wo die Gemini am Greifer sitzt und wo die Gelenke ihre Nu
 | --- | --- | --- | --- | --- |
 | B1 | **Nullpunkte mechanisch.** Jedes Gelenk mit Neigungsmesser oder Absteckbohrung ausrichten. Die Werte kommen in die Kalibrierdatei. | 0,2° je Gelenk, dreimal wiederholt. | Ohne Bewegung | Offen |
 | B2 | **Kamera und Brett prüfen.** Ein Brett mit Schachbrett-Marken (ChArUco, 200 × 150 mm) steif aufziehen und das Feldmaß nachmessen. Die Werkswerte der Gemini prüfen. | Brettecken auf 1 Bildpunkt, Tiefe auf 2 %. | Ohne Bewegung | Offen |
-| B3 | **Rechenweg am Schreibtisch.** Programm für Aufnahme und Ausgleichsrechnung. Es bestimmt gemeinsam die Lage der Kamera am Greifer, die Lage des Bretts und die Nullpunkte von J2 bis J5. Dazu die 24 Lagen mit geprüften Wegen. | Die Rechnung findet eingebaute Fehler in künstlichen Daten wieder. | Gerechnet | Offen |
-| B4 | **24 Lagen aufnehmen.** Der Roboter steht vor dem Wandbrett, Brettmitte 1,13 m über dem Boden. Jede Lage aus derselben Richtung anfahren, 2 s stillstehen, 8 Bilder mitteln. | 24 gültige Aufnahmen. | Beaufsichtigt | Offen |
+| B3 | **Rechenweg am Schreibtisch.** Programm für Aufnahme und Ausgleichsrechnung. Es bestimmt gemeinsam die Lage der Kamera am Greifer, die Lage des Bretts und die Nullpunkte von J2 bis J5. Dazu die 24 Lagen mit geprüften Wegen. | Die Rechnung findet eingebaute Fehler in künstlichen Daten wieder. | Gerechnet | Fertig |
+| B4 | **24 Lagen aufnehmen.** Der Roboter steht vor dem Wandbrett, Wand 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden. Jede Lage aus derselben Richtung anfahren, 2 s stillstehen, 8 Bilder mitteln. | 24 gültige Aufnahmen. | Beaufsichtigt | Offen |
 | B5 | **Ausgleichsrechnung und Abnahme.** Rechnen und das Ergebnis in die Kalibrierdatei schreiben. Die alte Datei bleibt als Rückfall. | Restfehler höchstens 1,5 Bildpunkte. Eine Brettecke wird auf 3 mm getroffen. | Gerechnet, dann beaufsichtigt | Offen |
 | B6 | **OAK zum Arm.** Den Fokus der OAK auf den Wert der Werkskalibrierung festlegen. Die OAK nimmt dasselbe Brett auf, 20 Bilder gemittelt. | Eine Marke am Greifer liegt in 5 Stellungen auf 10 mm richtig. | Ohne Bewegung, dann beaufsichtigt | Offen |
 | B7 | **Hubachse.** Je 6 Lagen bei 120 und 250 mm Hub. Nur für Roboter mit Hub. | Die Brettlage stimmt aus drei Hubhöhen auf 3 mm überein. | Beaufsichtigt | Offen |
 | B8 | **Schnelltest vor der Arbeit.** Eine Prüfmarke am Roboter aus drei Lagen ansehen. Dazu die Liste der Auslöser für eine neue Einmessung. | Die Marke liegt auf 3 mm richtig. Sonst wird nicht gegriffen. | Beaufsichtigt | Offen |
 
-Mit 24 Lagen sind am Wandbrett gerechnet 1,4 mm zu erwarten. B6 und B7 werden erst für Abschnitt D gebraucht, B8 gehört vor die Serie in C6.
+Mit 24 Lagen sind am Wandbrett gerechnet 0,64 mm quer zur Greifrichtung zu erwarten, 95 % unter 1,25 mm. In der Simulation sind B3 bis B5 durchgelaufen, siehe `src/roboterarm_kalibrierung`. Die Brettlage 0,60 m vor der Schulter und 1,00 m hoch ersetzt die frühere Angabe von 1,13 m. J6 lässt sich am Wandbrett nicht einmessen und braucht B1. B6 und B7 werden erst für Abschnitt D gebraucht, B8 gehört vor die Serie in C6.
 
 ## Abschnitt C: Greifen im Stand
 

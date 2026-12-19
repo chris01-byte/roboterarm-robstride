@@ -3,7 +3,9 @@
 Every call only plans unless execute=True is given. Executing still needs the
 hardware and the trajectory controller released by a person beforehand.
 """
+import math
 import time
+import xml.etree.ElementTree as ET
 
 import numpy as np
 from geometry_msgs.msg import Pose, Quaternion
@@ -25,6 +27,10 @@ JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 PILZ = 'pilz_industrial_motion_planner'
 LINEAR_SCALING = 0.25       # 0,025 m/s auf der Geraden
 JOINT_SCALING = 0.8         # 0,4 rad/s, der Regler schießt bis etwa 20 % darüber
+# The rest pose lies exactly on the lower limit of J2. A zero error or encoder noise makes the arm
+# report a little below it, and MoveIt would then refuse to plan at all. Start states up to this far
+# outside a limit are put back onto it; anything further is left for MoveIt to reject.
+START_TOLERANCE = math.radians(2.0)
 OMPL = 'ompl'
 ERRORS = {v: k for k, v in vars(MoveItErrorCodes).items() if k.isupper() and isinstance(v, int)}
 
@@ -89,9 +95,21 @@ class Result:
         return f'{self.pipeline}/{self.planner}: {error_name(self.code)}'
 
 
+def urdf_limits():
+    """Lower and upper position limits of the six joints from the arm model."""
+    import xacro
+    from ament_index_python.packages import get_package_share_directory
+    path = f"{get_package_share_directory('roboterarm_description')}/urdf/roboterarm.urdf.xacro"
+    joints = {j.get('name'): j for j in ET.fromstring(xacro.process_file(path).toxml()).findall('joint')}
+    lower = np.array([float(joints[n].find('limit').get('lower')) for n in JOINTS])
+    upper = np.array([float(joints[n].find('limit').get('upper')) for n in JOINTS])
+    return lower, upper
+
+
 class Planer:
-    def __init__(self, node):
+    def __init__(self, node, limits=None):
         self.node = node
+        self.limits = limits if limits is not None else urdf_limits()
         self.action = ActionClient(node, MoveGroup, 'move_action')
         self.executor = ActionClient(node, ExecuteTrajectory, 'execute_trajectory')
         self.ik = node.create_client(GetPositionIK, 'compute_ik')
@@ -195,12 +213,22 @@ class Planer:
 
     # ---- planning ----------------------------------------------------------------------
 
-    @staticmethod
-    def state(joints):
+    def state(self, joints):
         state = RobotState(is_diff=True)
         if joints is not None:
-            state.joint_state = JointState(name=JOINTS, position=[float(v) for v in joints])
+            state.joint_state = JointState(name=JOINTS, position=[float(v) for v in self.inside(joints)])
         return state
+
+    def inside(self, joints):
+        """Put angles that lie at most START_TOLERANCE outside a limit back onto the limit."""
+        q = np.array(joints, float)
+        lower, upper = self.limits
+        near = ((q < lower) & (q >= lower - START_TOLERANCE)) | ((q > upper) & (q <= upper + START_TOLERANCE))
+        if near.any():
+            names = ', '.join(f'{n} {math.degrees(v):+.2f} Grad' for n, v, k in zip(JOINTS, q, near) if k)
+            self.node.get_logger().info(f'Startstellung knapp außerhalb der Grenze, auf die Grenze gesetzt: {names}',
+                                        throttle_duration_sec=5.0)
+        return np.where(near, np.clip(q, lower, upper), q)
 
     @staticmethod
     def joint_goal(joints):
