@@ -18,12 +18,13 @@ JOINTS = ['j1', 'j2', 'j3', 'j4', 'j5', 'j6']
 LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 # Grenzen in Grad, wie in contracts/gelenke.md
 LIMITS_DEG = {'j1': (-120, 10), 'j2': (0, 105), 'j3': (-30, 150),
-              'j4': (-120, 120), 'j5': (-100, 100), 'j6': (-122, 100)}
+              'j4': (-120, 120), 'j5': (-10, 200), 'j6': (-122, 100)}
 ZERO = dict.fromkeys(JOINTS, 0.0)
 # Haltungen aus der Armprüfung, in Grad
 POSES_DEG = {
-    'null': [0, 0, 0, 0, 0, 0],
-    'ruhe': [0, 0, 0, 0, 90, 0],
+    'ruhe': [0, 0, 0, 0, 0, 0],
+    'kamera_vorn': [0, 0, 0, 0, 90, 0],
+    'kamera_aussen': [0, 0, 0, 0, 180, 0],
     'fahren': [0, 0, 0, 30, 90, 0],
     'tragen': [0, 0, 0, 90, 90, 0],
     'bereit': [0, 35, 0, 90, 90, -20],
@@ -176,14 +177,14 @@ def test_lengths(model, cad):
 
 
 def test_zero_pose(model):
-    """Null: Arm hängt, Greifer unten, Kamera außen, Backen öffnen nach vorn und hinten."""
+    """Null: Arm hängt, Greifer unten, Kamera innen zum Roboter hin, Backen öffnen nach vorn und hinten."""
     pose = model.fk(ZERO)
     grasp = pose[PREFIX + 'grasp_point']
     assert np.all(np.abs(grasp[:2, 3]) < 0.002) and grasp[2, 3] < -0.68
     assert grasp[:3, 2] == pytest.approx([0, 0, -1], abs=1e-6), 'Greifrichtung zeigt nach unten'
     assert abs(grasp[0, 1]) == pytest.approx(1, abs=1e-6), 'Backen öffnen entlang x'
-    assert grasp[:3, 0] == pytest.approx([0, -1, 0], abs=1e-6), 'x des Greifpunkts zeigt zur Kameraseite'
-    assert origin(pose, 'camera_nominal')[1] < -0.04, 'Kamera sitzt außen, also bei -y'
+    assert grasp[:3, 0] == pytest.approx([0, 1, 0], abs=1e-6), 'x des Greifpunkts zeigt zur Kameraseite'
+    assert origin(pose, 'camera_nominal')[1] > 0.04, 'Kamera sitzt innen, also bei +y'
 
 
 def test_plus_directions(model):
@@ -198,8 +199,10 @@ def test_plus_directions(model):
     assert grasp(j4=90, j3=10)[1] > grasp(j4=90)[1] + 0.03, 'J3 plus schwenkt den Unterarm nach innen'
     assert grasp(j4=10)[0] > grasp()[0] + 0.03, 'J4 plus hebt den Unterarm nach vorn'
     pose = model.fk({**ZERO, 'j5': math.radians(90)})
-    assert origin(pose, 'camera_nominal')[0] > 0.04, 'J5 plus dreht die Kamera nach vorn'
-    assert grasp(j6=10)[1] < grasp()[1] - 0.02, 'J6 plus kippt zur Kameraseite'
+    assert origin(pose, 'camera_nominal')[0] > 0.04, 'J5 plus dreht die Kamera von innen nach vorn'
+    pose = model.fk({**ZERO, 'j5': math.radians(180)})
+    assert origin(pose, 'camera_nominal')[1] < -0.04, 'J5 = 180 Grad: Kamera außen'
+    assert grasp(j6=10)[1] > grasp()[1] + 0.02, 'J6 plus kippt zur Kameraseite'
 
 
 def test_cad_pose_has_camera_at_the_back(model, cad):

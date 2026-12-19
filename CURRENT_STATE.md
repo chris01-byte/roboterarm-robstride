@@ -13,7 +13,8 @@ Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmod
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
-- Das Armmodell liegt in [`src/roboterarm_description`](src/roboterarm_description/README.md). Stufe „gerechnet“ von A3 ist erreicht: 28 Prüfungen laufen ohne Hardware, das Paket baut unter ROS 2 Jazzy.
+- Das Armmodell liegt in [`src/roboterarm_description`](src/roboterarm_description/README.md). Stufe „gerechnet“ von A3 ist erreicht: 29 Prüfungen laufen ohne Hardware, das Paket baut unter ROS 2 Jazzy.
+- Nullstellung ist die stromlose Hängestellung mit der Kamera innen, zum Roboter hin. In ihr fährt der Roboter. Am HomeMy gerechnet: 11 mm Abstand zwischen Kamera und Säule, mit Schulter 20 mm weiter außen und schlankerer Glocke.
 - Der Fokus der Kopfkamera OAK-D-S2 wird auf einen festen Wert gestellt.
 - Gültige Geometrie ist die CAD „HomeMy_Arm_neu V1.0“ vom 19.12.2026 in [`hardware/cad/`](hardware/cad/README.md). Ältere Fassungen gelten nicht mehr.
 
@@ -28,7 +29,7 @@ Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmod
 - Welcher Roboter den Arm zuerst bekommt und ob er am Amadeus so sitzt wie am HomeMy.
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Lizenz dieses Repos.
-- Lage der Kamera am hängenden Arm: In der CAD sitzt sie hinten am Greifer, die Haltungen im Plan rechnen mit „Kamera vorn“. Zu klären, bevor die Kabel an J5 festgelegt werden.
+- Drehbereich von J5: Vorschlag −10° bis +200°, mit entspannten Kabeln bei „Kamera vorn“. Noch nicht bestätigt.
 - Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft.
 - Die neue Abstützlagerung an J1 und unter J3 ist noch nicht nachgerechnet.
 

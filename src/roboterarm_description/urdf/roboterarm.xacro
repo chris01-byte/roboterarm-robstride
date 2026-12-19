@@ -103,11 +103,11 @@
         <material name="${prefix}aluminium"/>
       </visual>
       <collision>
-        <origin xyz="-0.007402 0.000004 -0.038449" rpy="0 0 0"/>
+        <origin xyz="0.007402 -0.000004 -0.038449" rpy="0 0 0"/>
         <geometry><box size="0.051195 0.058492 0.0789"/></geometry>
       </collision>
       <collision>
-        <origin xyz="-0.0015 0 -0.0486" rpy="0 1.570796 0"/>
+        <origin xyz="0.0015 0 -0.0486" rpy="0 1.570796 0"/>
         <geometry><cylinder radius="0.029504" length="0.0534"/></geometry>
       </collision>
     </link>
@@ -118,19 +118,19 @@
         <material name="${prefix}greifer"/>
       </visual>
       <collision>
-        <origin xyz="-0.002986 -0.000004 -0.019119" rpy="0 0 0"/>
+        <origin xyz="0.002986 0.000004 -0.019119" rpy="0 0 0"/>
         <geometry><box size="0.066171 0.038597 0.076772"/></geometry>
       </collision>
       <collision>
-        <origin xyz="-0.0003 0.000004 -0.090709" rpy="0 0 0"/>
+        <origin xyz="0.0003 -0.000004 -0.090709" rpy="0 0 0"/>
         <geometry><box size="0.08396 0.035 0.072408"/></geometry>
       </collision>
       <collision>
-        <origin xyz="-0.00055 0.000004 -0.154923" rpy="0 0 0"/>
+        <origin xyz="0.00055 -0.000004 -0.154923" rpy="0 0 0"/>
         <geometry><box size="0.14086 0.0214 0.125683"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0.000018 -0.044478 -0.079291" rpy="0 0 0"/>
+        <origin xyz="-0.000018 0.044478 -0.079291" rpy="0 0 0"/>
         <geometry><box size="0.044 0.06069 0.03914"/></geometry>
       </collision>
     </link>
@@ -171,35 +171,35 @@
       <origin xyz="-0.00001 0.0001 -0.11319" rpy="0 0 0"/>
       <parent link="${prefix}link4"/>
       <child link="${prefix}link5"/>
-      <axis xyz="0 0 1"/>
-      <limit lower="-1.745329" upper="1.745329" effort="3.6" velocity="0.5"/>
+      <axis xyz="0 0 -1"/>
+      <limit lower="-0.174533" upper="3.490659" effort="3.6" velocity="0.5"/>
     </joint>
 
     <joint name="${prefix}j6" type="revolute">
-      <origin xyz="0.0001 0 -0.0486" rpy="0 0 0"/>
+      <origin xyz="-0.0001 0 -0.0486" rpy="0 0 0"/>
       <parent link="${prefix}link5"/>
       <child link="${prefix}link6"/>
-      <axis xyz="-1 0 0"/>
+      <axis xyz="1 0 0"/>
       <limit lower="-2.129302" upper="1.745329" effort="3.6" velocity="0.5"/>
     </joint>
 
     <link name="${prefix}grasp_point"/>
     <joint name="${prefix}grasp_point_fixed" type="fixed">
-      <origin xyz="-0.000582 0.000004 -0.187244" rpy="3.141593 0 -1.570796"/>
+      <origin xyz="0.000582 -0.000004 -0.187244" rpy="3.141593 0 1.570796"/>
       <parent link="${prefix}link6"/>
       <child link="${prefix}grasp_point"/>
     </joint>
 
     <link name="${prefix}finger_tip"/>
     <joint name="${prefix}finger_tip_fixed" type="fixed">
-      <origin xyz="-0.000582 0.000004 -0.206264" rpy="3.141593 0 -1.570796"/>
+      <origin xyz="0.000582 -0.000004 -0.206264" rpy="3.141593 0 1.570796"/>
       <parent link="${prefix}link6"/>
       <child link="${prefix}finger_tip"/>
     </joint>
 
     <link name="${prefix}camera_nominal"/>
     <joint name="${prefix}camera_nominal_fixed" type="fixed">
-      <origin xyz="0.000018 -0.048887 -0.093807" rpy="3.141593 1.361359 1.570796"/>
+      <origin xyz="-0.000018 0.048887 -0.093807" rpy="3.141593 1.361359 -1.570796"/>
       <parent link="${prefix}link6"/>
       <child link="${prefix}camera_nominal"/>
     </joint>

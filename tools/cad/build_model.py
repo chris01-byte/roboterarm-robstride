@@ -26,7 +26,8 @@ import numpy as np
 
 # file frame -> arm frame: x forward, y left, z up for the arm mounted as right arm
 FILE_TO_ARM = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-# joint angles of the pose drawn in the STEP file, degrees
+# joint angles of the pose drawn in the STEP file, degrees.
+# Zero has the camera on the inner side of the gripper (towards the robot); the file shows it at the back.
 CAD_POSE_DEG = [0.0, 0.0, 0.0, 0.0, -90.0, 0.0]
 LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 
@@ -37,7 +38,7 @@ JOINTS = [
     dict(name='j2', sign=-1, lower=0, upper=105, effort=30.0, velocity=0.5),
     dict(name='j3', sign=+1, lower=-30, upper=150, effort=6.0, velocity=0.5),
     dict(name='j4', sign=-1, lower=-120, upper=120, effort=6.0, velocity=0.5),
-    dict(name='j5', sign=+1, lower=-100, upper=100, effort=3.6, velocity=0.5),
+    dict(name='j5', sign=-1, lower=-10, upper=200, effort=3.6, velocity=0.5),
     dict(name='j6', sign=+1, lower=-122, upper=100, effort=3.6, velocity=0.5),
 ]
 

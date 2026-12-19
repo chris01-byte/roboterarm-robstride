@@ -14,12 +14,14 @@ Wo dieser Rahmen am Roboter sitzt, legt das jeweilige Roboter-Repo fest.
 
 ## Nullstellung
 
-Alle sechs Winkel sind null, wenn:
+Die Nullstellung ist die Stellung, in der der Arm ohne Strom hängt und in der der Roboter fährt. Alle sechs Winkel sind null, wenn:
 
 - der Arm senkrecht nach unten hängt,
 - der Greifer nach unten zeigt,
-- die Kamera außen am Greifer sitzt, also auf der Seite −y,
+- die Kamera innen am Greifer sitzt, also zum Roboter hin auf der Seite +y,
 - die Backen nach vorn und hinten öffnen.
+
+So steht nichts seitlich über die Schulter hinaus, und der Roboter bleibt beim Fahren nicht an der Kamera hängen.
 
 ## Gelenke
 
@@ -29,12 +31,22 @@ Alle sechs Winkel sind null, wenn:
 | J2 | `arm_j2` | Arm heben | den Arm nach vorn und oben | 0° bis +105° | RS02 mit 5:1-Getriebe |
 | J3 | `arm_j3` | Oberarm drehen | den gebeugten Unterarm nach innen | −30° bis +150° | RS02 |
 | J4 | `arm_j4` | Ellenbogen | den Unterarm nach vorn | −120° bis +120° | RS02 |
-| J5 | `arm_j5` | Unterarm drehen | die Kamera von außen nach vorn | −100° bis +100° | RS00 |
+| J5 | `arm_j5` | Unterarm drehen | die Kamera von innen nach vorn | −10° bis +200° | RS00 |
 | J6 | `arm_j6` | Handgelenk | den Greifer zur Kameraseite | −122° bis +100° | RS00 |
 
 Programme rechnen in Radiant. Grad stehen nur in Dokumenten.
 
 Die Grenzen stammen aus der Armprüfung am früheren CAD. Am CAD V1.0 sind sie noch nicht nachgeprüft.
+
+### J5 im Einzelnen
+
+| Winkel | Lage der Kamera | Wofür |
+| --- | --- | --- |
+| 0° | innen | Ruhe, Fahren, stromlos |
+| +90° | vorn | Tragen, Bereit, Greifen |
+| +180° | außen | Suchblicke |
+
+Der Bereich von −10° bis +200° ist ein Vorschlag und noch nicht bestätigt. Er deckt Ruhe, Arbeit und Suchblicke ab. Die Mitte liegt bei „Kamera vorn“. Dort sollten die Kabel an J5 entspannt sein, dann verdrehen sie sich nach beiden Seiten um höchstens 105°.
 
 ## Feste Rahmen am letzten Glied
 

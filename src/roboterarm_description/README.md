@@ -15,7 +15,7 @@ Das Paket bewegt nichts. Es öffnet keinen Bus und spricht keinen Motor an.
 | `meshes/visual/` | Sieben vereinfachte Netze, je Glied eines, zusammen 3,7 MB. |
 | `config/cad_reference.json` | Die Messwerte aus der STEP-Datei, gegen die der Test prüft. |
 | `launch/view.launch.py` | Anzeige in RViz mit Schiebereglern. |
-| `test/test_model.py` | 28 Prüfungen, ohne ROS und ohne Hardware. |
+| `test/test_model.py` | 29 Prüfungen, ohne ROS und ohne Hardware. |
 
 Namen, Nullstellung, Drehrichtungen und Grenzen stehen in [`contracts/gelenke.md`](../../contracts/gelenke.md).
 
@@ -49,7 +49,7 @@ Der Test prüft:
 - Längen, Greifpunkt, Fingerspitze und Kamera wie in der STEP-Datei.
 - Nullstellung und alle sechs Drehrichtungen wie im Vertrag.
 - Jedes Glied liegt ganz in seinen Kollisionskörpern.
-- In fünf festen Haltungen berühren sich nicht benachbarte Glieder nicht.
+- In sechs festen Haltungen berühren sich nicht benachbarte Glieder nicht.
 
 ## Ansehen in RViz
 
