@@ -34,6 +34,7 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | Pfad | Inhalt | Stand |
 | --- | --- | --- |
 | `docs/` | Masterplan und Entscheidungen | vorhanden |
+| `hardware/cad/` | CAD des Arms als STEP mit Maßbild | vorhanden |
 | `contracts/` | Schnittstellen: Gelenke, Zustände, Aktionen | ab Meilenstein A1 |
 | `src/` | ROS-2-Pakete | ab Meilenstein A1 |
 

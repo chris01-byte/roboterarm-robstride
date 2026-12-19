@@ -1,6 +1,6 @@
 # Aktueller Stand
 
-Stand: 16.12.2026
+Stand: 19.12.2026
 
 ## Phase
 
@@ -14,6 +14,7 @@ Gerüst. Das Repo enthält Plan und Regeln, noch keinen Code. Bisher wurde kein 
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
 - Der Fokus der Kopfkamera OAK-D-S2 wird auf einen festen Wert gestellt.
+- Gültige Geometrie ist die CAD „HomeMy_Arm_neu V1.0“ vom 19.12.2026 in [`hardware/cad/`](hardware/cad/README.md). Ältere Fassungen gelten nicht mehr.
 
 ## Empfohlen, noch nicht bestätigt
 
@@ -26,6 +27,8 @@ Gerüst. Das Repo enthält Plan und Regeln, noch keinen Code. Bisher wurde kein 
 - Welcher Roboter den Arm zuerst bekommt und ob er am Amadeus so sitzt wie am HomeMy.
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Lizenz dieses Repos.
+- Lage der Kamera am hängenden Arm: Die CAD zeigt sie nach hinten, die Haltungen im Plan rechnen mit „Kamera vorn“. Zu klären, bevor die Kabel an J5 festgelegt werden.
+- Die neue Abstützlagerung an J1 und unter J3 ist noch nicht nachgerechnet.
 
 ## Nächster sicherer Schritt
 
