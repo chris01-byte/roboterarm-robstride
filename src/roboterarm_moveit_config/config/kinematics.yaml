@@ -1,0 +1,5 @@
+# Inverse Kinematik für die Gruppe arm. TRAC-IK sucht die Lösung, die der aktuellen Stellung am nächsten liegt.
+arm:
+  kinematics_solver: trac_ik_kinematics_plugin/TRAC_IKKinematicsPlugin
+  kinematics_solver_timeout: 0.05
+  solve_type: Distance

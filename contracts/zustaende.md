@@ -37,8 +37,12 @@ Regeln dazu:
 | `joint_states` | Thema | Gelenkwinkel, vom Treiber oder vom Lesewerkzeug |
 | `arm_controller/joint_trajectory` | Thema | Bahn für alle sechs Gelenke |
 | `arm_controller/follow_joint_trajectory` | Aktion | Bahn mit Rückmeldung, für die Bahnplanung |
+| `move_action` | Aktion | MoveIt: planen, auf Wunsch gleich fahren |
+| `execute_trajectory` | Aktion | MoveIt: genau eine vorher geprüfte Bahn fahren |
 | `controller_manager/set_hardware_component_state` | Dienst | Hardware aktivieren und deaktivieren |
 | `controller_manager/switch_controller` | Dienst | Bahnregler ein- und ausschalten |
 | `to_can_bus`, `from_can_bus` | Thema | CAN-Nachrichten zwischen Treiber und Bus oder Attrappe |
 
-Noch nicht festgelegt sind der Not-Halt, die Aktionen des Greifers und die Schnittstelle zur Bahnplanung. Sie folgen mit A4, A7 und A9.
+Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann genau so gefahren. Ein Plan ist keine Freigabe.
+
+Noch nicht festgelegt sind der Not-Halt und die Aktionen des Greifers. Sie folgen mit A4 und A7.

@@ -119,7 +119,7 @@ Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und 
 | A6 | **Feste Haltungen.** Fahrten zwischen Ruhe, Fahr, Trage, Bereit und Suchblick in der geprüften Reihenfolge. | 20 Runden ohne Fehler. Die Motortemperaturen bleiben im Rahmen. | Beaufsichtigt | Offen |
 | A7 | **Greifer.** Dynamixel-Treiber, Referenzfahrt, Öffnungsweite, Kraftgrenze über den Strom, Erkennung „gegriffen“. | Öffnungsweite auf 1 mm. Die Greifkraft ist begrenzt und gemessen. | Ohne Bewegung, dann beaufsichtigt | Offen |
 | A8 | **Gemini.** Treiber, Einstellung für den Nahbereich, Kabel durch den Arm. | 30 Minuten Dauerlauf mit bewegtem Kabel. Die Tiefe misst ab 50 mm. | Ohne Bewegung | Offen |
-| A9 | **Bahnplanung.** Kollisionsmodell von Arm, Roboter und Tisch. Ziele im Raum anfahren. | Ziele werden kollisionsfrei angefahren oder abgelehnt. | Gerechnet, dann beaufsichtigt | Offen |
+| A9 | **Bahnplanung.** Kollisionsmodell von Arm, Roboter und Tisch. Ziele im Raum anfahren. | Ziele werden kollisionsfrei angefahren oder abgelehnt. | Gerechnet, dann beaufsichtigt | In Arbeit |
 
 A7 und A9 können neben Abschnitt B laufen. Die Kalibrierung braucht weder Greifer noch Bahnplanung, nur feste, vorab geprüfte Lagen.
 

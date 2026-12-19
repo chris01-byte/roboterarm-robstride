@@ -1,0 +1,35 @@
+# Prüfszene für die Bahnplanung in der Simulation.
+#
+# Ein Beispiel nach den Maßen von HomeMy aus der Armprüfung: Schulter 20 mm weiter außen,
+# Glocke bis 0,44 m schlanker. Der Rumpf ist aus Quadern angenähert, die stets etwas
+# größer sind als die Rundung. Das echte Körpermodell und die Anbaulage gehören ins
+# Roboter-Repo und ersetzen später diese Datei.
+#
+# Maße in m. Höhen über dem Boden. Seitlich: Abstand zur Robotermitte.
+
+fuss_ueber_boden: 1.057     # J1-Fuß über dem Boden, Hub ganz oben
+hub: 0.0                    # so weit ist der Hub abgesenkt
+schulter_zur_mitte: 0.260   # J1-Achse bis Robotermitte
+
+rumpf:                      # von, bis, halbe Breite quer, halbe Tiefe vorn und hinten
+  - {name: sockel,   von: 0.00, bis: 0.24, halbe_breite: 0.2500, halbe_tiefe: 0.200}
+  - {name: glocke_1, von: 0.24, bis: 0.28, halbe_breite: 0.2500, halbe_tiefe: 0.200}
+  - {name: glocke_2, von: 0.28, bis: 0.32, halbe_breite: 0.2415, halbe_tiefe: 0.200}
+  - {name: glocke_3, von: 0.32, bis: 0.36, halbe_breite: 0.2229, halbe_tiefe: 0.200}
+  - {name: glocke_4, von: 0.36, bis: 0.40, halbe_breite: 0.2009, halbe_tiefe: 0.200}
+  - {name: glocke_5, von: 0.40, bis: 0.44, halbe_breite: 0.1825, halbe_tiefe: 0.200}
+  - {name: glocke_6, von: 0.44, bis: 0.52, halbe_breite: 0.1750, halbe_tiefe: 0.200}
+  - {name: saeule,   von: 0.52, bis: 1.25, halbe_breite: 0.1750, halbe_tiefe: 0.138}
+
+tisch:
+  hoehe: 0.75               # Oberkante über dem Boden
+  dicke: 0.03
+  vorderkante: 0.25         # vor der J1-Achse. Bei 0,20 m stößt schon die Haltung Bereit an die Kante.
+  tiefe: 0.60
+  bis_innen: 0.80           # seitlich zur Robotermitte hin, ab der J1-Achse
+  bis_aussen: 0.50          # seitlich nach außen, ab der J1-Achse
+
+gegenstaende:               # für die Griffprüfung, Maße in m
+  dose:      {form: zylinder, durchmesser: 0.065, hoehe: 0.115}
+  becher:    {form: zylinder, durchmesser: 0.065, hoehe: 0.095}
+  schachtel: {form: quader,   breite: 0.060, tiefe: 0.040, hoehe: 0.100}

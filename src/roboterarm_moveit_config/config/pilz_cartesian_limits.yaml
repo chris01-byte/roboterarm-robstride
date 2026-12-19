@@ -1,0 +1,6 @@
+# Grenzen für gerade Bahnen (LIN) des Pilz-Planers. Vorläufig und bewusst niedrig.
+cartesian_limits:
+  max_trans_vel: 0.10
+  max_trans_acc: 0.20
+  max_trans_dec: -0.20
+  max_rot_vel: 0.50

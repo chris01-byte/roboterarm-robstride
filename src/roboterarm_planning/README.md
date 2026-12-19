@@ -1,0 +1,66 @@
+# roboterarm_planning
+
+Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisch, ein kleiner Zugang zu MoveIt und eine unabhängige Kollisionsprüfung.
+
+## Inhalt
+
+| Pfad | Inhalt |
+| --- | --- |
+| `config/pruefszene.yaml` | Rumpf, Tisch, Boden und Testgegenstände. Beispiel nach den Maßen von HomeMy. |
+| `roboterarm_planning/szene.py` | Liest die Prüfszene, ohne ROS. |
+| `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. |
+| `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene, ohne ROS. |
+| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. |
+| `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
+| `roboterarm_planning/szene_node.py` | Lädt die Prüfszene in MoveIt, Knoten `pruefszene`. |
+| `test/test_planung.py` | 10 Prüfungen, ohne ROS. |
+
+## Prüfszene
+
+Der Rumpf ist aus Quadern angenähert, die überall etwas größer sind als die echte Rundung: Sockel, die schlankere Glocke in sechs Stufen und die Säule. Die Säule steht 85 mm neben der J1-Achse. Der Tisch ist 0,75 m hoch und beginnt 0,25 m vor der Schulter.
+
+Bei 0,20 m Abstand stößt schon die Haltung „Bereit“ an die Tischkante. Der Roboter muss deshalb mindestens 0,25 m von der Schulter bis zur Tischkante halten, oder der Arm geht vor dem Heranfahren in „Bereit“.
+
+Das echte Körpermodell und die Anbaulage gehören ins Roboter-Repo und ersetzen diese Datei.
+
+## Griff
+
+Seitengriff: Der Greifer kommt waagrecht oder leicht von oben, die Backen schließen waagrecht, die Kamera sitzt oben. Die Grundrichtung zeigt von der Schulter zum Gegenstand. Ausprobiert wird, in dieser Reihenfolge, eine Neigung von 0°, 20° und 40° nach unten und je eine Drehung von 0°, ±15°, ±30° und ±45°.
+
+| Schritt | Planer | Ziel |
+| --- | --- | --- |
+| Vorgriff | Pilz PTP, sonst OMPL | 10 cm vor dem Griff |
+| Anfahrt | Pilz LIN | Greifpunkt in der Mitte des Gegenstands |
+| Anheben | Pilz LIN | 5 cm nach oben, Gegenstand hängt am Greifer |
+| Rückweg | Pilz PTP, sonst OMPL | Bereit |
+
+Bei der Anfahrt darf der Greifer den Gegenstand berühren, sonst wäre jeder Griff eine Kollision.
+
+## Unabhängige Prüfung
+
+MoveIt prüft mit den einfachen Kollisionskörpern. `pruefung.py` legt Punkte im Abstand von etwa 4 mm auf die genaue Oberfläche jedes Glieds und prüft jede Bahn in Schritten von höchstens 1° gegen die Szene. So fällt ein Fehler in den Kollisionskörpern oder in MoveIt auf.
+
+## Griffkarte
+
+Ergebnis von `roboterarm_bringup/test/ablauf_planung.py` am 19.12.2026, Dose 65 mm, Tisch 0,25 m vor der Schulter, Hub ganz oben, Start in Ruhe. Seitlich gemessen ab der J1-Achse, „innen“ ist zur Robotermitte hin.
+
+| hinter der Kante | außen 25 cm | außen 15 cm | außen 5 cm | innen 5 cm | innen 15 cm |
+| --- | --- | --- | --- | --- | --- |
+| 5 cm | ja | ja | ja | ja | ja |
+| 12 cm | ja | ja | ja | ja | nein, kein freier Vorgriff |
+| 19 cm | ja | ja | ja | ja | ja |
+| 26 cm | ja | ja | ja | ja | ja |
+| 33 cm | nein, zu weit | nein, kein freier Vorgriff | ja | ja | nein, zu weit |
+| 40 cm | nein, zu weit | nein, zu weit | nein, zu weit | nein, zu weit | nein, zu weit |
+
+21 von 30 Stellen sind greifbar. Sicher erreichbar ist die Dose bis etwa 0,26 m hinter der Kante, also bis 0,51 m vor der Schulter.
+
+| Wert | Ergebnis |
+| --- | --- |
+| Fahrzeit je Griff, Vorgriff bis Anheben | 14 bis 20 s |
+| Rechenzeit je Stelle | 3 bis 11 s, im Mittel 5,7 s |
+| Vorgriff | immer mit OMPL, die gerade Gelenkfahrt aus Ruhe trifft den Tisch |
+| Anfahrt und Anheben | immer Pilz LIN |
+| Abweichungen zwischen MoveIt und der genauen Prüfung | keine |
+
+Die Werte gelten für die Prüfszene und das Armmodell, nicht für den echten Arm.

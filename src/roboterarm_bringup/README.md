@@ -20,6 +20,14 @@ ros2 control switch_controllers --activate arm_controller
 
 Nach dem ersten Befehl sind die Motoren in Run, halten aber noch nicht. Nach dem zweiten hält der Bahnregler die aktuelle Stellung und nimmt Bahnen an.
 
+## Bahnplanung in der Simulation
+
+```bash
+ros2 launch roboterarm_bringup planung_sim.launch.py rviz:=true
+```
+
+Das startet zusätzlich MoveIt und lädt die Prüfszene aus `roboterarm_planning`: Rumpf, Tisch und Boden. Planen geht sofort, Ausführen erst nach den beiden Freigabeschritten oben.
+
 ## Nur lesen
 
 ```bash
@@ -36,8 +44,9 @@ Zwei Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen i
 | --- | --- |
 | `ablauf_sim.py` | Start ohne Freigabe, Freigabe in zwei Schritten, Fahrt nach „Bereit“, 0,85 kg Last, Busausfall, kein selbstständiges Wiederfreigeben |
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
+| `ablauf_planung.py` | Ruhe nach Bereit und zurück, Griffkarte an 30 Stellen, Ablehnungen, ein ganzer Griff mit Absetzen und Rückkehr nach Ruhe. Startet mit `planung_sim.launch.py`, dauert etwa 6 Minuten. |
 
-Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0: beide ohne Fehler.
+Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 2.12: alle drei ohne Fehler.
 
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |
@@ -47,6 +56,14 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0: beide ohne
 | Größte Abweichung mit 0,85 kg | 1,7° |
 | Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
 | Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
+
+| Messwert aus `ablauf_planung.py` | Wert |
+| --- | --- |
+| Ruhe nach Bereit | Pilz lehnt ab, weil der Unterarm den Tisch träfe. OMPL findet einen Weg. |
+| Greifbare Stellen | 21 von 30, siehe Griffkarte in `roboterarm_planning` |
+| Ganzer Griff | Vorgriff, Anfahrt, Anheben, Absetzen, Zurückziehen, Ruhe: alle Bahnen geprüft und gefahren |
+| Abweichung am Ende jeder Bahn | höchstens 0,6° |
+| Schnellstes Gelenk beim Fahren | 0,50 rad/s, genau an der Grenze. Geplant sind 0,4 rad/s, der Regler schießt darüber hinaus. |
 
 Die Werte gelten für die Attrappe. Sie sagen nichts über den echten Arm.
 

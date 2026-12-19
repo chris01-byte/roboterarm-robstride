@@ -2,7 +2,7 @@
 
 Gemeinsames Arm-Repo für zwei Roboter: Amadeus ([Roboter_ws](https://github.com/chris01-byte/Roboter_ws)) und [HomeMy](https://github.com/chris01-byte/HomeMy). Hier liegt alles, was zum Arm selbst gehört. Was vom einzelnen Roboter abhängt, bleibt im jeweiligen Roboter-Repo.
 
-**Stand:** Der Arm läuft in der Simulation mit Motor-Attrappe, Treiber und Bahnregler. Noch kein Test am echten Motor. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
+**Stand:** Der Arm läuft in der Simulation mit Motor-Attrappe, Treiber, Bahnregler und Bahnplanung und greift dort eine Dose vom Tisch. Noch kein Test am echten Motor. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
 
 ## Der Arm
 
@@ -40,7 +40,10 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `src/roboterarm_robstride/` | Protokoll, Zuordnung Gelenk zu Motor, Lesewerkzeug | vorhanden |
 | `src/roboterarm_sim/` | Motor-Attrappe mit einfachem Armmodell | vorhanden |
 | `src/roboterarm_bringup/` | Startdateien und Regler, zuerst für die Simulation | vorhanden |
+| `src/roboterarm_moveit_config/` | MoveIt: Planungsgruppe, Haltungen, Pilz und OMPL | vorhanden |
+| `src/roboterarm_planning/` | Prüfszene, Griffe, unabhängige Kollisionsprüfung | vorhanden |
 | `tools/cad/` | Werkzeuge von der STEP-Datei zum Armmodell | vorhanden |
+| `tools/moveit/` | Erzeugt das SRDF aus den Kollisionskörpern | vorhanden |
 
 ## Einbinden in einen Roboter
 

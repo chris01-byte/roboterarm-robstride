@@ -1,0 +1,93 @@
+"""Prüft die MoveIt-Einstellung gegen das Armmodell und den Vertrag. Braucht kein ROS und keine Hardware."""
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+import yaml
+
+PKG = Path(__file__).resolve().parents[1]
+JOINTS = [f'arm_j{i}' for i in range(1, 7)]
+LINKS = ['arm_base_link'] + [f'arm_link{i}' for i in range(1, 7)]
+LIMITS_DEG = {'arm_j1': (-120, 10), 'arm_j2': (0, 105), 'arm_j3': (-30, 150),
+              'arm_j4': (-120, 120), 'arm_j5': (-10, 200), 'arm_j6': (-122, 100)}
+
+
+def srdf():
+    return ET.parse(PKG / 'config' / 'roboterarm.srdf').getroot()
+
+
+def load(name):
+    return yaml.safe_load((PKG / 'config' / name).read_text(encoding='utf-8'))
+
+
+def test_group():
+    chain = srdf().find('group').find('chain')
+    assert srdf().find('group').get('name') == 'arm'
+    assert (chain.get('base_link'), chain.get('tip_link')) == ('arm_base_link', 'arm_grasp_point')
+
+
+def test_named_poses_lie_within_the_limits():
+    states = {s.get('name'): s for s in srdf().findall('group_state')}
+    assert set(states) == {'ruhe', 'kamera_vorn', 'tragen', 'bereit'}
+    for state in states.values():
+        values = {j.get('name'): math.degrees(float(j.get('value'))) for j in state.findall('joint')}
+        assert list(values) == JOINTS
+        for name, v in values.items():
+            assert LIMITS_DEG[name][0] <= v <= LIMITS_DEG[name][1]
+    ruhe = {j.get('name'): float(j.get('value')) for j in states['ruhe'].findall('joint')}
+    assert all(v == 0 for v in ruhe.values()), 'Ruhe ist die Nullstellung'
+
+
+def test_neighbours_are_excluded_and_others_stay_checked():
+    pairs = {frozenset((d.get('link1'), d.get('link2'))): d.get('reason') for d in srdf().findall('disable_collisions')}
+    for a, b in zip(LINKS, LINKS[1:]):
+        assert pairs[frozenset((a, b))] == 'Adjacent'
+    assert set(pairs.values()) <= {'Adjacent', 'Never'}
+    # diese Paare stoßen in manchen Stellungen zusammen und müssen geprüft bleiben
+    for a, b in [('arm_base_link', 'arm_link2'), ('arm_base_link', 'arm_link6'), ('arm_link1', 'arm_link6'),
+                 ('arm_link2', 'arm_link6'), ('arm_link3', 'arm_link6')]:
+        assert frozenset((a, b)) not in pairs
+
+
+def test_limits_are_conservative():
+    limits = load('joint_limits.yaml')['joint_limits']
+    assert sorted(limits) == JOINTS
+    for joint in limits.values():
+        assert joint['has_velocity_limits'] and 0 < joint['max_velocity'] <= 0.5
+        assert joint['has_acceleration_limits'] and 0 < joint['max_acceleration'] <= 1.0
+    cart = load('pilz_cartesian_limits.yaml')['cartesian_limits']
+    assert cart['max_trans_vel'] <= 0.1
+
+
+def test_pilz_rejects_colliding_paths_and_ompl_is_the_fallback():
+    pilz = load('pilz_industrial_motion_planner_planning.yaml')
+    assert 'default_planning_response_adapters/ValidateSolution' in pilz['response_adapters']
+    assert 'default_planning_request_adapters/CheckStartStateCollision' in pilz['request_adapters']
+    ompl = load('ompl_planning.yaml')
+    assert 'default_planning_response_adapters/ValidateSolution' in ompl['response_adapters']
+
+
+def test_controller_matches_bringup():
+    ctrl = load('moveit_controllers.yaml')['moveit_simple_controller_manager']
+    assert ctrl['controller_names'] == ['arm_controller'] and ctrl['arm_controller']['joints'] == JOINTS
+    bringup = PKG.parent / 'roboterarm_bringup' / 'config' / 'controllers.yaml'
+    if bringup.exists():
+        assert yaml.safe_load(bringup.read_text())['arm_controller']['ros__parameters']['joints'] == JOINTS
+
+
+def test_srdf_is_up_to_date():
+    """Das SRDF entspricht dem, was tools/moveit/srdf_erzeugen.py heute erzeugt."""
+    fcl = pytest.importorskip('fcl')
+    import subprocess
+    import sys
+    import tempfile
+    root = PKG.parents[1]
+    tool = root / 'tools' / 'moveit' / 'srdf_erzeugen.py'
+    if not tool.exists() or fcl is None:
+        pytest.skip('Werkzeug fehlt')
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / 'neu.srdf'
+        subprocess.run([sys.executable, str(tool), str(root / 'src' / 'roboterarm_description'), str(out)],
+                       check=True, capture_output=True, timeout=300)
+        assert out.read_text(encoding='utf-8') == (PKG / 'config' / 'roboterarm.srdf').read_text(encoding='utf-8')

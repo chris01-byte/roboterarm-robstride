@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<!--
+  Erzeugt mit tools/moveit/srdf_erzeugen.py aus den Kollisionskörpern von roboterarm_description.
+  Prüfung der Paare: 20000 zufällige Stellungen innerhalb der Gelenkgrenzen, Startwert 7.
+  Nicht von Hand ändern.
+-->
+<robot name="roboterarm">
+  <group name="arm">
+    <chain base_link="arm_base_link" tip_link="arm_grasp_point"/>
+  </group>
+  <group_state name="ruhe" group="arm">
+    <joint name="arm_j1" value="0.000000"/>
+    <joint name="arm_j2" value="0.000000"/>
+    <joint name="arm_j3" value="0.000000"/>
+    <joint name="arm_j4" value="0.000000"/>
+    <joint name="arm_j5" value="0.000000"/>
+    <joint name="arm_j6" value="0.000000"/>
+  </group_state>
+  <group_state name="kamera_vorn" group="arm">
+    <joint name="arm_j1" value="0.000000"/>
+    <joint name="arm_j2" value="0.000000"/>
+    <joint name="arm_j3" value="0.000000"/>
+    <joint name="arm_j4" value="0.000000"/>
+    <joint name="arm_j5" value="1.570796"/>
+    <joint name="arm_j6" value="0.000000"/>
+  </group_state>
+  <group_state name="tragen" group="arm">
+    <joint name="arm_j1" value="0.000000"/>
+    <joint name="arm_j2" value="0.000000"/>
+    <joint name="arm_j3" value="0.000000"/>
+    <joint name="arm_j4" value="1.570796"/>
+    <joint name="arm_j5" value="1.570796"/>
+    <joint name="arm_j6" value="0.000000"/>
+  </group_state>
+  <group_state name="bereit" group="arm">
+    <joint name="arm_j1" value="0.000000"/>
+    <joint name="arm_j2" value="0.610865"/>
+    <joint name="arm_j3" value="0.000000"/>
+    <joint name="arm_j4" value="1.570796"/>
+    <joint name="arm_j5" value="1.570796"/>
+    <joint name="arm_j6" value="-0.349066"/>
+  </group_state>
+  <disable_collisions link1="arm_base_link" link2="arm_link1" reason="Adjacent"/>
+  <disable_collisions link1="arm_base_link" link2="arm_link3" reason="Never"/>
+  <disable_collisions link1="arm_base_link" link2="arm_link4" reason="Never"/>
+  <disable_collisions link1="arm_base_link" link2="arm_link5" reason="Never"/>
+  <disable_collisions link1="arm_link1" link2="arm_link2" reason="Adjacent"/>
+  <disable_collisions link1="arm_link1" link2="arm_link3" reason="Never"/>
+  <disable_collisions link1="arm_link1" link2="arm_link4" reason="Never"/>
+  <disable_collisions link1="arm_link1" link2="arm_link5" reason="Never"/>
+  <disable_collisions link1="arm_link2" link2="arm_link3" reason="Adjacent"/>
+  <disable_collisions link1="arm_link2" link2="arm_link4" reason="Never"/>
+  <disable_collisions link1="arm_link2" link2="arm_link5" reason="Never"/>
+  <disable_collisions link1="arm_link3" link2="arm_link4" reason="Adjacent"/>
+  <disable_collisions link1="arm_link3" link2="arm_link5" reason="Never"/>
+  <disable_collisions link1="arm_link4" link2="arm_link5" reason="Adjacent"/>
+  <disable_collisions link1="arm_link4" link2="arm_link6" reason="Never"/>
+  <disable_collisions link1="arm_link5" link2="arm_link6" reason="Adjacent"/>
+</robot>

@@ -1,0 +1,89 @@
+"""Plan, and on request drive, the grasp of an object standing on the table. Needs ROS.
+
+Steps: Vorgriff (PTP, else OMPL), Anfahrt (LIN), Greifen, Anheben (LIN).
+Every step is planned first, then checked by the caller's check function, and
+only then driven, exactly as planned. Without a drive function nothing moves.
+"""
+import math
+
+import numpy as np
+
+from . import griff
+
+# starting points for the inverse kinematics: elbow below, elbow above, arm stretched forward
+SEEDS = (
+    [math.radians(v) for v in (0, 35, 0, 90, 90, -20)],
+    [math.radians(v) for v in (0, 80, 0, -70, 90, 0)],
+    [math.radians(v) for v in (0, 60, 0, 0, 90, 0)],
+)
+MAX_JUMP = math.radians(60)     # Vorgriff und Griff müssen auf demselben Lösungszweig liegen
+
+
+class Outcome:
+    def __init__(self):
+        self.ok = False
+        self.reason = 'keine Lösung für den Griff'
+        self.grasp = None
+        self.steps = []         # (name, Result)
+
+    @property
+    def end(self):
+        return self.steps[-1][1].end if self.steps else None
+
+
+def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None):
+    """Find and plan a grasp of object name standing at center.
+
+    check(step_name, result) -> True if the planned path is acceptable.
+    drive(step_name, result) -> True after the path was driven. Without drive
+    the scene is restored afterwards; with drive the object stays on the gripper.
+    """
+    out = Outcome()
+    check = check or (lambda step, result: True)
+    tried = set()
+    for g in griff.candidates(center, grip_height):
+        for seed in SEEDS:
+            q_grasp = planer.ik_solution(g.position, g.quaternion, seed=seed, avoid_collisions=False)
+            if q_grasp is None:
+                continue
+            key = (g.yaw_deg, g.pitch_deg, tuple(np.round(np.degrees(q_grasp))))
+            if key in tried:
+                continue
+            tried.add(key)
+            q_pre = planer.ik_solution(g.pre, g.quaternion, seed=q_grasp)
+            if q_pre is None or np.abs(np.array(q_pre) - q_grasp).max() > MAX_JUMP:
+                out.reason = 'kein freier Vorgriff'
+                continue
+            to_pre, _ = planer.joints(q_pre, start=start)
+            if not to_pre.ok or not check('Vorgriff', to_pre):
+                out.reason = 'kein Weg zum Vorgriff'
+                continue
+            planer.allow(name, 'arm_link6', True)
+            approach = planer.pose(g.position, g.quaternion, start=to_pre.end, linear=True)
+            if not approach.ok or not check('Anfahrt', approach):
+                planer.allow(name, 'arm_link6', False)
+                out.reason = 'Anfahrt nicht gerade möglich'
+                continue
+            planer.attach(name)
+            lift = planer.pose(g.lift, g.quaternion, start=approach.end, linear=True)
+            planer.detach(name)
+            if not lift.ok or not check('Anheben', lift):
+                planer.allow(name, 'arm_link6', False)
+                out.reason = 'Anheben nicht möglich'
+                continue
+            out.ok, out.reason, out.grasp = True, '', g
+            out.steps = [('Vorgriff', to_pre), ('Anfahrt', approach), ('Anheben', lift)]
+            if drive is None:
+                planer.allow(name, 'arm_link6', False)
+                return out
+            planer.allow(name, 'arm_link6', False)
+            for step, result in out.steps:
+                if step == 'Anfahrt':
+                    planer.allow(name, 'arm_link6', True)
+                if step == 'Anheben':
+                    planer.attach(name)
+                if not drive(step, result):
+                    out.ok, out.reason = False, f'{step} nicht gefahren'
+                    return out
+            return out
+    return out

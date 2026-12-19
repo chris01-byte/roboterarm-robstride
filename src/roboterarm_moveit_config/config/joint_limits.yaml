@@ -1,0 +1,13 @@
+# Grenzen für die Bahnplanung. Lage aus der URDF, siehe contracts/gelenke.md.
+# Geschwindigkeit und Beschleunigung sind vorläufig und bewusst niedrig, festgelegt werden sie in A5.
+# Der Pilz-Planer braucht die Beschleunigung.
+default_velocity_scaling_factor: 1.0
+default_acceleration_scaling_factor: 1.0
+
+joint_limits:
+  arm_j1: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}
+  arm_j2: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}
+  arm_j3: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}
+  arm_j4: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}
+  arm_j5: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}
+  arm_j6: {has_velocity_limits: true, max_velocity: 0.5, has_acceleration_limits: true, max_acceleration: 1.0}

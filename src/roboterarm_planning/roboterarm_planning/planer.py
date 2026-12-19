@@ -1,0 +1,287 @@
+"""Small client for move_group: plan with Pilz or OMPL, change the planning scene. Needs ROS.
+
+Every call only plans unless execute=True is given. Executing still needs the
+hardware and the trajectory controller released by a person beforehand.
+"""
+import time
+
+import numpy as np
+from geometry_msgs.msg import Pose, Quaternion
+from moveit_msgs.action import ExecuteTrajectory, MoveGroup
+from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, BoundingVolume, CollisionObject,
+                             Constraints, JointConstraint, MoveItErrorCodes, OrientationConstraint,
+                             PlanningScene, PlanningSceneComponents, PositionConstraint, RobotState)
+from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionIK
+from rclpy.action import ActionClient
+from sensor_msgs.msg import JointState
+from shape_msgs.msg import SolidPrimitive
+
+from . import szene
+
+GROUP = 'arm'
+FRAME = 'arm_base_link'
+TIP = 'arm_grasp_point'
+JOINTS = [f'arm_j{i}' for i in range(1, 7)]
+PILZ = 'pilz_industrial_motion_planner'
+LINEAR_SCALING = 0.25       # 0,025 m/s auf der Geraden
+JOINT_SCALING = 0.8         # 0,4 rad/s, der Regler schießt bis etwa 20 % darüber
+OMPL = 'ompl'
+ERRORS = {v: k for k, v in vars(MoveItErrorCodes).items() if k.isupper() and isinstance(v, int)}
+
+
+def error_name(code):
+    return ERRORS.get(code, str(code))
+
+
+def pose_msg(position, quaternion=(0.0, 0.0, 0.0, 1.0)):
+    p = Pose()
+    p.position.x, p.position.y, p.position.z = (float(v) for v in position)
+    p.orientation = Quaternion(x=float(quaternion[0]), y=float(quaternion[1]), z=float(quaternion[2]),
+                               w=float(quaternion[3]))
+    return p
+
+
+def collision_object(body, operation=CollisionObject.ADD):
+    obj = CollisionObject()
+    obj.header.frame_id = FRAME
+    obj.id = body.name
+    obj.operation = operation
+    if operation != CollisionObject.ADD:
+        return obj
+    shape = SolidPrimitive()
+    if isinstance(body, szene.Box):
+        shape.type, shape.dimensions = SolidPrimitive.BOX, [float(v) for v in body.size]
+    else:
+        shape.type, shape.dimensions = SolidPrimitive.CYLINDER, [float(body.height), float(body.radius)]
+    obj.primitives.append(shape)
+    obj.primitive_poses.append(pose_msg(body.center))
+    return obj
+
+
+class Result:
+    def __init__(self, code, trajectory=None, seconds=0.0, pipeline='', planner=''):
+        self.code = code
+        self.trajectory = trajectory
+        self.seconds = seconds
+        self.pipeline = pipeline
+        self.planner = planner
+
+    @property
+    def ok(self):
+        return self.code == MoveItErrorCodes.SUCCESS
+
+    @property
+    def positions(self):
+        return [list(p.positions) for p in self.trajectory.joint_trajectory.points] if self.trajectory else []
+
+    @property
+    def end(self):
+        return self.positions[-1] if self.positions else None
+
+    @property
+    def duration(self):
+        if not self.trajectory or not self.trajectory.joint_trajectory.points:
+            return 0.0
+        t = self.trajectory.joint_trajectory.points[-1].time_from_start
+        return t.sec + t.nanosec * 1e-9
+
+    def __repr__(self):
+        return f'{self.pipeline}/{self.planner}: {error_name(self.code)}'
+
+
+class Planer:
+    def __init__(self, node):
+        self.node = node
+        self.action = ActionClient(node, MoveGroup, 'move_action')
+        self.executor = ActionClient(node, ExecuteTrajectory, 'execute_trajectory')
+        self.ik = node.create_client(GetPositionIK, 'compute_ik')
+        self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
+        self.apply = node.create_client(ApplyPlanningScene, 'apply_planning_scene')
+
+    def wait(self, timeout=30.0):
+        return (self.action.wait_for_server(timeout_sec=timeout) and self.ik.wait_for_service(timeout_sec=timeout)
+                and self.apply.wait_for_service(timeout_sec=timeout))
+
+    def _spin(self, future, timeout):
+        end = time.time() + timeout
+        while not future.done() and time.time() < end:
+            import rclpy
+            rclpy.spin_once(self.node, timeout_sec=0.02)
+        return future.result() if future.done() else None
+
+    # ---- scene -------------------------------------------------------------------------
+
+    def apply_scene(self, scene_msg):
+        scene_msg.is_diff = True
+        scene_msg.robot_state.is_diff = True
+        response = self._spin(self.apply.call_async(ApplyPlanningScene.Request(scene=scene_msg)), 10.0)
+        if response is None or not response.success:
+            raise RuntimeError('Planungsszene nicht übernommen')
+
+    def add(self, bodies):
+        scene = PlanningScene()
+        scene.world.collision_objects = [collision_object(b) for b in bodies]
+        self.apply_scene(scene)
+
+    def detach(self, name, link='arm_link6'):
+        """Take an object off the gripper. MoveIt puts it back into the world where it is now."""
+        scene = PlanningScene()
+        att = AttachedCollisionObject(link_name=link)
+        att.object = CollisionObject(id=name, operation=CollisionObject.REMOVE)
+        scene.robot_state.attached_collision_objects.append(att)
+        self.apply_scene(scene)
+
+    def remove(self, names):
+        """Remove objects, whether they hang on the gripper or stand in the world."""
+        for name in names:
+            self.detach(name)
+        scene = PlanningScene()
+        for name in names:
+            obj = CollisionObject(id=name, operation=CollisionObject.REMOVE)
+            obj.header.frame_id = FRAME
+            scene.world.collision_objects.append(obj)
+        self.apply_scene(scene)
+
+    def allow(self, name, link, allowed=True):
+        """Allow or forbid contact between a world object and a link."""
+        request = GetPlanningScene.Request()
+        request.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
+        response = self._spin(self.get_scene.call_async(request), 10.0)
+        acm = response.scene.allowed_collision_matrix
+        names = list(acm.entry_names)
+        for n in (name, link):
+            if n not in names:
+                names.append(n)
+                for entry in acm.entry_values:
+                    entry.enabled.append(False)
+                acm.entry_values.append(AllowedCollisionEntry(enabled=[False] * len(names)))
+        acm.entry_names = names
+        for entry in acm.entry_values:
+            entry.enabled = list(entry.enabled) + [False] * (len(names) - len(entry.enabled))
+        i, j = names.index(name), names.index(link)
+        acm.entry_values[i].enabled[j] = allowed
+        acm.entry_values[j].enabled[i] = allowed
+        scene = PlanningScene()
+        scene.allowed_collision_matrix = acm
+        self.apply_scene(scene)
+
+    def attach(self, name, link='arm_link6'):
+        """Hang an object that is already in the world onto the gripper, where it is now."""
+        scene = PlanningScene()
+        att = AttachedCollisionObject(link_name=link, touch_links=[link])
+        att.object = CollisionObject(id=name, operation=CollisionObject.ADD)
+        att.object.header.frame_id = FRAME
+        scene.robot_state.attached_collision_objects.append(att)
+        self.apply_scene(scene)
+
+    # ---- kinematics --------------------------------------------------------------------
+
+    def ik_solution(self, position, quaternion, seed=None, avoid_collisions=True):
+        request = GetPositionIK.Request()
+        r = request.ik_request
+        r.group_name = GROUP
+        r.ik_link_name = TIP
+        r.avoid_collisions = avoid_collisions
+        r.pose_stamped.header.frame_id = FRAME
+        r.pose_stamped.pose = pose_msg(position, quaternion)
+        r.timeout.nanosec = 100_000_000
+        if seed is not None:
+            r.robot_state = self.state(seed)
+        response = self._spin(self.ik.call_async(request), 5.0)
+        if response is None or response.error_code.val != MoveItErrorCodes.SUCCESS:
+            return None
+        js = response.solution.joint_state
+        return [js.position[js.name.index(n)] for n in JOINTS]
+
+    # ---- planning ----------------------------------------------------------------------
+
+    @staticmethod
+    def state(joints):
+        state = RobotState(is_diff=True)
+        if joints is not None:
+            state.joint_state = JointState(name=JOINTS, position=[float(v) for v in joints])
+        return state
+
+    @staticmethod
+    def joint_goal(joints):
+        c = Constraints()
+        for name, value in zip(JOINTS, joints):
+            c.joint_constraints.append(JointConstraint(joint_name=name, position=float(value), tolerance_above=1e-3,
+                                                       tolerance_below=1e-3, weight=1.0))
+        return c
+
+    @staticmethod
+    def pose_goal(position, quaternion, tolerance=1e-3):
+        c = Constraints()
+        pc = PositionConstraint(link_name=TIP, weight=1.0)
+        pc.header.frame_id = FRAME
+        region = BoundingVolume()
+        region.primitives.append(SolidPrimitive(type=SolidPrimitive.SPHERE, dimensions=[tolerance]))
+        region.primitive_poses.append(pose_msg(position))
+        pc.constraint_region = region
+        c.position_constraints.append(pc)
+        oc = OrientationConstraint(link_name=TIP, weight=1.0, absolute_x_axis_tolerance=tolerance,
+                                   absolute_y_axis_tolerance=tolerance, absolute_z_axis_tolerance=tolerance)
+        oc.header.frame_id = FRAME
+        oc.orientation = pose_msg((0, 0, 0), quaternion).orientation
+        c.orientation_constraints.append(oc)
+        return c
+
+    def plan(self, goal, start=None, pipeline=PILZ, planner='PTP', execute=False, seconds=5.0, scaling=JOINT_SCALING):
+        g = MoveGroup.Goal()
+        r = g.request
+        r.group_name = GROUP
+        r.pipeline_id = pipeline
+        r.planner_id = planner
+        r.num_planning_attempts = 1
+        r.allowed_planning_time = seconds
+        r.max_velocity_scaling_factor = scaling
+        r.max_acceleration_scaling_factor = scaling
+        r.start_state = self.state(start)
+        r.goal_constraints = [goal]
+        g.planning_options.plan_only = not execute
+        g.planning_options.planning_scene_diff.is_diff = True
+        g.planning_options.planning_scene_diff.robot_state.is_diff = True
+        handle = self._spin(self.action.send_goal_async(g), 10.0)
+        if handle is None or not handle.accepted:
+            return Result(-1, pipeline=pipeline, planner=planner)
+        result = self._spin(handle.get_result_async(), seconds + (120.0 if execute else 10.0))
+        if result is None:
+            return Result(MoveItErrorCodes.TIMED_OUT, pipeline=pipeline, planner=planner)
+        res = result.result
+        return Result(res.error_code.val, res.planned_trajectory, res.planning_time, pipeline, planner)
+
+    def execute(self, result, timeout=120.0):
+        """Drive exactly this planned trajectory. Returns the MoveIt error code."""
+        if not self.executor.wait_for_server(timeout_sec=10.0):
+            return MoveItErrorCodes.FAILURE
+        goal = ExecuteTrajectory.Goal(trajectory=result.trajectory)
+        handle = self._spin(self.executor.send_goal_async(goal), 10.0)
+        if handle is None or not handle.accepted:
+            return MoveItErrorCodes.FAILURE
+        done = self._spin(handle.get_result_async(), timeout)
+        return MoveItErrorCodes.TIMED_OUT if done is None else done.result.error_code.val
+
+    def joints(self, joints, start=None, execute=False, fallback=True):
+        """PTP to a joint vector; if Pilz hits something, OMPL searches a way round."""
+        first = self.plan(self.joint_goal(joints), start, execute=execute)
+        if first.ok or not fallback:
+            return first, None
+        second = self.plan(self.joint_goal(joints), start, pipeline=OMPL, planner='RRTConnectkConfigDefault',
+                           execute=execute, seconds=5.0)
+        return second, first
+
+    def pose(self, position, quaternion, start=None, linear=False, execute=False, scaling=None):
+        """PTP or LIN to a pose of the grasp point.
+
+        Straight lines run at LINEAR_SCALING of the Cartesian limit by default: near the
+        table the elbow and shoulder would otherwise have to turn faster than allowed.
+        """
+        if scaling is None:
+            scaling = LINEAR_SCALING if linear else 1.0
+        return self.plan(self.pose_goal(position, quaternion), start, planner='LIN' if linear else 'PTP',
+                         execute=execute, scaling=scaling)
+
+
+def end_of(result):
+    return np.array(result.end) if result and result.end is not None else None

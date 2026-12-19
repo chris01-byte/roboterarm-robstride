@@ -1,0 +1,6 @@
+<?xml version="1.0"?>
+<!-- Das Armmodell für MoveIt. Dieselben Glieder wie in roboterarm_description, ohne ros2_control. -->
+<robot name="roboterarm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:include filename="$(find roboterarm_description)/urdf/roboterarm.xacro"/>
+  <xacro:roboterarm prefix="arm_"/>
+</robot>
