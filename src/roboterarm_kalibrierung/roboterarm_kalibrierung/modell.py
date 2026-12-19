@@ -57,6 +57,32 @@ class Arm:
         """Optical frame of the camera. seat: camera pose in arm_link6, nominal if None."""
         return self.link6(q) @ (self.camera_nominal if seat is None else seat)
 
+    def ik_view(self, position, direction, seeds=(), seat=None, tol=1e-4):
+        """Joint angles that put the camera at position looking along direction; the turn about the view is free."""
+        tip = self.camera_nominal if seat is None else seat
+        direction = np.asarray(direction, float) / np.linalg.norm(direction)
+        middle, span = (self.lower + self.upper) / 2, (self.upper - self.lower)
+
+        def task(q):
+            m = self.link6(q) @ tip
+            return np.concatenate([m[:3, 3] - position, 0.1 * np.cross(m[:3, 2], direction), [0.1 * (1 - m[:3, 2] @ direction)]])
+
+        def residual(q):
+            # the free turn is spent on staying away from the joint limits
+            return np.concatenate([task(q), 2e-4 * (q - middle) / span])
+
+        best = None
+        for seed in seeds:
+            seed = np.clip(np.asarray(seed, float), self.lower + 1e-6, self.upper - 1e-6)
+            r = least_squares(residual, seed, bounds=(self.lower, self.upper), xtol=1e-12, ftol=1e-12, max_nfev=300)
+            if np.linalg.norm(task(r.x)) < tol:
+                margin = np.min(np.minimum(r.x - self.lower, self.upper - r.x))
+                if best is None or margin > best[0]:
+                    best = (margin, r.x)
+                if margin > np.radians(5):
+                    break
+        return None if best is None else best[1]
+
     def ik(self, target, frame='link6', seeds=(), seat=None, tol=1e-4):
         """Joint angles that put frame (link6, grasp or camera) at target, within the limits, or None."""
         tip = {'link6': np.eye(4), 'grasp': self.grasp,

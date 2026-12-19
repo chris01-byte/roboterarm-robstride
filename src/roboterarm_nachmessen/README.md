@@ -1,0 +1,65 @@
+# roboterarm_nachmessen
+
+Nachmessen mit der Handkamera Gemini 305, Meilenstein C2 des Masterplans. Die Gemini sucht nicht. Sie bekommt gesagt, wo ungefähr ein Gegenstand steht: in Abschnitt C von Hand, ab Abschnitt D von der OAK, auf 5 cm genau. Dort misst sie nach: Tisch, Lage, Breite, Höhe und bei Schachteln die Drehung.
+
+Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echten Kamera ist noch nichts gemessen.
+
+## Inhalt
+
+| Pfad | Inhalt |
+| --- | --- |
+| `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
+| `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Oberseite vermessen |
+| `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
+| `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
+| `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar |
+| `roboterarm_nachmessen/ablauf.py` | Mit ROS: Blickstellung anfahren, Tiefenbilder holen, messen |
+| `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
+| `test/test_nachmessen.py` | 18 Prüfungen, ohne ROS und ohne Hardware |
+
+## Wie gemessen wird
+
+1. Tiefenbild in Punkte im Armrahmen umrechnen, mit dem kalibrierten Kamerasitz aus Abschnitt B.
+2. Punkte auf den eigenen Fingern weglassen. Sie liegen in der unteren Bildhälfte, 5 bis 12 cm vor der Kamera.
+3. Die Tischebene suchen.
+4. Punkte über dem Tisch in 8 cm um die gemeldete Stelle, mit 6 cm Rand, auf einem 4-mm-Raster in Gruppen teilen.
+5. Die Gruppe nehmen, die der gemeldeten Stelle am nächsten kommt. Liegt eine zweite, etwa gleich große Gruppe kaum weiter weg, gibt es keine Messung, sondern „Zweifel“.
+6. Die Oberseite vermessen. Sie ist von oben ganz zu sehen, die Seiten nur von einer Seite. Damit nahe Teile nicht mehr zählen als ferne, kommt sie erst auf ein gleichmäßiges 2-mm-Raster.
+   - Dose: Mitte und Fläche des Deckels.
+   - Becher: Kreis durch den Rand.
+   - Schachtel: kleinstes Rechteck um den Deckel, daraus Breite, Länge und Drehung.
+7. Die Höhe ist der Abstand der Oberseite vom Tisch.
+
+Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung.
+
+## Genauigkeit in künstlichen Bildern
+
+Mit `tools/nachmessen/studie.py`: je 30 Gegenstände jeder Art an zufälligen Stellen, manchmal ein Nachbar 9 bis 14 cm daneben, gemeldete Stelle mit 2,5 cm Streuung daneben, Kamera 18 bis 32 cm entfernt, 35 bis 65° abwärts. Rauschen 1 mm bei 20 cm, mit dem Quadrat des Abstands wachsend, 60 % der Bildpunkte an Kanten ohne Wert.
+
+| Maßstabsfehler der Tiefe | Lage, Mittel (rms) | größter Fehler | Breite |
+| --- | --- | --- | --- |
+| 0 | 0,60 bis 0,84 mm | 1,58 mm | +0,3 bis +1,5 mm |
+| +1 % | 0,97 bis 1,50 mm | 2,63 mm | +1,0 bis +2,2 mm |
+| +2 % | 2,7 bis 3,2 mm | 4,77 mm | +1,5 bis +2,9 mm |
+| −2 % | 3,8 bis 4,3 mm | 6,97 mm | −0,9 bis +0,5 mm |
+
+Alle 360 Fälle wurden gemessen. Der Fehler liegt fast ganz längs der Blickrichtung. Quer dazu bleibt er unter 0,3 mm. Daraus folgt für B2: Der Maßstab der Tiefe muss auf 1 % stimmen.
+
+## Prüfen
+
+```bash
+pytest src/roboterarm_nachmessen/test
+```
+
+```bash
+python3 tools/nachmessen/studie.py 90 0.01
+```
+
+Der ganze Ablauf mit Arm, Bahnplanung und Griff steht in `roboterarm_bringup`, siehe dort `nachmessen_sim.launch.py` und `test/ablauf_nachmessen.py`.
+
+## Grenzen
+
+- Nur drei Formen: Dose, Becher, Schachtel. Andere Gegenstände brauchen eigene Regeln für die Oberseite.
+- Gegenstände, die sich berühren, sind eine Gruppe. Dann gibt es keine Messung oder eine falsche Breite.
+- Glänzende, durchsichtige und schwarze Gegenstände geben in der echten Kamera Löcher. Das bilden die künstlichen Bilder nicht ab.
+- Die Werte der Kamera (Brennweite, Mitte, Rauschen) sind Annahmen bis A8.

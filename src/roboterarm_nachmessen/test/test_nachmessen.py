@@ -1,0 +1,142 @@
+"""Prüft das Nachmessen mit künstlichen Tiefenbildern (Meilenstein C2). Braucht kein ROS und keine Hardware."""
+import math
+
+import numpy as np
+import pytest
+
+from roboterarm_nachmessen import blick, kuenstlich, messen, tiefe
+
+
+@pytest.fixture(scope='module')
+def world():
+    return kuenstlich.World()
+
+
+def spot(world, dx=0.15, y=-0.05):
+    return world.scene.table_front_x + dx, y
+
+
+def look(world, x, y, distance=0.25, down=50, side=180):
+    return world.look_at([x, y, world.scene.table_top_z + 0.06], distance, down, side)
+
+
+def test_depth_of_the_table_is_exact(world):
+    x, y = spot(world)
+    cam = look(world, x, y, down=90, side=180)
+    depth = tiefe.render(world.camera, cam, world.fixed, noise=False)
+    c = world.camera
+    centre = depth[int(c.cy), int(c.cx)]
+    assert centre == pytest.approx(cam[2, 3] - world.scene.table_top_z, abs=1e-9)
+
+
+def test_cylinder_top_and_side(world):
+    x, y = spot(world)
+    can = world.objects([('dose', 'd', x, y, 0.0)])
+    cam = look(world, x, y, down=90, side=180)
+    depth = tiefe.render(world.camera, cam, world.fixed + can, noise=False)
+    c = world.camera
+    top = world.scene.table_top_z + world.cfg['gegenstaende']['dose']['hoehe']
+    assert depth[int(c.cy), int(c.cx)] == pytest.approx(cam[2, 3] - top, abs=1e-9)
+
+
+def test_fingers_appear_at_the_lower_edge(world):
+    layer = tiefe.gripper_layer(world.camera, world.arm.camera_nominal, world.gripper_mesh)
+    rows = np.where((layer < 1.0).any(axis=1))[0]
+    assert len(rows) > 0 and rows.min() > world.camera.height * 0.4, 'Finger nur in der unteren Bildhälfte'
+    assert 0.05 < layer[layer < 1.0].min() < 0.12, 'Fingerspitzen etwa 6 bis 11 cm vor der Kamera'
+
+
+def test_noise_grows_with_distance(world):
+    rng = np.random.default_rng(0)
+    cam = world.look_at([0.6, 0.0, world.scene.table_top_z], 0.2, 90, 180)
+    exact = tiefe.render(world.camera, cam, world.fixed, noise=False)
+    noisy = tiefe.render(world.camera, cam, world.fixed, rng=rng)
+    ok = (exact > 0) & (noisy > 0)
+    assert np.std((noisy - exact)[ok]) == pytest.approx(world.camera.noise_02, rel=0.15)
+
+
+@pytest.mark.parametrize('kind', ['dose', 'becher', 'schachtel'])
+def test_without_noise_the_object_is_measured_exactly(world, kind):
+    x, y = spot(world)
+    yaw = 0.5 if kind == 'schachtel' else 0.0
+    bodies = world.objects([(kind, 'ziel', x, y, yaw)])
+    cam = look(world, x, y)
+    _, pts, link6 = world.view(cam, bodies, np.random.default_rng(1), noise=False)
+    r = messen.measure(pts, (x + 0.03, y - 0.02), kind, world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+    spec = world.cfg['gegenstaende'][kind]
+    assert r.ok, r.reason
+    assert np.linalg.norm(r.center[:2] - [x, y]) < 0.0015
+    assert r.height == pytest.approx(spec['hoehe'], abs=0.0015)
+    width = spec.get('durchmesser', min(spec.get('breite', 1), spec.get('tiefe', 1)))
+    assert r.width == pytest.approx(width, abs=0.003)
+    if kind == 'schachtel':
+        # die lange Seite liegt quer zum Rahmen der Schachtel, die Richtung zählt nur bis auf 180 Grad
+        off = (math.degrees(r.yaw) - math.degrees(yaw + math.pi / 2)) % 180
+        assert min(off, 180 - off) < 2
+
+
+@pytest.mark.parametrize('seed', [3, 4, 5])
+def test_with_noise_the_position_is_within_5_mm(world, seed):
+    """C2: Die Lage stimmt auf 5 mm, auch wenn die gemeldete Stelle 4 cm daneben liegt."""
+    rng = np.random.default_rng(seed)
+    x, y = spot(world, 0.10 + 0.05 * seed % 0.15, -0.1 + 0.03 * seed)
+    kind = ['dose', 'becher', 'schachtel'][seed % 3]
+    bodies = world.objects([(kind, 'ziel', x, y, 0.3 * seed)])
+    hint = np.array([x, y]) + 0.04 * np.array([math.cos(seed), math.sin(seed)])
+    cam = look(world, hint[0], hint[1], distance=0.22 + 0.02 * seed, down=40 + 5 * seed)
+    _, pts, link6 = world.view(cam, bodies, rng)
+    r = messen.measure(pts, hint, kind, world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+    assert r.ok, r.reason
+    assert np.linalg.norm(r.center[:2] - [x, y]) < 0.005
+
+
+def test_two_similar_candidates_mean_doubt(world):
+    x, y = spot(world)
+    bodies = world.objects([('dose', 'a', x, y - 0.045, 0.0), ('dose', 'b', x, y + 0.045, 0.0)])
+    cam = look(world, x, y)
+    _, pts, link6 = world.view(cam, bodies, np.random.default_rng(2))
+    r = messen.measure(pts, (x, y), 'dose', world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+    assert not r.ok and r.reason.startswith('Zweifel')
+
+
+def test_a_clearly_nearer_object_is_taken(world):
+    x, y = spot(world)
+    bodies = world.objects([('dose', 'a', x, y, 0.0), ('schachtel', 'b', x + 0.03, y + 0.13, 0.0)])
+    cam = look(world, x, y)
+    _, pts, link6 = world.view(cam, bodies, np.random.default_rng(2))
+    r = messen.measure(pts, (x + 0.01, y - 0.01), 'dose', world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+    assert r.ok, r.reason
+    assert np.linalg.norm(r.center[:2] - [x, y]) < 0.003
+
+
+def test_nothing_there(world):
+    x, y = spot(world)
+    cam = look(world, x, y)
+    _, pts, link6 = world.view(cam, [], np.random.default_rng(2))
+    r = messen.measure(pts, (x, y), 'dose', world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+    assert not r.ok
+
+
+def test_gripper_points_are_filtered(world):
+    x, y = spot(world)
+    cam = look(world, x, y)
+    _, pts, link6 = world.view(cam, [], np.random.default_rng(2))
+    on_gripper = world.gripper_filter(link6)(pts)
+    assert on_gripper.sum() > 1000, 'die Finger sind im Bild'
+    rest = pts[~on_gripper]
+    near = rest[np.linalg.norm(rest - cam[:3, 3], axis=1) < 0.4]       # weiter hinten streut die Tiefe um Zentimeter
+    assert np.all(near[:, 2] < world.scene.table_top_z + 0.01), 'ohne Finger bleibt nur der Tisch'
+
+
+@pytest.mark.parametrize('dx, y', [(0.10, 0.08), (0.12, -0.02), (0.24, -0.20), (0.26, 0.10)])
+def test_a_free_view_is_found_near_the_shoulder_and_far_out(world, dx, y):
+    x, y = spot(world, dx, y)
+    target = np.array([x, y, world.scene.table_top_z + 0.06])
+    unknown = blick.unknown_volume((x, y), world.scene.table_top_z)
+    q, (distance, down, side) = blick.find_view(world, target, blick.FIRST_LOOK, extra=[unknown])
+    assert q is not None
+    assert np.all(q >= world.arm.lower) and np.all(q <= world.arm.upper)
+    cam = world.arm.camera(q)
+    to_target = target - cam[:3, 3]
+    assert np.linalg.norm(to_target) == pytest.approx(distance, abs=0.002)
+    assert math.degrees(math.acos(np.clip(cam[:3, 2] @ to_target / np.linalg.norm(to_target), -1, 1))) < 0.5

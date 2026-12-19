@@ -13,7 +13,7 @@ Der Plan hat zwei Ziele:
 
 Der Plan folgt sechs Grundsätzen:
 
-- **Die Gemini führt den Griff, die OAK bringt nur in die Nähe.** Die OAK sieht eine 0,75 m hohe Tischplatte erst 0,79 m hinter der Tischkante. Der Arm reicht 0,40 m weit.
+- **Die OAK findet, die Gemini greift.** Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini misst dort nach und führt den Griff. Die OAK sieht eine 0,75 m hohe Tischplatte erst 0,79 m hinter der Tischkante. Der Arm reicht 0,40 m weit.
 - **Genauigkeit:** Gemini zu Greifer 3 mm, OAK zu Arm 10 mm.
 - **Erst sehen, dann bewegen, dann greifen.** Jeder Meilenstein läuft in bis zu drei Stufen: gerechnet, ohne Bewegung, beaufsichtigt.
 - **Bewegung nur mit Freigabe.** Kein Motor wird ohne die ausdrückliche Freigabe einer anwesenden Person freigegeben.
@@ -147,11 +147,13 @@ In Abschnitt C greift der Arm Gegenstände vom Tisch, während der Roboter von H
 | Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
 | --- | --- | --- | --- | --- |
 | C1 | **Aufgabe festlegen.** Drei Gegenstände, Tisch 0,75 m, Griffrichtung und Fehlerbudget. Die Gegenstände stehen fest: Dose, Becher und Schachtel bis 65 mm Breite. | Griffrichtung und Fehlerbudget sind im Masterplan eingetragen. | Gerechnet | In Arbeit |
-| C2 | **Sehen.** Tischebene finden, Gegenstände trennen, Lage und Breite bestimmen. Erst mit künstlichen Tiefenbildern, dann mit der Kamera auf einem Stativ. | Die Lage der Gegenstände stimmt auf 5 mm. | Gerechnet, dann ohne Bewegung | Offen |
+| C2 | **Nachmessen.** Die Gemini sucht nicht, sie misst an einer gemeldeten Stelle nach: in Abschnitt C von Hand gemeldet, ab Abschnitt D von der OAK auf 5 cm. Dort Tischebene finden, den Gegenstand von Tisch und Nachbarn abgrenzen, Lage, Breite und Höhe bestimmen. Erst mit künstlichen Tiefenbildern, dann mit der Kamera auf einem Stativ. | Die Lage der Gegenstände stimmt auf 5 mm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | C3 | **Griff berechnen.** Regeln je Gegenstand: Öffnungsweite, Vorposition, Zustellrichtung. Prüfung auf Erreichbarkeit und Kollision. Das Wandern der Fingerspitzen ist eingerechnet. | In der Simulation besteht kein Vorschlag mit Kollision die Prüfung. | Gerechnet | Offen |
 | C4 | **Hinsehen, annähern, neu messen.** Aus dem Suchblick auf 15 bis 25 cm heranfahren, neu messen, Vorposition anfahren. Noch ohne Zugreifen. | Der Greifpunkt steht an 20 Plätzen auf 3 mm vor dem Gegenstand. | Beaufsichtigt | Offen |
 | C5 | **Erster Griff.** Gerade zustellen, mit Kraftgrenze schließen, 30 mm anheben, prüfen, in die Trage-Haltung fahren. | 10 von 10 Griffen mit einem Gegenstand an einem Platz. | Beaufsichtigt | Offen |
 | C6 | **Serie und Fehlerfälle.** Drei Gegenstände an zehn Plätzen, je dreimal. Dazu die Fehlerfälle: nichts gefunden, nicht erreichbar, Gegenstand verloren, Not-Halt mitten im Griff. | 90 Griffe mit mindestens 90 % Erfolg. Jeder Fehler endet im Halt. | Beaufsichtigt | Offen |
+
+In der Simulation sind C2 und C4 durchgelaufen, siehe `src/roboterarm_nachmessen`. An 8 von 8 Plätzen fand der Arm von einer 1,4 bis 4,7 cm danebenliegenden Meldung aus den Gegenstand, maß ihn auf höchstens 0,81 mm genau und stand am Ende mit dem Greifpunkt höchstens 1,25 mm quer neben dem Vorgriff. Dafür muss der Maßstab der Gemini-Tiefe auf 1 % stimmen, das gehört zu B2. Als Nächstes folgt C2 ohne Bewegung: die Gemini auf einem Stativ über echten Gegenständen, sobald A8 die Kamera liefert.
 
 Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe. Jede Bewegung gibt eine anwesende Person frei.
 

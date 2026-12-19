@@ -1,0 +1,203 @@
+"""Nachmessen at a reported spot: position, width and height of one object. No ROS dependency.
+
+The Gemini does not search. It is told roughly where the object stands (by
+hand in section C, by the OAK in section D, to 5 cm) and measures it there:
+
+1. depth image to points in the arm frame, using the calibrated camera pose
+2. drop points on the gripper itself
+3. find the table plane
+4. points above the table within the search radius, grouped on a grid
+5. take the group at the reported spot; a second group of similar size
+   means doubt, and doubt means no measurement
+6. the top face gives position, size and turn; the table gives the height
+
+The top face is used because a camera looking down sees it whole, while the
+sides are only seen from one side.
+"""
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy import ndimage
+
+KINDS_ROUND = ('dose', 'becher')
+
+
+@dataclass
+class Measurement:
+    ok: bool
+    reason: str = ''
+    center: np.ndarray = None       # axis of the object on the table, arm frame
+    height: float = 0.0
+    width: float = 0.0              # across, for the gripper opening
+    length: float = 0.0             # along the long side (boxes)
+    yaw: float = 0.0                # direction of the long side (boxes)
+    table_z: float = 0.0
+    points: int = 0
+    details: dict = field(default_factory=dict)
+
+
+def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
+    """Horizontal-ish plane with the most points near it: (normal, offset) with normal . p = offset."""
+    rng = rng or np.random.default_rng(0)
+    pts = points if z_guess is None else points[np.abs(points[:, 2] - z_guess) < 0.05]
+    if len(pts) < 50:
+        return None
+    best = (0, None)
+    for _ in range(iterations):
+        a, b, c = pts[rng.choice(len(pts), 3, replace=False)]
+        n = np.cross(b - a, c - a)
+        norm = np.linalg.norm(n)
+        if norm < 1e-9:
+            continue
+        n /= norm
+        if abs(n[2]) < 0.95:
+            continue
+        n = n if n[2] > 0 else -n
+        count = int(np.sum(np.abs(pts @ n - n @ a) < tol))
+        if count > best[0]:
+            best = (count, (n, float(n @ a)))
+    if best[1] is None:
+        return None
+    n, off = best[1]
+    near = pts[np.abs(pts @ n - off) < tol]
+    # least squares refinement on the inliers
+    centroid = near.mean(axis=0)
+    _, _, vt = np.linalg.svd(near - centroid, full_matrices=False)
+    n = vt[-1] if vt[-1][2] > 0 else -vt[-1]
+    return n, float(n @ centroid)
+
+
+def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None):
+    """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame."""
+    m = cfg['messen']
+    if gripper_filter is not None:
+        points = points[~gripper_filter(points)]
+    plane = table_plane(points, z_guess)
+    if plane is None:
+        return Measurement(False, 'keine Tischebene')
+    n, off = plane
+    height = points @ n - off
+    hint = np.asarray(hint, float)[:2]
+    # look a bit beyond the search circle, so that an object only touched by it is measured whole
+    reach = m['suchradius'] + m['rand']
+    dist = np.linalg.norm(points[:, :2] - hint, axis=1)
+    near = (height > m['ueber_tisch']) & (height < 0.35) & (dist < reach)
+    pts, h, d = points[near], height[near], dist[near]
+    if len(pts) < m['min_punkte']:
+        return Measurement(False, f'zu wenig Punkte an der Stelle ({len(pts)})', table_z=off)
+    # group on a grid in the table plane
+    cell = m['raster']
+    origin = hint - reach
+    ij = np.floor((pts[:, :2] - origin) / cell).astype(int)
+    size = int(np.ceil(2 * reach / cell)) + 1
+    ij = np.clip(ij, 0, size - 1)
+    grid = np.zeros((size, size), int)
+    np.add.at(grid, (ij[:, 0], ij[:, 1]), 1)
+    labels, count = ndimage.label(grid > 0, structure=np.ones((3, 3)))
+    point_label = labels[ij[:, 0], ij[:, 1]]
+    sizes = np.bincount(point_label, minlength=count + 1)
+    sizes[0] = 0
+    # groups that reach into the search circle, with how close they come to the reported spot
+    groups = []
+    for k in range(1, count + 1):
+        if sizes[k] < m['min_punkte']:
+            continue
+        closest = float(d[point_label == k].min())
+        if closest <= m['suchradius']:
+            groups.append((closest, k))
+    if not groups:
+        return Measurement(False, 'kein Gegenstand an der Stelle', table_z=off)
+    groups.sort()
+    best, chosen = groups[0]
+    rivals = [(c, k) for c, k in groups[1:] if c < best + m['zweifel_abstand'] and sizes[k] >= m['zweifel'] * sizes[chosen]]
+    if rivals:
+        return Measurement(False, f'Zweifel: {len(rivals) + 1} Gegenstände an der Stelle', table_z=off,
+                           details={'abstaende_mm': [round(1000 * c) for c, _ in groups]})
+    obj, oh = pts[point_label == chosen], h[point_label == chosen]
+    top = np.percentile(oh, 99)
+    in_band = oh > top - m['deckel_band']
+    band = obj[in_band]
+    if len(band) < 30:
+        return Measurement(False, 'Oberseite nicht zu sehen', table_z=off)
+    top = float(np.median(oh[in_band]))                               # the face itself, not its noise
+    # the near half of the top is covered by more pixels than the far half; work on an even grid instead
+    cells, cell = _face_cells(band[:, :2], m['deckel_raster'])
+    if kind == 'becher':
+        center, radius = _ring(band[:, :2], cell)
+        width = length = 2 * radius
+        yaw = 0.0
+    elif kind in KINDS_ROUND:
+        center, radius = _circle(cells, cell)
+        width = length = 2 * radius
+        yaw = 0.0
+    else:
+        center, width, length, yaw = _rectangle(cells, cell)
+    return Measurement(True, '', np.array([center[0], center[1], off]), float(top), float(width), float(length),
+                       float(yaw), off, len(obj), {'deckel': len(band)})
+
+
+def _face_cells(xy, cell):
+    """Centres of the grid cells the top face covers, gaps closed and holes filled."""
+    lo = xy.min(axis=0) - 3 * cell
+    ij = np.floor((xy - lo) / cell).astype(int)
+    shape = ij.max(axis=0) + 4
+    grid = np.zeros(shape, bool)
+    grid[ij[:, 0], ij[:, 1]] = True
+    grid = ndimage.binary_closing(grid, structure=np.ones((3, 3)))
+    grid = ndimage.binary_fill_holes(grid)
+    labels, count = ndimage.label(grid)
+    if count > 1:                                                     # keep the largest piece
+        sizes = np.bincount(labels.ravel())
+        sizes[0] = 0
+        grid = labels == np.argmax(sizes)
+    ii, jj = np.nonzero(grid)
+    return lo + (np.column_stack([ii, jj]) + 0.5) * cell, cell
+
+
+def _circle(cells, cell):
+    """Centre and radius of the closed top of a can: the covered area is a disc.
+
+    The cells along the edge are only partly covered; half a cell comes off the radius.
+    """
+    center = cells.mean(axis=0)
+    radius = float(np.sqrt(len(cells) * cell * cell / np.pi)) - cell / 2
+    return center, radius
+
+
+def _ring(xy, cell):
+    """Centre and radius of the open top of a cup: a circle through its thin rim.
+
+    The rim is a few millimetres wide and breaks up on the far side, so no area is
+    filled. The points are first thinned to one per grid cell, so that the near
+    side does not weigh more, then a least squares circle goes through them.
+    """
+    lo = xy.min(axis=0)
+    ij = np.floor((xy - lo) / cell).astype(int)
+    _, first = np.unique(ij, axis=0, return_index=True)
+    pts = xy[first]
+    a = np.column_stack([2 * pts, np.ones(len(pts))])
+    b = (pts ** 2).sum(axis=1)
+    sol, *_ = np.linalg.lstsq(a, b, rcond=None)
+    center = sol[:2]
+    r = np.linalg.norm(pts - center, axis=1)
+    return center, float(np.percentile(r, 95))
+
+
+def _rectangle(cells, cell):
+    """Centre, width (short side), length (long side) and yaw of the top of a box."""
+    c0 = cells.mean(axis=0)
+    best = None
+    for angle in np.radians(np.arange(0, 90, 0.5)):
+        u = np.array([np.cos(angle), np.sin(angle)])
+        v = np.array([-u[1], u[0]])
+        pu, pv = (cells - c0) @ u, (cells - c0) @ v
+        area = (pu.max() - pu.min()) * (pv.max() - pv.min())
+        if best is None or area < best[0]:
+            best = (area, angle, pu.min(), pu.max(), pv.min(), pv.max(), u, v)
+    _, angle, lo_u, hi_u, lo_v, hi_v, u, v = best
+    center = c0 + u * (lo_u + hi_u) / 2 + v * (lo_v + hi_v) / 2
+    # occupied cells reach a little past the edge, noise spreads the edge too: one cell comes off
+    a, b = hi_u - lo_u - cell, hi_v - lo_v - cell
+    if a >= b:
+        return center, b, a, float(angle)
+    return center, a, b, float(angle + np.pi / 2)

@@ -1,0 +1,31 @@
+# Nachmessen mit der Gemini 305 (Meilenstein C2): an einer gemeldeten Stelle Lage, Breite und Höhe bestimmen.
+
+tiefe:                      # Tiefenbild, auf das Farbbild ausgerichtet. Annahme bis A8, dann die Werte der Kamera.
+  breite: 640               # halbe Auflösung des Farbbilds, das reicht und spart Rechenzeit
+  hoehe: 400
+  fx: 331.5
+  fy: 331.5
+  cx: 319.75
+  cy: 199.75
+  min: 0.05                 # m, näher misst die Kamera nicht
+  max: 2.0
+  rauschen_02m: 0.001       # m, Streuung eines Bildpunkts bei 0,2 m, wächst mit dem Quadrat des Abstands
+  massstab: 0.0             # systematischer Maßstabsfehler der Tiefe, 0.01 = 1 %
+  kanten_ausfall: 0.6       # Anteil der Bildpunkte an Tiefensprüngen ohne Wert
+
+messen:
+  suchradius: 0.08          # m um die gemeldete Stelle. Die OAK meldet auf 5 cm.
+  ueber_tisch: 0.006        # m, darunter gilt ein Punkt als Tisch
+  deckel_band: 0.006        # m, so weit unter der höchsten Stelle zählt ein Punkt zur Oberseite
+  raster: 0.004             # m, Raster zum Abgrenzen der Gegenstände
+  deckel_raster: 0.002     # m, Raster für die Oberseite: gleich viel Gewicht für nahe und ferne Teile
+  min_punkte: 150           # weniger Punkte am Gegenstand: keine Messung
+  rand: 0.06                # m über den Suchkreis hinaus, damit ein angeschnittener Gegenstand ganz vermessen wird
+  zweifel: 0.3              # ein zweiter Gegenstand mit mindestens diesem Anteil an Punkten ...
+  zweifel_abstand: 0.03     # ... der höchstens so viel weiter von der gemeldeten Stelle entfernt ist: Zweifel
+
+# Form der Testgegenstände für die künstlichen Bilder. Maße wie in roboterarm_planning/config/pruefszene.yaml.
+gegenstaende:
+  dose:      {form: zylinder, durchmesser: 0.065, hoehe: 0.115}
+  becher:    {form: becher, durchmesser: 0.065, hoehe: 0.095, wand: 0.003, boden: 0.006}
+  schachtel: {form: quader, breite: 0.060, tiefe: 0.040, hoehe: 0.100}

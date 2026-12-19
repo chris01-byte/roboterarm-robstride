@@ -1,0 +1,95 @@
+"""Synthetic scenes for the Nachmessen: table, robot body, objects, camera and gripper. No ROS dependency."""
+import math
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+from . import tiefe
+
+
+def share(package):
+    local = Path(__file__).resolve().parents[2] / package
+    if local.exists():
+        return local
+    from ament_index_python.packages import get_package_share_directory
+    return Path(get_package_share_directory(package))
+
+
+def config(path=None):
+    path = path or share('roboterarm_nachmessen') / 'config' / 'nachmessen.yaml'
+    return yaml.safe_load(Path(path).read_text(encoding='utf-8'))
+
+
+class World:
+    """Arm model, gripper mesh, scene and depth camera, loaded once."""
+
+    def __init__(self, cfg=None, hub=0.0):
+        from roboterarm_kalibrierung import aufbau
+        from roboterarm_planning import szene
+        from roboterarm_planning.pruefung import ArmGeometry, stl_triangles
+        self.cfg = cfg or config()
+        xml = aufbau.urdf()
+        from roboterarm_kalibrierung.modell import Arm
+        self.arm = Arm(xml)
+        self.geometry = ArmGeometry(xml, share('roboterarm_description') / 'meshes' / 'visual')
+        self.gripper_mesh = stl_triangles(share('roboterarm_description') / 'meshes' / 'visual' / 'link6.stl')
+        self.scene = szene.load(hub=hub)
+        self.camera = tiefe.from_config(self.cfg)
+        self._layers = {}
+        self.fixed = [tiefe.Box(b.name, b.center, b.size) for b in self.scene.obstacles]
+
+    def objects(self, placements):
+        """placements: (kind, name, x, y, yaw) -> bodies standing on the table."""
+        return [tiefe.make_object(kind, self.cfg['gegenstaende'][kind], name, x, y, self.scene.table_top_z, yaw)
+                for kind, name, x, y, yaw in placements]
+
+    def gripper_triangles(self, link6_pose):
+        return self.gripper_mesh @ link6_pose[:3, :3].T + link6_pose[:3, 3]
+
+    def gripper_filter(self, link6_pose, margin=0.005):
+        """Function telling which points lie on the gripper (inside its collision bodies plus margin)."""
+        bodies = self.geometry.bodies.get('arm_link6', [])
+        inv = np.linalg.inv(link6_pose)
+
+        def inside(points):
+            local = points @ inv[:3, :3].T + inv[:3, 3]
+            hit = np.zeros(len(points), bool)
+            for r, t, (kind, dim) in bodies:
+                p = (local - t) @ r
+                if kind == 'box':
+                    hit |= np.all(np.abs(p) <= dim / 2 + margin, axis=1)
+                else:
+                    hit |= (np.hypot(p[:, 0], p[:, 1]) <= dim[0] + margin) & (np.abs(p[:, 2]) <= dim[1] / 2 + margin)
+            return hit
+        return inside
+
+    def look_at(self, target, distance, down_deg, side_deg):
+        """Camera pose looking at target from distance, down_deg below the horizontal.
+
+        side_deg: direction from the target to the camera, 180 = from the robot's side (camera at smaller x).
+        The image x axis stays horizontal.
+        """
+        e, a = math.radians(down_deg), math.radians(side_deg)
+        back = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
+        z = -back
+        x = np.cross(z, [0, 0, 1.0])
+        x /= np.linalg.norm(x)
+        y = np.cross(z, x)
+        m = np.eye(4)
+        m[:3, :3] = np.column_stack([x, y, z])
+        m[:3, 3] = np.asarray(target, float) + distance * back
+        return m
+
+    def view(self, camera_pose, bodies, rng, seat=None, noise=True):
+        """Depth image and the points in the arm frame, as the calibrated arm would compute them."""
+        seat = self.arm.camera_nominal if seat is None else seat
+        link6 = camera_pose @ np.linalg.inv(seat)
+        key = (self.camera, seat.tobytes())
+        if key not in self._layers:                     # the gripper never moves in front of the camera
+            self._layers[key] = tiefe.gripper_layer(self.camera, seat, self.gripper_mesh)
+        depth = tiefe.render(self.camera, camera_pose, self.fixed + bodies, rng=rng, noise=noise,
+                             gripper=self._layers[key])
+        pts = self.camera.points(depth)
+        world = pts @ camera_pose[:3, :3].T + camera_pose[:3, 3]
+        return depth, world, link6

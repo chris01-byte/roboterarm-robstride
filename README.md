@@ -43,9 +43,11 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `src/roboterarm_moveit_config/` | MoveIt: Planungsgruppe, Haltungen, Pilz und OMPL | vorhanden |
 | `src/roboterarm_planning/` | Prüfszene, Griffe, unabhängige Kollisionsprüfung | vorhanden |
 | `src/roboterarm_kalibrierung/` | Kalibrierung mit der Gemini: Lagen, Ausgleichsrechnung, künstliche Bilder | vorhanden |
+| `src/roboterarm_nachmessen/` | Nachmessen mit der Gemini an einer gemeldeten Stelle, Blickstellungen, künstliche Tiefenbilder | vorhanden |
 | `tools/cad/` | Werkzeuge von der STEP-Datei zum Armmodell | vorhanden |
 | `tools/moveit/` | Erzeugt das SRDF aus den Kollisionskörpern | vorhanden |
 | `tools/kalibrierung/` | Studie zur Brettlage, erzeugt die Aufnahmelagen | vorhanden |
+| `tools/nachmessen/` | Studie zur Genauigkeit des Nachmessens | vorhanden |
 
 ## Einbinden in einen Roboter
 

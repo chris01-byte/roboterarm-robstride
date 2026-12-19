@@ -14,7 +14,7 @@ from moveit_msgs.action import ExecuteTrajectory, MoveGroup
 from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, BoundingVolume, CollisionObject,
                              Constraints, JointConstraint, MoveItErrorCodes, OrientationConstraint,
                              PlanningScene, PlanningSceneComponents, PositionConstraint, RobotState)
-from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionIK
+from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionFK, GetPositionIK
 from rclpy.action import ActionClient
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
@@ -115,6 +115,7 @@ class Planer:
         self.action = ActionClient(node, MoveGroup, 'move_action')
         self.executor = ActionClient(node, ExecuteTrajectory, 'execute_trajectory')
         self.ik = node.create_client(GetPositionIK, 'compute_ik')
+        self.fk_client = node.create_client(GetPositionFK, 'compute_fk')
         self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
         self.apply = node.create_client(ApplyPlanningScene, 'apply_planning_scene')
         self._reference = None
@@ -208,14 +209,52 @@ class Planer:
         scene.allowed_collision_matrix = acm
         self.apply_scene(scene)
 
-    def attach(self, name, link='arm_link6'):
-        """Hang an object that is already in the world onto the gripper, where it is now."""
+    def attach(self, name, link='arm_link6', body=None, at=None):
+        """Hang an object onto the gripper.
+
+        Without body and at: the object already in the world, where it is now. MoveIt takes
+        its place on the gripper from the arm's current state, so this is only right when the
+        arm really stands at the object.
+        With body and at (joint angles): the object as it would hang when the arm stands at
+        `at`. This is the right way while only planning.
+        """
         scene = PlanningScene()
         att = AttachedCollisionObject(link_name=link, touch_links=[link])
-        att.object = CollisionObject(id=name, operation=CollisionObject.ADD)
-        att.object.header.frame_id = FRAME
+        if body is None or at is None:
+            att.object = CollisionObject(id=name, operation=CollisionObject.ADD)
+            att.object.header.frame_id = FRAME
+        else:
+            link_pose = self.fk(at, link)
+            obj = collision_object(body)
+            obj.id = name
+            inv = np.linalg.inv(link_pose)
+            for pose in obj.primitive_poses:
+                p = inv @ np.array([pose.position.x, pose.position.y, pose.position.z, 1.0])
+                pose.position.x, pose.position.y, pose.position.z = (float(v) for v in p[:3])
+                r = inv[:3, :3]                         # upright bodies: their axes in the link frame
+                pose.orientation = pose_msg((0, 0, 0), _quaternion(r)).orientation
+            obj.header.frame_id = link
+            att.object = obj
+            self.remove([name])                         # first out of the world, then onto the gripper
         scene.robot_state.attached_collision_objects.append(att)
         self.apply_scene(scene)
+
+    def fk(self, joints, link='arm_link6'):
+        """Pose (4x4) of a link in arm_base_link for the given joint angles, from MoveIt."""
+        request = GetPositionFK.Request(fk_link_names=[link], robot_state=self.state(joints))
+        request.header.frame_id = FRAME
+        response = self._spin(self.fk_client.call_async(request), 5.0)
+        if response is None or response.error_code.val != MoveItErrorCodes.SUCCESS:
+            raise RuntimeError('Vorwärtsrechnung von MoveIt fehlgeschlagen')
+        p = response.pose_stamped[0].pose
+        q = p.orientation
+        x, y, z, w = q.x, q.y, q.z, q.w
+        m = np.eye(4)
+        m[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        m[:3, 3] = [p.position.x, p.position.y, p.position.z]
+        return m
 
     # ---- kinematics --------------------------------------------------------------------
 
@@ -338,6 +377,16 @@ class Planer:
             scaling = LINEAR_SCALING if linear else 1.0
         return self.plan(self.pose_goal(position, quaternion), start, planner='LIN' if linear else 'PTP',
                          execute=execute, scaling=scaling)
+
+
+def _quaternion(r):
+    """x, y, z, w of a rotation matrix."""
+    w = np.sqrt(max(0.0, 1 + r[0, 0] + r[1, 1] + r[2, 2])) / 2
+    x = np.copysign(np.sqrt(max(0.0, 1 + r[0, 0] - r[1, 1] - r[2, 2])) / 2, r[2, 1] - r[1, 2])
+    y = np.copysign(np.sqrt(max(0.0, 1 - r[0, 0] + r[1, 1] - r[2, 2])) / 2, r[0, 2] - r[2, 0])
+    z = np.copysign(np.sqrt(max(0.0, 1 - r[0, 0] - r[1, 1] + r[2, 2])) / 2, r[1, 0] - r[0, 1])
+    q = np.array([x, y, z, w])
+    return tuple(q / np.linalg.norm(q))
 
 
 def end_of(result):

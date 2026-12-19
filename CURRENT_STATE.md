@@ -4,13 +4,15 @@ Stand: 19.12.2026
 
 ## Phase
 
-Simulation mit Bahnplanung und Kalibrierung. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappe, Treiber, Bahnregler und MoveIt. Er greift dort eine Dose vom Tisch und kalibriert sich am Wandbrett mit der Handkamera. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu vier Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor am Bus gelesen oder bewegt.
+Simulation mit Bahnplanung, Kalibrierung und Nachmessen. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappen, Treiber, Bahnregler und MoveIt. Er greift dort eine Dose vom Tisch, kalibriert sich am Wandbrett mit der Handkamera und misst Gegenstände an einer gemeldeten Stelle nach, bevor er den Vorgriff anfährt. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu fünf Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor am Bus gelesen oder bewegt.
 
 ## Entschieden
 
 - Der Arm bekommt dieses eigene Repo. Amadeus und HomeMy binden es in einer festen Version ein.
 - Reihenfolge: erst Greifen im Stand nur mit der Handkamera, danach Kopfkamera und Fahrt.
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
+- Die OAK findet, die Gemini greift. Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini sucht nicht, sie misst an dieser Stelle nach und führt den Griff. In Abschnitt C wird die Stelle von Hand gemeldet.
+- Nachmessen über die Oberseite des Gegenstands, nach einem Suchblick aus 26 bis 32 cm und einem näheren Blick aus 18 bis 22 cm. Rechenweg: [`src/roboterarm_nachmessen`](src/roboterarm_nachmessen/README.md).
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
 - Das Armmodell liegt in [`src/roboterarm_description`](src/roboterarm_description/README.md). Stufe „gerechnet“ von A3 ist erreicht: 29 Prüfungen laufen ohne Hardware, das Paket baut unter ROS 2 Jazzy.
@@ -43,6 +45,8 @@ Simulation mit Bahnplanung und Kalibrierung. Der Arm läuft in der Simulation mi
 - J6 lässt sich am Wandbrett nicht einmessen, sein Nullpunkt kommt nur aus B1. 0,2° sind 0,7 mm an der Fingerspitze.
 - Die Ruhestellung liegt genau auf der unteren Grenze von J2. Startstellungen bis 2° außerhalb einer Grenze setzt der Planungszugang auf die Grenze, sonst würde MoveIt schon bei kleinstem Nullpunktfehler nicht planen.
 - Die Nullpunkte aus der Kalibrierdatei gehören als `position_offset` in den Treiber. Diese Änderung ist noch nicht gemacht.
+- Der Maßstab der Gemini-Tiefe muss auf 1 % stimmen. Bei 1 % liegt die Lage beim Nachmessen höchstens 2,6 mm daneben, bei 2 % bis 7 mm. Ob die Werkskalibrierung das schafft, zeigt B2.
+- Glänzende, durchsichtige und schwarze Gegenstände sind in den künstlichen Tiefenbildern nicht abgebildet.
 
 ## Nächster sicherer Schritt
 
@@ -51,5 +55,6 @@ Simulation mit Bahnplanung und Kalibrierung. Der Arm läuft in der Simulation mi
 3. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
 4. A4 in der Stufe „gerechnet“: Fehlerfälle an der Attrappe, vor allem das selbstständige Wiederfreigeben des Treibers.
 5. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
+6. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).
