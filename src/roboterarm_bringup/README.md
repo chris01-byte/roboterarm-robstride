@@ -1,0 +1,67 @@
+# roboterarm_bringup
+
+Startdateien und Reglereinstellung für den Arm, zuerst in der Simulation.
+
+## Der Arm in der Simulation
+
+```bash
+ros2 launch roboterarm_bringup sim.launch.py rviz:=true
+```
+
+Das startet die Motor-Attrappe, den Treiber `robstride_ros2` und die Regler. Beim Start wird nichts freigegeben. Die beiden Schritte dazu löst eine Person aus:
+
+```bash
+ros2 control set_hardware_component_state RoboterarmRobstride active
+```
+
+```bash
+ros2 control switch_controllers --activate arm_controller
+```
+
+Nach dem ersten Befehl sind die Motoren in Run, halten aber noch nicht. Nach dem zweiten hält der Bahnregler die aktuelle Stellung und nimmt Bahnen an.
+
+## Nur lesen
+
+```bash
+ros2 launch roboterarm_bringup lesen.launch.py rviz:=true
+```
+
+Zeigt die Gelenkwinkel, ohne einen Motor freizugeben. Mit `sim:=false` antwortet statt der Attrappe der echte Bus. Dafür fehlt noch die Brücke zum Bus.
+
+## Ablaufprüfungen
+
+Zwei Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen in `test/` und beschreiben oben, wie sie gestartet werden.
+
+| Skript | Prüft |
+| --- | --- |
+| `ablauf_sim.py` | Start ohne Freigabe, Freigabe in zwei Schritten, Fahrt nach „Bereit“, 0,85 kg Last, Busausfall, kein selbstständiges Wiederfreigeben |
+| `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
+
+Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0: beide ohne Fehler.
+
+| Messwert aus `ablauf_sim.py` | Wert |
+| --- | --- |
+| Größte Abweichung in „Bereit“ | 0,6° |
+| Größte Geschwindigkeit bei 8 s Fahrzeit | 0,37 rad/s |
+| Haltemoment in „Bereit“, J2 und J4 | 4,8 Nm und 1,5 Nm |
+| Größte Abweichung mit 0,85 kg | 1,7° |
+| Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
+| Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
+
+Die Werte gelten für die Attrappe. Sie sagen nichts über den echten Arm.
+
+## Der Treiber
+
+Der Arm nutzt den freien Treiber `robstride_ros2`. Einzelheiten und offene Punkte stehen in [`docs/treiber.md`](../../docs/treiber.md).
+
+```bash
+sudo apt install ros-$ROS_DISTRO-robstride-ros2-control
+```
+
+## Bekannte Grenzen
+
+- Unter ROS 2 Humble (Jetson) ist nichts davon gebaut oder gestartet.
+- RViz ist hier nicht gestartet worden, es gab keinen Bildschirm.
+- Bei inaktiver Hardware liefert der Treiber keine Winkel. Zum Ansehen ohne Freigabe dient das Lesewerkzeug.
+- Der Regler gleicht die Schwerkraft nicht aus. Unter Last bleibt deshalb eine Abweichung.
+- Die Reglerwerte sind nur an der Attrappe erprobt.

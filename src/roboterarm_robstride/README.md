@@ -1,0 +1,46 @@
+# roboterarm_robstride
+
+Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gelenk zu Motor und ein Lesewerkzeug, das keinen Motor freigibt.
+
+## Inhalt
+
+| Pfad | Inhalt |
+| --- | --- |
+| `config/motoren.yaml` | Je Gelenk: CAN-Nummer, Motortyp, Übersetzung, Drehrichtung, Grenzen, Reglerwerte. Eine Quelle für Treiber, Lesewerkzeug und Attrappe. |
+| `roboterarm_robstride/protocol.py` | Nachrichten des RobStride-Protokolls bauen und lesen. Ohne ROS. |
+| `roboterarm_robstride/joints.py` | Umrechnung zwischen Gelenk und Motor, wie im Treiber `robstride_ros2`. |
+| `roboterarm_robstride/reader.py` | Kern des Lesewerkzeugs. Ohne ROS. |
+| `roboterarm_robstride/reader_node.py` | Das Lesewerkzeug als ROS-Knoten `lesen`. |
+| `test/test_protocol.py` | 43 Prüfungen, ohne ROS und ohne Hardware. |
+
+## Das Lesewerkzeug
+
+Es fragt jeden Motor 30-mal je Sekunde nach Winkel und Drehzahl und veröffentlicht `joint_states`. Damit lässt sich der Arm am Bildschirm ansehen, während er stromlos hängt oder von Hand bewegt wird.
+
+```bash
+ros2 run roboterarm_robstride lesen
+```
+
+Es sendet nur Lesefragen. Jede ausgehende Nachricht läuft durch eine einzige Sperre, die alles außer „Kennung lesen“ und „Wert lesen“ ablehnt. Ein Test prüft alle 32 Nachrichtenarten gegen diese Sperre. Ein zweiter Test lässt das Werkzeug gegen die Attrappe laufen und zählt dort, was ankommt.
+
+Lesewerkzeug und Treiber laufen nie zugleich, weil sonst zwei Quellen `joint_states` schreiben.
+
+## Vorläufige Werte in `motoren.yaml`
+
+| Wert | Warum vorläufig | Wird festgelegt in |
+| --- | --- | --- |
+| `can_id` 1 bis 6 | Die Motoren kommen ab Werk alle mit derselben Nummer. | A2 |
+| `direction` überall 1 | Die Drehrichtung jedes Motors zeigt erst der Versuch. | A5 |
+| `kp`, `kd` | Nur in der Simulation erprobt. | A5 |
+| `velocity` 0,5 rad/s | Bewusst niedrig. | A5 |
+
+## Quellen
+
+- Handbücher RS02 und RS00 von RobStride, Kapitel 4.
+- Gegenprobe gegen `robstride_ros2` 0.3.0 (MIT): Dessen Treiber spricht in der Simulation fehlerfrei mit der Attrappe, die dieses Protokoll-Modul benutzt.
+
+## Bekannte Grenzen
+
+- Am echten Motor ist noch nichts geprüft. Das folgt mit A2.
+- Ob ein Motor in Reset auf Lesefragen antwortet, steht so im Handbuch, ist aber noch nicht gemessen.
+- Eine Brücke vom RobStride-Board (serieller Anschluss) zu den CAN-Themen fehlt noch. Mit einem SocketCAN-Adapter gibt es sie fertig als `ros2_socketcan`.

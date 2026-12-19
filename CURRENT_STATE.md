@@ -4,7 +4,7 @@ Stand: 19.12.2026
 
 ## Phase
 
-Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmodell mit Test. Es gibt noch keinen Treiber. Bisher wurde kein Motor am Bus gelesen oder bewegt.
+Simulation. Der Arm läuft in der Simulation mit Motor-Attrappe, Treiber und Bahnregler: Start ohne Freigabe, Fahrt zwischen Haltungen, Busausfall. 96 Prüfungen laufen ohne Hardware und ohne ROS, dazu zwei Ablaufprüfungen mit ROS 2 Jazzy. Bisher wurde kein echter Motor am Bus gelesen oder bewegt.
 
 ## Entschieden
 
@@ -18,12 +18,13 @@ Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmod
 - Der Fokus der Kopfkamera OAK-D-S2 wird auf einen festen Wert gestellt.
 - Gültige Geometrie ist die CAD „HomeMy_Arm_neu V1.0“ vom 19.12.2026 in [`hardware/cad/`](hardware/cad/README.md). Ältere Fassungen gelten nicht mehr.
 - Drehbereich von J5 als Arbeitsstand: −10° bis +200°, mit entspannten Kabeln bei „Kamera vorn“.
+- Treiber ist der freie `robstride_ros2` 0.3.0, kein eigener. Gründe und offene Punkte: [`docs/treiber.md`](docs/treiber.md).
+- Zustände und Aktionen des Arms: [`contracts/zustaende.md`](contracts/zustaende.md). Start, Neustart und Fehlerbehebung geben nie frei.
 
 ## Empfohlen, noch nicht bestätigt
 
 - Bahnplanung mit MoveIt 2 und dem Pilz-Planer, OMPL nur als Ausweg.
 - CAN unter Linux über einen SocketCAN-Adapter nach CANable-Art, für beide Roboter derselbe.
-- Den freien Treiber `robstride_ros2` prüfen, bevor ein eigener entsteht.
 
 ## Offen
 
@@ -35,8 +36,9 @@ Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmod
 
 ## Nächster sicherer Schritt
 
-1. A1: die übrigen Schnittstellen festschreiben (Zustände, Aktionen) und ein Testgerüst mit CAN-Attrappe anlegen. Gelenknamen, Nullstellung und Grenzen stehen in [`contracts/gelenke.md`](contracts/gelenke.md).
-2. A2: einen Motor am Tisch nur lesen. Kein Motor wird dabei freigegeben.
-3. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen. Die Abnahme folgt am gebauten Arm mit dem Lesetreiber.
+1. A2: einen Motor am Tisch nur lesen. Kein Motor wird dabei freigegeben. Die Aufzeichnungen zeigen, ob die Attrappe sich wie der echte Motor verhält.
+2. A9 in der Stufe „gerechnet“: Bahnplanung mit Kollisionsmodell an der Simulation.
+3. A4 in der Stufe „gerechnet“: Fehlerfälle an der Attrappe, vor allem das selbstständige Wiederfreigeben des Treibers.
+4. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

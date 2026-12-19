@@ -1,0 +1,302 @@
+"""Prüft die Attrappe für Motor und Arm. Braucht xacro, numpy und pytest, kein ROS und keine Hardware."""
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+import xacro
+import yaml
+
+from roboterarm_robstride import joints
+from roboterarm_robstride import protocol as p
+from roboterarm_robstride.reader import Reader
+from roboterarm_sim.arm import FakeArm
+from roboterarm_sim.motor import FakeMotor
+
+SRC = Path(__file__).resolve().parents[2]
+URDF = xacro.process_file(str(SRC / 'roboterarm_description' / 'urdf' / 'roboterarm.urdf.xacro')).toxml()
+SIM = yaml.safe_load((SRC / 'roboterarm_sim' / 'config' / 'sim.yaml').read_text(encoding='utf-8'))
+CFG = joints.load()
+HOST = CFG.host_id
+RS02 = p.PROFILES['RS02']
+DT = 0.001
+
+
+def deg(*values):
+    return [math.radians(v) for v in values]
+
+
+def make_arm(start=None, cfg=CFG):
+    return FakeArm(cfg, URDF, SIM, start)
+
+
+def run(arm, seconds, hold=None):
+    """Lässt die Zeit laufen. Mit hold sendet der Rechner alle 10 ms Sollwerte wie der Treiber."""
+    out = []
+    for step in range(int(round(seconds / DT))):
+        if hold is not None and step % 10 == 0:
+            for joint, target in zip(arm.joints, hold):
+                out += arm.handle(p.make_motion(joint.can_id, joint.profile, joint.motor_position(target),
+                                                0.0, 0.0, joint.kp, joint.kd))
+        out += arm.step(DT)
+    return out
+
+
+def enable_all(arm):
+    for joint in arm.joints:
+        arm.handle(p.make_write_param(joint.can_id, HOST, p.PARAM_CAN_TIMEOUT, CFG.watchdog_ticks))
+        arm.handle(p.make_enable(joint.can_id, HOST))
+
+
+# ---- ein Motor ---------------------------------------------------------------------------
+
+def test_motor_starts_in_reset_and_gives_no_torque():
+    m = FakeMotor(1, RS02)
+    assert m.mode == p.MODE_RESET
+    reply = m.handle(p.make_motion(1, RS02, 1.0, 0.0, 5.0, 100.0, 1.0), 0.0)
+    assert p.decode_feedback(reply[0], RS02).mode == p.MODE_RESET
+    assert m.drive_torque() == 0.0, 'ohne Freigabe wirkt kein Sollwert'
+
+
+def test_motor_ignores_frames_for_other_motors():
+    m = FakeMotor(1, RS02)
+    assert m.handle(p.make_enable(2, HOST), 0.0) == []
+    assert m.mode == p.MODE_RESET
+
+
+def test_enable_command_stop():
+    m = FakeMotor(1, RS02)
+    fb = p.decode_feedback(m.handle(p.make_enable(1, HOST), 0.0)[0], RS02)
+    assert (fb.motor_id, fb.host_id, fb.mode) == (1, HOST, p.MODE_RUN)
+    assert m.drive_torque() == 0.0, 'nach der Freigabe ohne Sollwert kein Moment'
+    m.handle(p.make_motion(1, RS02, 0.02, 0.0, 0.5, 100.0, 1.0), 0.0)
+    assert m.drive_torque() == pytest.approx(100.0 * 0.02 + 0.5, abs=0.05)
+    fb = p.decode_feedback(m.handle(p.make_stop(1, HOST), 0.0)[0], RS02)
+    assert fb.mode == p.MODE_RESET and m.drive_torque() == 0.0
+
+
+def test_torque_is_limited():
+    m = FakeMotor(1, RS02)
+    m.handle(p.make_enable(1, HOST), 0.0)
+    m.handle(p.make_motion(1, RS02, 3.0, 0.0, 0.0, 500.0, 0.0), 0.0)
+    assert m.drive_torque() == pytest.approx(17.0)
+    m.handle(p.make_write_param(1, HOST, p.PARAM_LIMIT_TORQUE, 2.0), 0.0)
+    assert m.drive_torque() == pytest.approx(2.0)
+
+
+def test_watchdog_puts_motor_into_reset():
+    m = FakeMotor(1, RS02)
+    m.handle(p.make_write_param(1, HOST, p.PARAM_CAN_TIMEOUT, 4000), 0.0)
+    assert p.decode_param_reply(m.handle(p.make_read_param(1, HOST, p.PARAM_CAN_TIMEOUT), 0.0)[0])[3] == 4000
+    m.handle(p.make_enable(1, HOST), 0.0)
+    m.handle(p.make_motion(1, RS02, 0.0, 0.0, 0.0, 10.0, 1.0), 0.1)
+    assert m.tick(0.29) == [] and m.mode == p.MODE_RUN
+    sent = m.tick(0.31)
+    assert m.mode == p.MODE_RESET and p.decode_feedback(sent[0], RS02).mode == p.MODE_RESET
+    assert m.drive_torque() == 0.0
+
+
+def test_parameter_reads_do_not_feed_the_watchdog():
+    m = FakeMotor(1, RS02)
+    m.handle(p.make_write_param(1, HOST, p.PARAM_CAN_TIMEOUT, 4000), 0.0)
+    m.handle(p.make_enable(1, HOST), 0.0)
+    m.handle(p.make_read_param(1, HOST, p.PARAM_MECH_POS), 0.19)
+    m.tick(0.21)
+    assert m.mode == p.MODE_RESET
+
+
+def test_fault_blocks_enable_until_cleared():
+    m = FakeMotor(1, RS02)
+    m.handle(p.make_enable(1, HOST), 0.0)
+    m.set_fault(p.FAULT_OVERTEMPERATURE)
+    assert m.mode == p.MODE_RESET
+    fb = p.decode_feedback(m.handle(p.make_enable(1, HOST), 0.0)[0], RS02)
+    assert fb.mode == p.MODE_RESET and fb.faults == p.FAULT_OVERTEMPERATURE
+    m.handle(p.make_stop(1, HOST, clear_fault=True), 0.0)
+    assert m.faults == 0 and m.mode == p.MODE_RESET, 'Fehler löschen gibt nicht frei'
+    m.handle(p.make_enable(1, HOST), 0.0)
+    assert m.mode == p.MODE_RUN
+
+
+def test_power_off_is_silent_and_forgets_settings():
+    m = FakeMotor(1, RS02)
+    m.handle(p.make_write_param(1, HOST, p.PARAM_CAN_TIMEOUT, 4000), 0.0)
+    m.handle(p.make_enable(1, HOST), 0.0)
+    m.set_power(False)
+    assert m.handle(p.make_read_param(1, HOST, p.PARAM_MECH_POS), 0.0) == []
+    assert m.drive_torque() == 0.0
+    m.set_power(True)
+    assert m.mode == p.MODE_RESET, 'Einschalten gibt nicht frei'
+    assert m.params[p.PARAM_CAN_TIMEOUT] == 0
+
+
+def test_read_only_parameters_cannot_be_written():
+    m = FakeMotor(1, RS02)
+    m.position = 0.5
+    m.handle(p.make_write_param(1, HOST, p.PARAM_MECH_POS, 9.0), 0.0)
+    assert p.decode_param_reply(m.handle(p.make_read_param(1, HOST, p.PARAM_MECH_POS), 0.0)[0])[3] == pytest.approx(0.5)
+
+
+def test_set_zero_and_id():
+    m = FakeMotor(1, RS02)
+    m.position = 0.5
+    m.handle(p.make_set_zero(1, HOST), 0.0)
+    assert m.reported_position == 0.0
+    assert p.decode_id_reply(m.handle(p.make_get_id(1, HOST), 0.0)[0])[0] == 1
+
+
+# ---- der Arm -----------------------------------------------------------------------------
+
+def test_hanging_arm_stays_at_zero():
+    arm = make_arm()
+    run(arm, 2.0)
+    assert np.abs(arm.q).max() < math.radians(0.5)
+    assert arm.modes() == [p.MODE_RESET] * 6
+
+
+def test_arm_drops_without_release():
+    """Regel 8: Ohne Freigabe fallen J2, J4 und J6 in die Hängestellung."""
+    arm = make_arm(deg(0, 60, 0, 45, 90, 30))
+    run(arm, 6.0)
+    q = np.degrees(arm.q)
+    assert abs(q[1]) < 10 and abs(q[3]) < 6 and abs(q[5]) < 12, q
+    assert np.abs(arm.qd).max() < 1e-3, 'der Arm kommt zur Ruhe'
+    assert abs(q[0]) < 1 and abs(q[4] - 90) < 1, 'senkrechte Achsen bleiben stehen'
+
+
+def test_commands_without_release_do_not_move_the_arm():
+    arm = make_arm()
+    run(arm, 1.0, hold=deg(0, 40, 0, 40, 0, 0))
+    assert np.abs(arm.q).max() < math.radians(0.5)
+    assert arm.modes() == [p.MODE_RESET] * 6
+
+
+def test_released_arm_holds_a_pose():
+    start = deg(0, 60, 0, 45, 90, 30)
+    arm = make_arm(start)
+    enable_all(arm)
+    run(arm, 3.0, hold=start)
+    assert arm.modes() == [p.MODE_RUN] * 6
+    assert np.degrees(np.abs(arm.q - start)).max() < 1.0, 'Abweichung unter Schwerkraft bleibt unter 1 Grad'
+
+
+def test_arm_follows_a_slow_move():
+    arm = make_arm()
+    enable_all(arm)
+    target = np.array(deg(0, 35, 0, 90, 90, -20))
+    for i in range(400):
+        run(arm, 0.01, hold=list(target * min(1.0, i / 300)))
+    run(arm, 1.0, hold=list(target))
+    assert np.degrees(np.abs(arm.q - target)).max() < 1.0
+
+
+def test_watchdog_drops_the_arm_when_commands_stop():
+    start = deg(0, 60, 0, 45, 0, 0)
+    arm = make_arm(start)
+    enable_all(arm)
+    run(arm, 1.0, hold=start)
+    sent = run(arm, 0.3)
+    assert arm.modes() == [p.MODE_RESET] * 6
+    assert sum(1 for f in sent if f.type == p.TYPE_FEEDBACK) == 6, 'jeder Motor meldet den Wechsel'
+    run(arm, 6.0)
+    assert abs(math.degrees(arm.q[1])) < 10 and abs(math.degrees(arm.q[3])) < 6
+
+
+def test_power_loss_drops_the_arm_and_silences_the_bus():
+    start = deg(0, 60, 0, 45, 0, 0)
+    arm = make_arm(start)
+    enable_all(arm)
+    run(arm, 0.5, hold=start)
+    arm.set_power(False)
+    sent = run(arm, 6.0, hold=start)
+    assert sent == []
+    assert abs(math.degrees(arm.q[1])) < 10
+    arm.set_power(True)
+    assert arm.modes() == [p.MODE_RESET] * 6
+
+
+def test_bus_loss_triggers_the_watchdog():
+    start = deg(0, 60, 0, 45, 0, 0)
+    arm = make_arm(start)
+    enable_all(arm)
+    run(arm, 0.5, hold=start)
+    arm.bus_connected = False
+    assert run(arm, 0.5, hold=start) == []
+    assert arm.modes() == [p.MODE_RESET] * 6
+
+
+def test_end_stops():
+    arm = make_arm()
+    enable_all(arm)
+    j4 = arm.joints[3]
+    for _ in range(3000):
+        arm.handle(p.make_motion(j4.can_id, j4.profile, 0.0, 0.0, 6.0, 0.0, 0.0))
+        arm.step(DT)
+    assert math.degrees(arm.q[3]) == pytest.approx(math.degrees(j4.upper) + SIM['hard_stop_margin_deg'], abs=0.01)
+
+
+def test_holding_torques_are_plausible():
+    """Unterarm waagrecht: Das Haltemoment an J4 passt zur Armprüfung (0,85 kg Dauerlast bei 6 Nm)."""
+    arm = make_arm(deg(0, 0, 0, 90, 90, 0))
+    empty = -arm.gravity_and_inertia()[0][3]
+    arm.payload = 0.85
+    loaded = -arm.gravity_and_inertia()[0][3]
+    assert 1.2 < empty < 2.2 and 4.0 < loaded < 6.0, (empty, loaded)
+    stretched = make_arm(deg(0, 90, 0, 0, 0, 0))
+    assert 5.0 < -stretched.gravity_and_inertia()[0][1] < 9.0
+
+
+def test_gravity_signs():
+    """Die Schwerkraft zieht jedes gehobene Gelenk zurück nach unten."""
+    assert make_arm(deg(0, 30, 0, 0, 0, 0)).gravity_and_inertia()[0][1] < 0
+    assert make_arm(deg(0, 0, 0, -30, 0, 0)).gravity_and_inertia()[0][3] > 0
+    assert make_arm(deg(0, 0, 0, 0, 0, 30)).gravity_and_inertia()[0][5] < 0
+    hanging = make_arm().gravity_and_inertia()[0]
+    assert max(abs(t) for t in hanging) < 0.05
+
+
+def test_reverse_direction_gives_the_same_arm():
+    import dataclasses
+    flipped = dataclasses.replace(CFG, joints=tuple(dataclasses.replace(j, direction=-1) for j in CFG.joints))
+    start = deg(0, 60, 0, 45, 90, 30)
+    a, b = make_arm(start), make_arm(start, flipped)
+    for arm in (a, b):
+        for joint in arm.joints:
+            arm.handle(p.make_enable(joint.can_id, HOST))
+        run(arm, 1.0, hold=start)
+    assert a.q == pytest.approx(b.q, abs=1e-4), 'bis auf die Rundung der 16-Bit-Werte gleich'
+    assert b.motors[1].position == pytest.approx(-a.motors[1].position, abs=1e-3)
+
+
+# ---- Lesewerkzeug gegen die Attrappe -------------------------------------------------------
+
+def test_reader_shows_the_arm_and_never_releases_it():
+    """Regel 6 am ganzen Weg: Die Attrappe sieht vom Lesewerkzeug nur Lesefragen und bleibt in Reset."""
+    truth = deg(-20, 30, 40, 50, 60, -70)
+    arm = make_arm(truth)
+    arm.qd[:] = 0
+    inbox = []
+    reader = Reader(CFG, lambda frame: inbox.extend(arm.handle(frame)))
+    for _ in range(30):
+        reader.poll()
+        for frame in inbox:
+            reader.on_frame(frame, arm.time)
+        inbox.clear()
+    got = [reader.readings[j.name].position for j in CFG.joints]
+    assert got == pytest.approx(truth, abs=1e-6)
+    assert reader.stale(arm.time, 0.5) == []
+    assert reader.readings['arm_j1'].voltage == pytest.approx(SIM['supply_voltage'])
+    for name, counts in arm.counts().items():
+        assert set(counts) == {'read_param'}, (name, counts)
+    assert arm.modes() == [p.MODE_RESET] * 6
+
+
+def test_reader_notices_a_silent_motor():
+    arm = make_arm()
+    inbox = []
+    reader = Reader(CFG, lambda frame: inbox.extend(arm.handle(frame)))
+    arm.motors[2].set_power(False)
+    reader.poll()
+    for frame in inbox:
+        reader.on_frame(frame, 0.0)
+    assert reader.stale(0.1, 0.5) == ['arm_j3']

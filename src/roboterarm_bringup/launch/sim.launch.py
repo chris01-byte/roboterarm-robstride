@@ -1,0 +1,35 @@
+"""Der Arm in der Simulation: Motor-Attrappe, Treiber robstride_ros2 und Regler.
+
+Beim Start wird kein Motor freigegeben. Die Hardware bleibt inaktiv und der
+Bahnregler bleibt aus, bis jemand beides ausdrücklich einschaltet.
+Es ist kein echter Bus beteiligt.
+"""
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, RegisterEventHandler
+from launch.event_handlers import OnProcessExit
+from launch.conditions import IfCondition
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    bringup = FindPackageShare('roboterarm_bringup')
+    model = PathJoinSubstitution([bringup, 'urdf', 'roboterarm_control.urdf.xacro'])
+    description = {'robot_description': ParameterValue(Command(['xacro ', model]), value_type=str)}
+    controllers = PathJoinSubstitution([bringup, 'config', 'controllers.yaml'])
+    broadcaster = Node(package='controller_manager', executable='spawner', arguments=['joint_state_broadcaster'])
+    # nacheinander laden, zwei Lader zugleich stören sich
+    arm_controller = RegisterEventHandler(OnProcessExit(target_action=broadcaster, on_exit=[
+        Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))
+    return LaunchDescription([
+        DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
+        Node(package='roboterarm_sim', executable='attrappe', parameters=[description], output='screen'),
+        Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
+        Node(package='controller_manager', executable='ros2_control_node',
+             parameters=[description, controllers], output='screen'),
+        broadcaster,
+        arm_controller,
+        Node(package='rviz2', executable='rviz2', condition=IfCondition(LaunchConfiguration('rviz'))),
+    ])

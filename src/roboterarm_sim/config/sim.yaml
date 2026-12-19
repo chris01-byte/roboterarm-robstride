@@ -1,0 +1,24 @@
+# Werte der Attrappe. Sie beschreiben den echten Arm nur grob.
+#
+# Massen: In der Armprüfung gewogen wurden die Summen ab J1 (2,50 kg), ab J2 (2,07 kg)
+# und ab J3 (1,57 kg). Die Aufteilung auf die Glieder dahinter und alle Schwerpunkte
+# sind geschätzt. Reibung und Trägheit der Motoren sind geschätzt und nicht gemessen.
+
+gravity: 9.81
+physics_rate: 1000.0        # Schritte je Sekunde
+hard_stop_margin_deg: 5.0   # Anschlag so weit hinter der Vertragsgrenze
+temperature: 30.0           # gemeldete Motortemperatur in Grad Celsius
+supply_voltage: 48.0
+
+links:                      # Masse in kg, Schwerpunkt im Rahmen des Glieds in m
+  arm_link1: {mass: 0.43, com: [0.0, 0.0, -0.045]}
+  arm_link2: {mass: 0.50, com: [0.0, 0.0, -0.066]}
+  arm_link3: {mass: 0.54, com: [0.0, 0.0, -0.157]}
+  arm_link4: {mass: 0.35, com: [0.0, 0.0, -0.082]}
+  arm_link5: {mass: 0.35, com: [0.0, 0.0, -0.045]}
+  arm_link6: {mass: 0.33, com: [0.0, 0.007, -0.093]}
+
+motors:                     # am Abtrieb des Motors, vor einem Zusatzgetriebe
+  RS02: {rotor_inertia: 0.002, coulomb: 0.10, viscous: 0.02}
+  RS00: {rotor_inertia: 0.001, coulomb: 0.06, viscous: 0.01}
+gearbox_coulomb: 0.30       # zusätzliche Reibung eines Zusatzgetriebes am Gelenk, Nm

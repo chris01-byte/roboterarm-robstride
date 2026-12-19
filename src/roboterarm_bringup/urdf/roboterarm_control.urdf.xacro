@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+<!--
+  Der Arm mit Anschluss an ros2_control über den Treiber robstride_ros2.
+  Alle Motorwerte kommen aus roboterarm_robstride/config/motoren.yaml.
+  Der Treiber spricht über die Themen to_can_bus und from_can_bus mit dem Bus.
+  Dort sitzt entweder die Attrappe oder später die Brücke zum echten Bus.
+-->
+<robot name="roboterarm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="prefix" default="arm_"/>
+  <xacro:arg name="motors_file" default="$(find roboterarm_robstride)/config/motoren.yaml"/>
+
+  <xacro:include filename="$(find roboterarm_description)/urdf/roboterarm.xacro"/>
+  <xacro:roboterarm prefix="$(arg prefix)"/>
+
+  <xacro:property name="cfg" value="${xacro.load_yaml('$(arg motors_file)')}"/>
+  <xacro:property name="margin" value="${radians(cfg['limit_margin_deg'])}"/>
+
+  <xacro:macro name="motor_joint" params="name">
+    <xacro:property name="j" value="${cfg['joints'][name]}"/>
+    <joint name="${name}">
+      <param name="model">${j['model']}</param>
+      <param name="can_id">${j['can_id']}</param>
+      <param name="can_timeout_ticks">${cfg['watchdog_ticks']}</param>
+      <param name="kp">${j['kp']}</param>
+      <param name="kd">${j['kd']}</param>
+      <param name="direction">${j['direction']}</param>
+      <param name="gear_ratio">${j['gear_ratio']}</param>
+      <param name="position_offset">${j['position_offset']}</param>
+      <param name="command_position_min">${radians(j['lower_deg']) - margin}</param>
+      <param name="command_position_max">${radians(j['upper_deg']) + margin}</param>
+      <param name="command_velocity_min">${-j['velocity']}</param>
+      <param name="command_velocity_max">${j['velocity']}</param>
+      <param name="command_effort_min">${-j['effort']}</param>
+      <param name="command_effort_max">${j['effort']}</param>
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <command_interface name="effort"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+      <state_interface name="effort"/>
+      <state_interface name="temperature"/>
+      <state_interface name="fault"/>
+    </joint>
+  </xacro:macro>
+
+  <ros2_control name="RoboterarmRobstride" type="system">
+    <hardware>
+      <plugin>robstride_ros2/RobStrideSystem</plugin>
+      <param name="host_can_id">${cfg['host_id']}</param>
+      <!-- Aktivieren löscht keine Fehler und setzt keinen Nullpunkt. Beides bleibt ein eigener, bewusster Schritt. -->
+      <param name="clear_faults_on_activate">false</param>
+      <param name="set_zero_on_activate">false</param>
+      <param name="feedback_timeout_ms">500</param>
+    </hardware>
+    <xacro:motor_joint name="arm_j1"/>
+    <xacro:motor_joint name="arm_j2"/>
+    <xacro:motor_joint name="arm_j3"/>
+    <xacro:motor_joint name="arm_j4"/>
+    <xacro:motor_joint name="arm_j5"/>
+    <xacro:motor_joint name="arm_j6"/>
+  </ros2_control>
+</robot>
