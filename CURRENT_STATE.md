@@ -4,7 +4,7 @@ Stand: 19.12.2026
 
 ## Phase
 
-Gerüst. Das Repo enthält Plan und Regeln, noch keinen Code. Bisher wurde kein Motor am Bus gelesen oder bewegt.
+Armmodell gerechnet. Das Repo enthält Plan, Regeln, die CAD V1.0 und das Armmodell mit Test. Es gibt noch keinen Treiber. Bisher wurde kein Motor am Bus gelesen oder bewegt.
 
 ## Entschieden
 
@@ -13,6 +13,7 @@ Gerüst. Das Repo enthält Plan und Regeln, noch keinen Code. Bisher wurde kein 
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
+- Das Armmodell liegt in [`src/roboterarm_description`](src/roboterarm_description/README.md). Stufe „gerechnet“ von A3 ist erreicht: 28 Prüfungen laufen ohne Hardware, das Paket baut unter ROS 2 Jazzy.
 - Der Fokus der Kopfkamera OAK-D-S2 wird auf einen festen Wert gestellt.
 - Gültige Geometrie ist die CAD „HomeMy_Arm_neu V1.0“ vom 19.12.2026 in [`hardware/cad/`](hardware/cad/README.md). Ältere Fassungen gelten nicht mehr.
 
@@ -27,12 +28,14 @@ Gerüst. Das Repo enthält Plan und Regeln, noch keinen Code. Bisher wurde kein 
 - Welcher Roboter den Arm zuerst bekommt und ob er am Amadeus so sitzt wie am HomeMy.
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Lizenz dieses Repos.
-- Lage der Kamera am hängenden Arm: Die CAD zeigt sie nach hinten, die Haltungen im Plan rechnen mit „Kamera vorn“. Zu klären, bevor die Kabel an J5 festgelegt werden.
+- Lage der Kamera am hängenden Arm: In der CAD sitzt sie hinten am Greifer, die Haltungen im Plan rechnen mit „Kamera vorn“. Zu klären, bevor die Kabel an J5 festgelegt werden.
+- Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft.
 - Die neue Abstützlagerung an J1 und unter J3 ist noch nicht nachgerechnet.
 
 ## Nächster sicherer Schritt
 
-1. A1: Schnittstellen festschreiben (Gelenknamen, Nullstellung, Grenzen, Zustände, Aktionen) und ein Testgerüst mit CAN-Attrappe anlegen.
+1. A1: die übrigen Schnittstellen festschreiben (Zustände, Aktionen) und ein Testgerüst mit CAN-Attrappe anlegen. Gelenknamen, Nullstellung und Grenzen stehen in [`contracts/gelenke.md`](contracts/gelenke.md).
 2. A2: einen Motor am Tisch nur lesen. Kein Motor wird dabei freigegeben.
+3. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen. Die Abnahme folgt am gebauten Arm mit dem Lesetreiber.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

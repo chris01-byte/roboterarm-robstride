@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<!-- Der Arm allein, ohne Roboter. Die Anbaulage am Roboter legt das jeweilige Roboter-Repo fest. -->
+<robot name="roboterarm" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="prefix" default="arm_"/>
+  <xacro:include filename="roboterarm.xacro"/>
+  <xacro:roboterarm prefix="$(arg prefix)"/>
+</robot>

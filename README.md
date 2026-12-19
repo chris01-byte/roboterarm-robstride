@@ -2,7 +2,7 @@
 
 Gemeinsames Arm-Repo für zwei Roboter: Amadeus ([Roboter_ws](https://github.com/chris01-byte/Roboter_ws)) und [HomeMy](https://github.com/chris01-byte/HomeMy). Hier liegt alles, was zum Arm selbst gehört. Was vom einzelnen Roboter abhängt, bleibt im jeweiligen Roboter-Repo.
 
-**Stand:** Gerüst. Noch kein Code, noch kein Motor-Test. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
+**Stand:** Armmodell gerechnet und getestet. Noch kein Treiber, noch kein Motor-Test. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
 
 ## Der Arm
 
@@ -35,8 +35,9 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | --- | --- | --- |
 | `docs/` | Masterplan und Entscheidungen | vorhanden |
 | `hardware/cad/` | CAD des Arms als STEP mit Maßbild | vorhanden |
-| `contracts/` | Schnittstellen: Gelenke, Zustände, Aktionen | ab Meilenstein A1 |
-| `src/` | ROS-2-Pakete | ab Meilenstein A1 |
+| `contracts/` | Schnittstellen: Gelenke, Zustände, Aktionen | Gelenke vorhanden, Rest ab A1 |
+| `src/roboterarm_description/` | Armmodell mit Kollisionskörpern und Test | vorhanden |
+| `tools/cad/` | Werkzeuge von der STEP-Datei zum Armmodell | vorhanden |
 
 ## Einbinden in einen Roboter
 
