@@ -18,12 +18,12 @@ Diese Datei ist die gültige Geometrie des Arms. Ältere Fassungen gelten nicht 
 
 ## Achsen und Längen
 
-Gemessen in der Datei, Koordinaten der Datei.
+Gemessen an den Zylinderflächen der Motoren, in Koordinaten der Datei. Alle Messwerte stehen in `src/roboterarm_description/config/cad_reference.json`.
 
 | Gelenk | Aufgabe | Antrieb | Achse |
 | --- | --- | --- | --- |
 | J1 | Schulter drehen | RS02 | z durch x 0, y 0 |
-| J2 | Arm heben | RS02 mit 5:1-Getriebe | x durch y −0,31, z −51,06 |
+| J2 | Arm heben | RS02 mit 5:1-Getriebe | x durch y −0,34, z −51,13 |
 | J3 | Oberarm drehen | RS02 | z durch x 0, y 0 |
 | J4 | Ellenbogen | RS02 | x durch y 0, z −340,00 |
 | J5 | Unterarm drehen | RS00 | z durch x 0,10, y 0 |
@@ -36,11 +36,11 @@ Gemessen in der Datei, Koordinaten der Datei.
 | J6 bis Greifpunkt | 187,2 mm |
 | J6 bis Fingerspitze | 206,3 mm |
 
-Der Greifpunkt ist die Mitte der Greifpads bei z −689,03.
+Der Greifpunkt ist die Mitte zwischen den Greifpads bei z −689,03. Er liegt 0,6 mm neben der J5-Achse.
 
 ## Gezeichnete Stellung
 
-Der Arm hängt, die Backen sind halb offen mit 42,9 mm zwischen den Pads. Die Kamera zeigt am Roboter nach hinten. Das ist nicht die Nullstellung: Null ist „Kamera außen“, „Kamera vorn“ liegt bei J5 = +90°, die gezeichnete Stellung bei J5 = −90°.
+Der Arm hängt, die Backen sind halb offen mit 42,9 mm zwischen den Pads. Die Kamera sitzt am Roboter hinten am Greifer und blickt an den Fingern entlang nach unten, um 12° zur Greifermitte geneigt. Das ist nicht die Nullstellung: Null ist „Kamera außen“, „Kamera vorn“ liegt bei J5 = +90°, die gezeichnete Stellung bei J5 = −90°.
 
 ## Abstützlagerung
 
