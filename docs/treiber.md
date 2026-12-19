@@ -35,9 +35,10 @@ Am echten Motor ist nichts geprüft.
 
 | Punkt | Bedeutung |
 | --- | --- |
-| Selbstständiges Wiederfreigeben | Verlässt ein Motor im Betrieb Run, versucht der Treiber 0,5 s lang, ihn wieder freizugeben. Das widerspricht der Regel, dass eine Fehlerbehebung nie von selbst freigibt. Zu klären ist, ob sich das abschalten lässt oder ob die Zeit auf das Kleinstmaß gestellt wird. |
+| Selbstständiges Wiederfreigeben | Verlässt ein Motor im Betrieb Run, versucht der Treiber 0,5 s lang, ihn wieder freizugeben. Das widerspricht der Regel, dass eine Fehlerbehebung nie von selbst freigibt. In der Simulation beobachtet: Bei voller Rechnerlast hing der Bahnregler 161 ms, die Motoren gingen über ihre Überwachung in Reset, der Treiber gab sie nach 4 bis 5 Versuchen wieder frei. Hätte der Arm dabei eine Last gehalten, wäre er erst abgesackt und dann zurückgeschnellt. Zu klären ist, ob sich das abschalten lässt oder ob die Zeit auf das Kleinstmaß gestellt wird. |
 | Keine Winkel ohne Freigabe | Bei inaktiver Hardware liefert der Treiber keine Winkel. Dafür gibt es das Lesewerkzeug. |
 | Kein Ausgleich der Schwerkraft | Der Treiber gibt bei Lageregelung nur Sollwinkel und Reglerwerte vor. Unter Last bleibt eine Abweichung, in der Simulation 1,7° mit 0,85 kg. |
 | Brücke zum Bus | Für einen SocketCAN-Adapter gibt es `ros2_socketcan`. Für das RobStride-Board mit seriellem Anschluss müsste eine eigene Brücke entstehen. |
 | Abschaltgrenzen | Der Treiber schaltet ab, wenn ein Sollwert außerhalb liegt. Seine Grenzen liegen deshalb 3° hinter den Grenzen im Vertrag, sonst könnte schon die Ruhestellung von J2 bei 0° das Einschalten verhindern. Das ist überlegt, nicht erprobt. |
 | Humble | Auf dem Jetson noch nicht gebaut. |
+| Rechenzeit | Der Bahnregler läuft mit 100 Hz. Hängt er länger als die Überwachung im Motor (0,2 s), fällt der Arm ab. Am Roboter braucht `ros2_control_node` deshalb Vorrang beim Rechnen und genug freie Kerne. |

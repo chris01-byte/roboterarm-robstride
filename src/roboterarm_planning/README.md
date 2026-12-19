@@ -10,7 +10,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/szene.py` | Liest die Prüfszene, ohne ROS. |
 | `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. |
 | `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene, ohne ROS. |
-| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. |
+| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/szene_node.py` | Lädt die Prüfszene in MoveIt, Knoten `pruefszene`. |
 | `test/test_planung.py` | 10 Prüfungen, ohne ROS. |

@@ -234,7 +234,7 @@ def main():
         c.ok(max(with_cal['modellfehler_mm']) <= 1.5, 'das kalibrierte Modell weiß auf 1,5 mm, wo die Fingerspitze gegenüber dem Brett ist',
              f"größter Fehler {max(with_cal['modellfehler_mm']):.2f} mm")
 
-    home, _ = planer.joints([0.0] * 6, start=list(recorder.current()))
+    home, _ = planer.joints([0.0] * 6, start=planer.start(recorder.current()))
     if home.ok and not check(home):
         planer.execute(home)
         c.wait(1.5)

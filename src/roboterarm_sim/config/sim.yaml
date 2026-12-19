@@ -5,7 +5,7 @@
 # sind geschätzt. Reibung und Trägheit der Motoren sind geschätzt und nicht gemessen.
 
 gravity: 9.81
-physics_rate: 1000.0        # Schritte je Sekunde
+physics_rate: 1000.0        # Schritte je Sekunde, bei 500 wird J5 instabil
 hard_stop_margin_deg: 5.0   # Anschlag so weit hinter der Vertragsgrenze
 temperature: 30.0           # gemeldete Motortemperatur in Grad Celsius
 supply_voltage: 48.0

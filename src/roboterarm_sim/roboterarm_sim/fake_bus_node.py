@@ -85,10 +85,14 @@ class FakeBusNode(Node):
             self.send(self.arm.handle(frame))
 
     def on_physics(self):
-        """Holt die verstrichene Zeit in festen Schritten nach, höchstens 50 ms auf einmal."""
+        """Holt die verstrichene Zeit in festen Schritten nach, höchstens 20 ms auf einmal.
+
+        Dazwischen kommen die Sollwerte vom Bus an. Ist der Rechner überlastet, läuft die
+        Simulation lieber etwas langsamer, als lange ohne neue Sollwerte zu rechnen.
+        """
         elapsed = self.get_clock().now().nanoseconds * 1e-9 - self.started
-        if elapsed - self.sim_time > 0.05:
-            self.sim_time = elapsed - 0.05
+        if elapsed - self.sim_time > 0.02:
+            self.sim_time = elapsed - 0.02
         while self.sim_time + self.dt <= elapsed:
             self.send(self.arm.step(self.dt))
             self.sim_time += self.dt

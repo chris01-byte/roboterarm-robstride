@@ -19,3 +19,8 @@ arm:
   planner_configs:
     - RRTConnectkConfigDefault
   longest_valid_segment_fraction: 0.005
+# Die Zeitplanung rundet Ecken der Bahn ab. Mit dem Standardwert 0,1 rad kann eine abgerundete
+# Ecke ein Hindernis treffen, das die eckige Bahn noch umfahren hat.
+totg:
+  path_tolerance: 0.01
+

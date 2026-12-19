@@ -8,6 +8,7 @@ import time
 import xml.etree.ElementTree as ET
 
 import numpy as np
+from control_msgs.msg import JointTrajectoryControllerState
 from geometry_msgs.msg import Pose, Quaternion
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
 from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, BoundingVolume, CollisionObject,
@@ -26,6 +27,7 @@ TIP = 'arm_grasp_point'
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 PILZ = 'pilz_industrial_motion_planner'
 LINEAR_SCALING = 0.25       # 0,025 m/s auf der Geraden
+OMPL_ATTEMPTS = 3
 JOINT_SCALING = 0.8         # 0,4 rad/s, der Regler schießt bis etwa 20 % darüber
 # The rest pose lies exactly on the lower limit of J2. A zero error or encoder noise makes the arm
 # report a little below it, and MoveIt would then refuse to plan at all. Start states up to this far
@@ -115,6 +117,29 @@ class Planer:
         self.ik = node.create_client(GetPositionIK, 'compute_ik')
         self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
         self.apply = node.create_client(ApplyPlanningScene, 'apply_planning_scene')
+        self._reference = None
+        node.create_subscription(JointTrajectoryControllerState, 'arm_controller/controller_state',
+                                 self._on_controller, 10)
+
+    def _on_controller(self, msg):
+        if all(n in msg.joint_names for n in JOINTS) and len(msg.reference.positions) == len(msg.joint_names):
+            self._reference = (time.time(), [msg.reference.positions[msg.joint_names.index(n)] for n in JOINTS])
+
+    def reference(self, max_age=0.5):
+        """Where the trajectory controller is pointing right now, or None if it is not running.
+
+        Under gravity the arm hangs a little below this. A new path must start here,
+        not at the measured angles: otherwise the set point jumps down to where the arm
+        hangs, the motors let go for a moment and the arm sags with a jerk.
+        """
+        if self._reference is None or time.time() - self._reference[0] > max_age:
+            return None
+        return list(self._reference[1])
+
+    def start(self, measured):
+        """Start state for the next path: the controller's set point, else the measured angles."""
+        ref = self.reference()
+        return ref if ref is not None else list(measured)
 
     def wait(self, timeout=30.0):
         return (self.action.wait_for_server(timeout_sec=timeout) and self.ik.wait_for_service(timeout_sec=timeout)
@@ -295,8 +320,12 @@ class Planer:
         first = self.plan(self.joint_goal(joints), start, execute=execute)
         if first.ok or not fallback:
             return first, None
-        second = self.plan(self.joint_goal(joints), start, pipeline=OMPL, planner='RRTConnectkConfigDefault',
-                           execute=execute, seconds=5.0)
+        for _ in range(OMPL_ATTEMPTS):
+            # OMPL sucht zufällig: eine verworfene Bahn heißt nicht, dass es keine gibt
+            second = self.plan(self.joint_goal(joints), start, pipeline=OMPL, planner='RRTConnectkConfigDefault',
+                               execute=execute, seconds=5.0)
+            if second.ok:
+                break
         return second, first
 
     def pose(self, position, quaternion, start=None, linear=False, execute=False, scaling=None):

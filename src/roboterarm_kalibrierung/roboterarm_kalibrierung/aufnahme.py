@@ -58,8 +58,8 @@ class Recorder:
 
     def drive(self, q, label):
         """Plan to q, check, drive. Returns (ok, text)."""
-        start = self.current()
-        result, _ = self.planer.joints(list(q), start=list(start))
+        start = self.planer.start(self.current())
+        result, _ = self.planer.joints(list(q), start=start)
         if not result.ok:
             return False, f'{label}: kein Weg ({result})'
         if self.check is not None:

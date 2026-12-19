@@ -69,10 +69,11 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 
 | Messwert aus `ablauf_planung.py` | Wert |
 | --- | --- |
 | Ruhe nach Bereit | Pilz lehnt ab, weil der Unterarm den Tisch träfe. OMPL findet einen Weg. |
-| Greifbare Stellen | 21 von 30, siehe Griffkarte in `roboterarm_planning` |
+| Greifbare Stellen | 21 bis 22 von 30 je nach Lauf, siehe Griffkarte in `roboterarm_planning` |
 | Ganzer Griff | Vorgriff, Anfahrt, Anheben, Absetzen, Zurückziehen, Ruhe: alle Bahnen geprüft und gefahren |
 | Abweichung am Ende jeder Bahn | höchstens 0,6° |
-| Schnellstes Gelenk beim Fahren | 0,50 rad/s, genau an der Grenze. Geplant sind 0,4 rad/s, der Regler schießt darüber hinaus. |
+| Geschwindigkeit beim Fahren | Sollwert höchstens 0,40 rad/s, wahre Geschwindigkeit über 0,2 s gemittelt höchstens 0,47 rad/s |
+| Einzelne Spitzen | bis 0,59 rad/s. Der Treiber gibt 100-mal je Sekunde eine Sollstellung ohne Geschwindigkeit vor, ein leichtes Gelenk springt jede Stufe nach. |
 
 | Messwert aus `ablauf_kalibrierung.py` | Wert |
 | --- | --- |
@@ -81,7 +82,7 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0 und MoveIt 
 | Nullpunkte J2, J3, J4, J5 | eingebaut 0,6°, −0,4°, 0,5°, −0,5°; gefunden 0,604°, −0,395°, 0,501°, −0,490° |
 | Kamerasitz | auf 0,10 mm und 0,03° wiedergefunden |
 | Fingerspitze vor vier Brettecken, ohne Kalibrierung | 9 bis 11 mm daneben |
-| Fingerspitze vor vier Brettecken, mit Kalibrierung | 3 bis 4,5 mm, nach einmal Nachstellen 0,2 bis 1,4 mm |
+| Fingerspitze vor vier Brettecken, mit Kalibrierung | 3 bis 4,5 mm, nach einmal Nachstellen 0,2 bis 1,4 mm, in zwei Läufen |
 | Modellfehler gegenüber dem Brett | 0,7 bis 0,8 mm, fast alles vom nicht eingemessenen Nullpunkt von J6 (0,2°) |
 
 Die Werte gelten für die Attrappe. Sie sagen nichts über den echten Arm.

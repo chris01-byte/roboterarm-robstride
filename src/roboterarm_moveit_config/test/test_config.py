@@ -66,6 +66,7 @@ def test_pilz_rejects_colliding_paths_and_ompl_is_the_fallback():
     assert 'default_planning_request_adapters/CheckStartStateCollision' in pilz['request_adapters']
     ompl = load('ompl_planning.yaml')
     assert 'default_planning_response_adapters/ValidateSolution' in ompl['response_adapters']
+    assert ompl['totg']['path_tolerance'] <= 0.01, 'die Zeitplanung darf Ecken nur wenig abrunden'
 
 
 def test_controller_matches_bringup():

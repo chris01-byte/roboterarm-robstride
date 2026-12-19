@@ -21,6 +21,7 @@ Simulation mit Bahnplanung und Kalibrierung. Der Arm läuft in der Simulation mi
 - Treiber ist der freie `robstride_ros2` 0.3.0, kein eigener. Gründe und offene Punkte: [`docs/treiber.md`](docs/treiber.md).
 - Zustände und Aktionen des Arms: [`contracts/zustaende.md`](contracts/zustaende.md). Start, Neustart und Fehlerbehebung geben nie frei.
 - Bahnplanung mit MoveIt 2: Pilz zuerst, OMPL als Ausweg, TRAC-IK für die Kinematik. Jede Bahn wird geplant, geprüft und dann genau so gefahren.
+- Eine neue Bahn beginnt am Sollwert des Bahnreglers, nicht an der gemessenen Stellung. Sonst springt der Sollwert beim Start auf die durchhängende Stellung zurück, und der Arm sackt ruckartig nach.
 - Zwischen Schulter und Tischkante liegen mindestens 0,25 m. Bei 0,20 m stößt schon die Haltung Bereit an die Kante.
 - Kalibrierung am Wandbrett: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden, 24 Lagen. Ergebnis der Studie: Fingerspitze quer im Mittel 0,64 mm daneben. Rechenweg und Ablauf: [`src/roboterarm_kalibrierung`](src/roboterarm_kalibrierung/README.md).
 
@@ -36,7 +37,7 @@ Simulation mit Bahnplanung und Kalibrierung. Der Arm läuft in der Simulation mi
 - Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft. Die genauen Drehbereiche werden am gebauten Arm geprüft.
 - Die neue Abstützlagerung an J1 und unter J3 ist noch nicht nachgerechnet.
 - Der Weg aus Ruhe zum Vorgriff kommt immer von OMPL und sieht jedes Mal anders aus. Zu klären ist, ob ein fester, vorab geprüfter Übergang besser ist.
-- Beim Fahren erreicht der Arm in der Simulation 0,50 rad/s, genau die Grenze. Geplant sind 0,4 rad/s. Mit A5 am echten Arm nachmessen.
+- Hängt der Regelkreis kurz, ruckt der Arm: In der voll ausgelasteten Testumgebung gab es einzelne Spitzen bis 0,78 rad/s, obwohl Bahn und Sollwert bei 0,4 rad/s bleiben. Am Roboter braucht der Regler verlässliche Rechenzeit. Zu klären in A5.
 - Bei inaktiver Hardware liefert der Treiber keine Winkel. MoveIt plant dann nur mit vorgegebener Startstellung.
 - Der Regler gleicht die Schwerkraft nicht aus. J3 und J4 bleiben bis 0,6° hinter dem Sollwinkel, an der Fingerspitze sind das 4 bis 6 mm. Einmal Nachstellen behebt es in der Simulation. Besser wäre eine Vorsteuerung der Schwerkraft, zu klären in A5.
 - J6 lässt sich am Wandbrett nicht einmessen, sein Nullpunkt kommt nur aus B1. 0,2° sind 0,7 mm an der Fingerspitze.
