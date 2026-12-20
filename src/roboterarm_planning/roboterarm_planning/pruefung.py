@@ -45,6 +45,37 @@ def surface_points(triangles, spacing=0.004, seed=0):
     return np.vstack([corners, inside])
 
 
+def held_surface(body, below, spacing=0.005):
+    """Surface points of an object held upright at the grasp point, in the frame arm_grasp_point.
+
+    body: szene.Cylinder or szene.Box of the object, only its size counts. below: height of the
+    grasp point above the bottom of the object. The object stands along x of the grasp point, the
+    camera side, which points up when the gripper is level. A box shows its width (size[1]) to the
+    jaws and its depth (size[0]) along the approach, as when it is grasped from the front.
+    """
+    if hasattr(body, 'radius'):
+        r, h = body.radius, body.height
+        ring = np.arange(0.0, 2 * math.pi, spacing / r)
+        heights = np.linspace(-below, h - below, int(math.ceil(h / spacing)) + 1)
+        side = [[s, r * math.cos(t), r * math.sin(t)] for t in ring for s in heights]
+        caps = [[s, q * math.cos(t), q * math.sin(t)]
+                for q in np.arange(0.0, r, spacing) for t in ring for s in (-below, h - below)]
+        return np.array(side + caps)
+    depth, width, h = body.size
+    lo, hi = np.array([-below, -width / 2, -depth / 2]), np.array([h - below, width / 2, depth / 2])
+    axes = [np.linspace(lo[i], hi[i], int(math.ceil((hi[i] - lo[i]) / spacing)) + 1) for i in range(3)]
+    points = []
+    for i in range(3):
+        j, k = [n for n in range(3) if n != i]
+        for v in (lo[i], hi[i]):
+            for a in axes[j]:
+                for b in axes[k]:
+                    p = [0.0, 0.0, 0.0]
+                    p[i], p[j], p[k] = v, a, b
+                    points.append(p)
+    return np.array(points)
+
+
 class ArmGeometry:
     """Kinematic chain and surface points of every link, read from the expanded URDF."""
 
@@ -118,13 +149,17 @@ class ArmGeometry:
         return None
 
 
-def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_deg=1.0, margin=0.0):
+def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_deg=1.0, margin=0.0,
+               attached=()):
     """First pose of a path at which a link surface enters the scene, or None.
 
     positions: list of joint vectors along the path. Between two of them the
     path is filled in so that no joint moves more than step_deg.
     extra: further bodies (test objects). skip: (link, body name) pairs that may touch.
     margin: required distance to every body, m.
+    attached: bodies the arm carries, as (link, name, points in the frame of link), for example
+    a held object at arm_grasp_point (see held_surface). They are checked against the scene
+    like a link; skip pairs and the result use their name.
     Returns (index, link, body name, joint vector) for the first hit.
     """
     bodies = list(scene.obstacles) + list(extra)
@@ -135,7 +170,13 @@ def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_
         dense += [a + (b - a) * (i / n) for i in range(1, n + 1)]
     boxes = [(body, *(_bounds(body)[0] - margin, _bounds(body)[1] + margin)) for body in bodies]
     for index, q in enumerate(dense):
-        world = geometry.world_points(dict(zip(joint_names, q)))
+        joints = dict(zip(joint_names, q))
+        world = geometry.world_points(joints)
+        if attached:
+            poses = geometry.poses(joints)
+            for link, name, pts in attached:
+                r, t = poses[link]
+                world[name] = np.asarray(pts, float) @ r.T + t
         for link, pts in world.items():
             lo, hi = pts.min(0), pts.max(0)
             for body, blo, bhi in boxes:

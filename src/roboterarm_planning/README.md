@@ -13,7 +13,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/szene_node.py` | Lädt die Prüfszene in MoveIt, Knoten `pruefszene`. |
-| `test/test_planung.py` | 17 Prüfungen, ohne ROS. |
+| `test/test_planung.py` | 25 Prüfungen, ohne ROS. |
 
 ## Prüfszene
 
@@ -40,7 +40,7 @@ Bei der Anfahrt darf der Greifer den Gegenstand berühren, sonst wäre jeder Gri
 
 ## Unabhängige Prüfung
 
-MoveIt prüft mit den einfachen Kollisionskörpern. `pruefung.py` legt Punkte im Abstand von etwa 4 mm auf die genaue Oberfläche jedes Glieds und prüft jede Bahn in Schritten von höchstens 1° gegen die Szene. So fällt ein Fehler in den Kollisionskörpern oder in MoveIt auf.
+MoveIt prüft mit den einfachen Kollisionskörpern. `pruefung.py` legt Punkte im Abstand von etwa 4 mm auf die genaue Oberfläche jedes Glieds und prüft jede Bahn in Schritten von höchstens 1° gegen die Szene. So fällt ein Fehler in den Kollisionskörpern oder in MoveIt auf. Was der Arm hält, prüft sie mit: `held_surface` legt Punkte auf den Gegenstand am Greifpunkt, `check_path(..., attached=...)` führt ihn mit dem Greifer mit.
 
 ## Griffkarte
 

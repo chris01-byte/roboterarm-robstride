@@ -29,7 +29,7 @@ def test_group():
 
 def test_named_poses_lie_within_the_limits():
     states = {s.get('name'): s for s in srdf().findall('group_state')}
-    assert set(states) == {'ruhe', 'kamera_vorn', 'tragen', 'bereit'}
+    assert set(states) == {'ruhe', 'kamera_vorn', 'tragen', 'bereit', 'tragen_am_tisch'}
     for state in states.values():
         values = {j.get('name'): math.degrees(float(j.get('value'))) for j in state.findall('joint')}
         assert list(values) == JOINTS

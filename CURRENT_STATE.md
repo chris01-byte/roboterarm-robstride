@@ -1,6 +1,6 @@
 # Aktueller Stand
 
-Stand: 19.12.2026
+Stand: 20.12.2026
 
 ## Phase
 
@@ -26,6 +26,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Bahnplanung mit MoveIt 2: Pilz zuerst, OMPL als Ausweg, TRAC-IK für die Kinematik. Jede Bahn wird geplant, geprüft und dann genau so gefahren.
 - Eine neue Bahn beginnt am Sollwert des Bahnreglers, nicht an der gemessenen Stellung. Sonst springt der Sollwert beim Start auf die durchhängende Stellung zurück, und der Arm sackt ruckartig nach.
 - Zwischen Schulter und Tischkante liegen mindestens 0,25 m. Bei 0,20 m stößt schon die Haltung Bereit an die Kante.
+- Am Tisch trägt der Arm in der eigenen Haltung „Tragen am Tisch“ (J1 −55°, J2 88°, J3 134°, J4 107°, J5 161°, J6 41°, entschieden am 20.12.2026): Gegenstand aufrecht, Greifpunkt 14 cm über der Platte, mindestens 8 cm zur Platte. Nach „Tragen“ erst, wenn der Roboter 0,22 m zurückgefahren ist. Regeln: [`contracts/gelenke.md`](contracts/gelenke.md), Abschnitt „Feste Haltungen“. Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit.
 - HomeMy bekommt vorn am Turm einen Unitree L2 (Entscheidung im HomeMy-Repo vom 20.12.2026). Er misst unter anderem die Tischkante beim Heranfahren. Sein Gehäuse steht als Anbau in der Prüfszene. Keine feste Haltung, keine Kalibrierlage und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Was HomeMy über Körper, Sensoren und Tischanfahrt weiß, steht dort in `docs/knowledge/`.
 - Kalibrierung am Wandbrett: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden, 24 Lagen. Ergebnis der Studie: Fingerspitze quer im Mittel 0,64 mm daneben. Rechenweg und Ablauf: [`src/roboterarm_kalibrierung`](src/roboterarm_kalibrierung/README.md).
 
@@ -49,7 +50,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Die Nullpunkte aus der Kalibrierdatei gehören als `position_offset` in den Treiber. Diese Änderung ist noch nicht gemacht.
 - Der Maßstab der Gemini-Tiefe muss auf 1 % stimmen. Bei 1 % liegt die Lage beim Nachmessen höchstens 2,6 mm daneben, bei 2 % bis 7 mm. Ob die Werkskalibrierung das schafft, zeigt B2.
 - Glänzende, durchsichtige und schwarze Gegenstände sind in den künstlichen Tiefenbildern nicht abgebildet.
-- **Entscheidung nötig:** Die Haltung „Tragen“ (0/0/0/90/90/0) legt den Greifer am Tisch 1 cm unter die Tischplatte, bei ganz oben stehendem Hub. Entweder fährt der Roboter vor „Tragen“ vom Tisch weg, oder es gibt eine eigene Haltung „Tragen am Tisch“. Die Simulation nutzt dafür den Vorschlag J1 −73°, J2 78°, J3 143°, J4 112°, J5 141°, J6 40°: Dose aufrecht, 9 cm über der Platte, nah an der Schulter. Gefunden mit `tools/greifer/trage_suche.py`.
+- „Tragen am Tisch“ gilt bis zu Tischen von 0,79 m bei Hub ganz oben. Höhere Tische, zum Beispiel Küchenarbeitsplatten, brauchen eine eigene Rechnung, spätestens mit D2.
 - Die Padmitte wandert mit der Öffnung: bei 65 mm liegt sie 3,5 mm näher am Handgelenk als der Greifpunkt im Armmodell. Gehört in C3.
 - Greifer vor dem ersten echten Einsatz: Drehrichtung, Stromeinheit und Kraft am Pad nachmessen. Ob 1,0 A beim Greifen den Servo zu warm macht, ist offen.
 - Rutscht ein Gegenstand beim Anheben nach unten durch, merkt der Greifer das nicht. Das kann nur die Kamera prüfen.

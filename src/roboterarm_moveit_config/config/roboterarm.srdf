@@ -40,6 +40,14 @@
     <joint name="arm_j5" value="1.570796"/>
     <joint name="arm_j6" value="-0.349066"/>
   </group_state>
+  <group_state name="tragen_am_tisch" group="arm">
+    <joint name="arm_j1" value="-0.959931"/>
+    <joint name="arm_j2" value="1.535890"/>
+    <joint name="arm_j3" value="2.338741"/>
+    <joint name="arm_j4" value="1.867502"/>
+    <joint name="arm_j5" value="2.809980"/>
+    <joint name="arm_j6" value="0.715585"/>
+  </group_state>
   <disable_collisions link1="arm_base_link" link2="arm_link1" reason="Adjacent"/>
   <disable_collisions link1="arm_base_link" link2="arm_link3" reason="Never"/>
   <disable_collisions link1="arm_base_link" link2="arm_link4" reason="Never"/>

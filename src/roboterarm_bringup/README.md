@@ -129,7 +129,7 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.1
 | Dose quer zur Mitte der Backen vor dem Schließen | im Mittel 0,27 mm, höchstens 0,45 mm |
 | Beim Schließen | 63,7 mm bei 65 mm Dose, 20,0 N je Finger bei 20 N Vorgabe; die Dose wandert 0,7 mm zur Mitte |
 | Nach dem Anheben um 30 mm | Dose 25,1 bis 25,3 mm über dem Tisch, der Arm hängt mit 0,4 kg Last durch |
-| Tragen | in der vorgeschlagenen Haltung „Tragen am Tisch“, Dose aufrecht, hält |
+| Tragen | in der Haltung „Tragen am Tisch“, Dose aufrecht, hält; die eigene Prüfung führt die Dose mit |
 | Nach dem Absetzen | Dose 0,66 bis 0,80 mm vom Platz davor, steht |
 | Fehlerfall Dose weg | „nichts gegriffen“ erkannt, Greifer bei 55 mm, gerade zurück, Ruhe |
 | Fehlerfall Dose rutscht heraus | „verloren“ erkannt, Halt, gerade zurück, Ruhe |

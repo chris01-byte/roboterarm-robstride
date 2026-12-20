@@ -6,7 +6,7 @@ Die MoveIt-Einstellung für den Arm: Planungsgruppe, feste Haltungen, Planer und
 
 | Datei | Inhalt |
 | --- | --- |
-| `config/roboterarm.srdf` | Gruppe `arm` von `arm_base_link` bis `arm_grasp_point`, die Haltungen Ruhe, Kamera vorn, Tragen und Bereit, die Gliederpaare ohne Kollisionsprüfung. Erzeugte Datei. |
+| `config/roboterarm.srdf` | Gruppe `arm` von `arm_base_link` bis `arm_grasp_point`, die Haltungen Ruhe, Kamera vorn, Tragen, Bereit und Tragen am Tisch, die Gliederpaare ohne Kollisionsprüfung. Erzeugte Datei. |
 | `config/kinematics.yaml` | Inverse Kinematik mit TRAC-IK, Lösung nahe der aktuellen Stellung. |
 | `config/joint_limits.yaml` | 0,5 rad/s und 1,0 rad/s² je Gelenk, vorläufig. |
 | `config/pilz_cartesian_limits.yaml` | Gerade Bahnen mit höchstens 0,1 m/s. |

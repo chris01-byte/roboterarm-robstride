@@ -52,17 +52,17 @@ class Looker:
         """Joint angles of the first reachable, free camera pose looking at target."""
         return blick.find_view(self.world, target, looks, extra, start=self.joints)
 
-    def drive(self, q, extra=(), skip=()):
+    def drive(self, q, extra=(), skip=(), attached=()):
         """Plan to joint angles q from the controller's set point, check, drive."""
         result, _ = self.planer.joints(list(q), start=self.planer.start(self.joints))
-        return self.run(result, extra, skip)
+        return self.run(result, extra, skip, attached)
 
-    def run(self, result, extra=(), skip=()):
-        """Check a planned path on its own and drive exactly it."""
+    def run(self, result, extra=(), skip=(), attached=()):
+        """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path."""
         if not result.ok:
             return False, f'kein Weg ({result})'
         hit = check_path(self.world.geometry, self.world.scene, JOINTS, result.positions, extra=extra,
-                         skip=self.skip | set(skip))
+                         skip=self.skip | set(skip), attached=attached)
         if hit is not None:
             return False, f'Bahn träfe {hit[2]} mit {hit[1]}'
         from moveit_msgs.msg import MoveItErrorCodes

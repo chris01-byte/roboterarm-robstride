@@ -40,13 +40,14 @@ from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
 from roboterarm_planning import griffablauf
 from roboterarm_planning.planer import Planer
+from roboterarm_planning.pruefung import held_surface
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 RUHE = [0.0] * 6
-# Die Haltung „Tragen“ (0/0/0/90/90/0) legt den Greifer am Tisch in die Tischplatte. Bis entschieden ist, ob der
-# Roboter vorher zurückfährt oder es eine eigene Haltung gibt, trägt die Prüfung die Dose so: aufrecht, 9 cm über
-# der Tischplatte, nah an der Schulter. Gefunden mit tools/greifer/trage_suche.py. Ein Vorschlag, nicht im SRDF.
-TRAGEN_AM_TISCH = [math.radians(v) for v in (-73, 78, 143, 112, 141, 40)]
+# Am Tisch trägt der Arm in der Haltung „Tragen am Tisch“ (SRDF tragen_am_tisch, contracts/gelenke.md): Gegenstand
+# aufrecht, Greifpunkt 14 cm über der Platte. „Tragen“ (0/0/0/90/90/0) legt den Greifer am Tisch in die Tischplatte;
+# dorthin erst, wenn der Roboter 0,22 m zurückgefahren ist. Das gehört zu Abschnitt D, hier fährt kein Roboter.
+TRAGEN_AM_TISCH = [math.radians(v) for v in (-55, 88, 134, 107, 161, 41)]
 ROUNDS = 10
 FORCE = 20.0            # N je Finger
 LIFT = 0.03             # C5: 30 mm anheben
@@ -232,7 +233,11 @@ def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None):
 
     planer.attach('ziel')
     scene.clear()
-    ok, text = looker.run(planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints), linear=True))
+    # Die Dose wandert jetzt mit dem Greifer. MoveIt plant mit ihr, die eigene Prüfung prüft sie ebenso mit.
+    carried = [('arm_grasp_point', 'ziel_gehalten', held_surface(target, grip_z - table))]
+    on_table = {('ziel_gehalten', 'tisch')}           # nur beim Anheben und Absetzen darf sie den Tisch berühren
+    ok, text = looker.run(planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints), linear=True),
+                          skip=on_table, attached=carried)
     if not c.ok(ok, '30 mm angehoben', text):
         return False
     c.spin(1.0)
@@ -251,16 +256,17 @@ def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None):
     if not c.ok(held and lifted > 0.02, 'Dose im Greifer', f'{lifted * 1000:.1f} mm über dem Tisch'):
         return False
 
-    ok, text = looker.drive(TRAGEN_AM_TISCH)
+    ok, text = looker.drive(TRAGEN_AM_TISCH, attached=carried)
     if not c.ok(ok, 'Tragen am Tisch', text):
         return False
     c.spin(1.0)
     c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')
 
-    ok, text = looker.run(planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints)))
+    ok, text = looker.run(planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints)), attached=carried)
     if not c.ok(ok, 'zurück über den Platz', text):
         return False
-    ok, text = looker.run(planer.pose(g.position, g.quaternion, start=planer.start(looker.joints), linear=True))
+    ok, text = looker.run(planer.pose(g.position, g.quaternion, start=planer.start(looker.joints), linear=True),
+                          skip=on_table, attached=carried)
     if not c.ok(ok, 'abgesetzt', text):
         return False
     planer.detach('ziel')
