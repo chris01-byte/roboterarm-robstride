@@ -40,6 +40,38 @@ def test_scene_layout(scene):
     assert not scene.contains([[0.5, 0.0, scene.table_top_z + 0.01]])[0]
 
 
+def housing_only(scene):
+    h = next(b for b in scene.obstacles if b.name == 'anbau_l2_gehaeuse')
+    return szene.Scene(scene.floor_z, scene.table_top_z, scene.table_front_x, (h,), scene.objects)
+
+
+def test_the_l2_housing_sits_in_front_of_the_tower(scene):
+    """Unitree L2 an der Stirn (HomeMy, Entscheidung vom 20.12.2026): Quader um Gehäuse und Kuppel."""
+    names = [b.name for b in scene.obstacles]
+    assert names.index('anbau_l2_gehaeuse') < names.index('tisch')
+    h = next(b for b in scene.obstacles if b.name == 'anbau_l2_gehaeuse')
+    assert h.center[0] + h.size[0] / 2 == pytest.approx(0.215), 'ragt bis 0,215 m vor die Robotermitte'
+    assert h.center[1] == pytest.approx(0.26), 'mittig vor dem Turm'
+    assert h.center[2] - h.size[2] / 2 == pytest.approx(0.915 - 1.057)
+    assert scene.contains([[0.20, 0.26, 0.96 - 1.057]])[0]
+    assert not scene.contains([[0.23, 0.26, 0.96 - 1.057]])[0]
+    low = szene.load(hub=0.25)
+    lh = next(b for b in low.obstacles if b.name == 'anbau_l2_gehaeuse')
+    assert lh.center[2] == pytest.approx(h.center[2] + 0.25), 'der Hub senkt den Arm, das Gehäuse bleibt am Turm'
+
+
+@pytest.mark.parametrize('pose', [(0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 90, 0), (0, 0, 0, 90, 90, 0),
+                                  (0, 35, 0, 90, 90, -20), (-73, 78, 143, 112, 141, 40)])
+def test_fixed_poses_keep_3_cm_from_the_l2_housing(geometry, scene, pose):
+    """Ruhe, Kamera vorn, Tragen, Bereit und der Vorschlag Tragen am Tisch."""
+    assert check_path(geometry, housing_only(scene), JOINTS, [deg(*pose)], margin=0.03) is None
+
+
+def test_check_finds_the_arm_in_the_l2_housing(geometry, scene):
+    hit = check_path(geometry, housing_only(scene), JOINTS, [deg(5, 80, 110, 60, 115, 80)])
+    assert hit is not None and hit[2] == 'anbau_l2_gehaeuse'
+
+
 def test_lowering_the_lift_moves_the_scene_up(scene):
     low = szene.load(hub=0.1)
     assert low.table_top_z == pytest.approx(scene.table_top_z + 0.1)

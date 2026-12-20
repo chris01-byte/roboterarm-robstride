@@ -172,7 +172,7 @@ Abschnitt D verbindet die Erkennung der OAK, die Fahrt zum Tisch und den Griff z
 | D5 | **Ganze Kette.** Fahren, suchen, greifen und tragen laufen im Verhaltensbaum mit echten Diensten statt Attrappen. | Drei Läufe hintereinander ohne Eingriff. | Beaufsichtigt | Offen |
 | D6 | **Abnahme.** 30 Läufe an drei Tischplätzen. | Mindestens 80 % Erfolg, keine Kollision. | Beaufsichtigt | Offen |
 
-Am Amadeus sind Navigation und OAK-Erkennung schon vorhanden. Am HomeMy sind Fahrbasis und Navigation noch nicht in Betrieb.
+Am Amadeus sind Navigation und OAK-Erkennung schon vorhanden. Am HomeMy sind Fahrbasis und Navigation noch nicht in Betrieb. Tischkante und Tischhöhe misst am HomeMy ein Unitree L2 vorn am Turm beim Heranfahren, auf unter 1 cm (Simulation). Die OAK sieht die Kante am Standplatz nicht. Am Amadeus ist das noch offen.
 
 ## Reihenfolge
 

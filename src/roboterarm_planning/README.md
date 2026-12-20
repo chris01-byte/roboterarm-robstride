@@ -13,11 +13,13 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/szene_node.py` | Lädt die Prüfszene in MoveIt, Knoten `pruefszene`. |
-| `test/test_planung.py` | 10 Prüfungen, ohne ROS. |
+| `test/test_planung.py` | 17 Prüfungen, ohne ROS. |
 
 ## Prüfszene
 
 Der Rumpf ist aus Quadern angenähert, die überall etwas größer sind als die echte Rundung: Sockel, die schlankere Glocke in sechs Stufen und die Säule. Die Säule steht 85 mm neben der J1-Achse. Der Tisch ist 0,75 m hoch und beginnt 0,25 m vor der Schulter.
+
+Vorn mittig an der Säule sitzt das Gehäuse des Unitree L2, den HomeMy am 20.12.2026 beschlossen hat. Es steht als Anbau in der Prüfszene: ein Quader von 85 × 90 × 90 mm um Gehäuse und Kuppel, 0,915 bis 1,005 m hoch. Er ragt bis 0,215 m vor die Robotermitte, die Säule endet bei 0,138 m. Keine feste Haltung, keine der 24 Kalibrierlagen und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Von zufälligen Haltungen träfen ihn 0,8 %, um diese plant MoveIt herum. Weitere feste Teile gehören in dieselbe Liste `anbauten`.
 
 Bei 0,20 m Abstand stößt schon die Haltung „Bereit“ an die Tischkante. Der Roboter muss deshalb mindestens 0,25 m von der Schulter bis zur Tischkante halten, oder der Arm geht vor dem Heranfahren in „Bereit“.
 

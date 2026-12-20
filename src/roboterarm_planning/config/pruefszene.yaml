@@ -21,6 +21,11 @@ rumpf:                      # von, bis, halbe Breite quer, halbe Tiefe vorn und 
   - {name: glocke_6, von: 0.44, bis: 0.52, halbe_breite: 0.1750, halbe_tiefe: 0.200}
   - {name: saeule,   von: 0.52, bis: 1.25, halbe_breite: 0.1750, halbe_tiefe: 0.138}
 
+anbauten:                   # feste Teile außen am Rumpf: vorn vor der Robotermitte, seitlich nach links positiv
+  # Unitree L2 an der Stirn (HomeMy, Entscheidung vom 20.12.2026): Optik 0,96 m über dem Boden, Achse 20° nach
+  # unten. Quader um Gehäuse und Kuppel; er ragt bis 0,215 m vor die Robotermitte, die Turmfront liegt bei 0,138 m.
+  - {name: l2_gehaeuse, vorn_von: 0.130, vorn_bis: 0.215, seitlich_von: -0.045, seitlich_bis: 0.045, von: 0.915, bis: 1.005}
+
 tisch:
   hoehe: 0.75               # Oberkante über dem Boden
   dicke: 0.03

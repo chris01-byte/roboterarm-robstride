@@ -75,6 +75,13 @@ def load(path=None, hub=None):
         obstacles.append(Box('rumpf_' + part['name'],
                              (0.0, centre, (part['von'] + part['bis']) / 2 - base),
                              (2 * part['halbe_tiefe'], 2 * part['halbe_breite'], height)))
+    for part in raw.get('anbauten', []):
+        # vorn: vor der Robotermitte; seitlich: nach links positiv, die Robotermitte liegt bei y = centre
+        size = (part['vorn_bis'] - part['vorn_von'], part['seitlich_bis'] - part['seitlich_von'], part['bis'] - part['von'])
+        obstacles.append(Box('anbau_' + part['name'],
+                             ((part['vorn_von'] + part['vorn_bis']) / 2,
+                              centre + (part['seitlich_von'] + part['seitlich_bis']) / 2,
+                              (part['von'] + part['bis']) / 2 - base), size))
     t = raw['tisch']
     top = t['hoehe'] - base
     width = t['bis_innen'] + t['bis_aussen']
