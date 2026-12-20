@@ -12,7 +12,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Reihenfolge: erst Greifen im Stand nur mit der Handkamera, danach Kopfkamera und Fahrt.
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
 - Die OAK findet, die Gemini greift. Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini sucht nicht, sie misst an dieser Stelle nach und führt den Griff. In Abschnitt C wird die Stelle von Hand gemeldet.
-- Greifer-Treiber eigen, über ROBOTIS' `dynamixel_sdk`: Betriebsart „Lage mit Stromgrenze“, Stromgrenze 1,0 A im Servo, Referenzfahrt gegen den Anschlag AUF, Bus-Watchdog 0,5 s. Nach dem Griff hält die Spindel, der Strom sinkt auf 0,3 A. Vertrag: [`contracts/zustaende.md`](contracts/zustaende.md), Abschnitt Greifer.
+- Der Greifer-Treiber ist `homemy_gripper` aus dem HomeMy-Repo (Entscheidung des Besitzers vom 20.12.2026), übernommen nach [`src/homemy_gripper`](src/homemy_gripper/HERKUNFT.md). Er erkennt gegriffen, leer, verloren und Fehler aus Lage und Strom des Servos, ohne zusätzlichen Sensor, und schätzt die Kraft je Finger. Dieses Repo bindet ihn an: Modellprüfung, Bus-Watchdog 0,5 s, Knoten `greifer`. Nach dem Griff sinkt der Strom auf 0,15 A, die Spindel hält. Verträge: [`contracts/zustaende.md`](contracts/zustaende.md), Abschnitt Greifer, und im HomeMy-Repo `contracts/hardware/gripper-force-feedback.md` mit den Stufen G0 bis G5.
 - Nachmessen über die Oberseite des Gegenstands, nach einem Suchblick aus 26 bis 32 cm und einem näheren Blick aus 18 bis 22 cm. Rechenweg: [`src/roboterarm_nachmessen`](src/roboterarm_nachmessen/README.md).
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
@@ -52,7 +52,8 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Glänzende, durchsichtige und schwarze Gegenstände sind in den künstlichen Tiefenbildern nicht abgebildet.
 - „Tragen am Tisch“ gilt bis zu Tischen von 0,79 m bei Hub ganz oben. Höhere Tische, zum Beispiel Küchenarbeitsplatten, brauchen eine eigene Rechnung, spätestens mit D2.
 - Die Padmitte wandert mit der Öffnung: bei 65 mm liegt sie 3,5 mm näher am Handgelenk als der Greifpunkt im Armmodell. Gehört in C3.
-- Greifer vor dem ersten echten Einsatz: Drehrichtung, Stromeinheit und Kraft am Pad nachmessen. Ob 1,0 A beim Greifen den Servo zu warm macht, ist offen.
+- Greifer vor dem ersten echten Einsatz: die Stufen G1 bis G5. Offen ist dabei, ob der XL330 den Strom an der Versorgung und ohne Vorzeichen meldet, wie `homemy_gripper` annimmt. Meldet er ihn mit Vorzeichen, bricht die Referenzfahrt oder das Greifen mit Fehler ab. Die Kraft ist bis zur Eichung in G4 ein Richtwert; in der Simulation liegt sie 13 % über der Schätzung. Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5.
+- Das HomeMy-Repo hat noch seine eigene Kopie von `homemy_gripper`. Sie entfällt, sobald HomeMy den Arm in einer festen Version einbindet. Das entscheidet der Besitzer.
 - Rutscht ein Gegenstand beim Anheben nach unten durch, merkt der Greifer das nicht. Das kann nur die Kamera prüfen.
 
 ## Nächster sicherer Schritt
@@ -62,7 +63,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 3. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
 4. A4 in der Stufe „gerechnet“: Fehlerfälle an der Attrappe, vor allem das selbstständige Wiederfreigeben des Treibers.
 5. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
-6. A7 ohne Bewegung: den Greifer-Servo am U2D2 nur lesen, Modell und Einheiten prüfen. Erst danach mit Freigabe einer Person die Referenzfahrt.
+6. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, `python -m homemy_gripper status` am U2D2: Modell, Spannung, Temperatur. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
 7. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

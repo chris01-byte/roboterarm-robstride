@@ -49,14 +49,17 @@ Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann 
 
 Der Greifer hat einen eigenen Servo (DYNAMIXEL XL330-M077-T) am TTL-Bus und einen eigenen Knoten `greifer`. Die Spindel Tr8x2 hemmt selbst: Ohne Moment hält der Greifer, was er hat.
 
+Treiber, Griffprüfung und Kraftschätzung kommen aus `homemy_gripper` (Entscheidung des Besitzers vom 20.12.2026, übernommen aus dem HomeMy-Repo, siehe `src/homemy_gripper/HERKUNFT.md`). Dessen Vertrag im HomeMy-Repo, `contracts/hardware/gripper-force-feedback.md`, gilt mit Entscheidungslogik, Kraftmodell und den Inbetriebnahmestufen G0 bis G5. Hier stehen Zustände und ROS-Schnittstellen.
+
 | Zustand | Servo | Woran zu erkennen | Der Greifer |
 | --- | --- | --- | --- |
 | Aus | ohne Strom | keine Antwort am Bus | hält, was er hat |
 | Nicht freigegeben | Moment aus | `greifer/status`: `freigegeben` false | hält, was er hat |
 | Freigegeben, ohne Referenz | Moment an, Stromgrenze im Servo | `freigegeben` true, `referenziert` false | steht, fährt nur zur Referenz |
-| Bereit | Moment an | `freigegeben` und `referenziert` true | fährt und greift auf Auftrag |
-| Hält | Moment an, Haltestrom | `gegriffen` und `haelt` true | hält mit der Kraft des Griffs |
-| Fehler | Moment aus oder Watchdog ausgelöst | `fehler` nicht leer, `freigegeben` false | steht und hält |
+| Bereit | Moment an | `freigegeben` und `referenziert` true, `zustand` idle oder empty | fährt und greift auf Auftrag |
+| Hält | Moment an, Haltestrom | `gegriffen` und `haelt` true, `zustand` grasped | hält mit der Kraft des Griffs |
+| Verloren | Moment an | `verloren` true, `haelt` false, `zustand` lost | hat beim Halten weiter geschlossen |
+| Fehler | Moment aus oder an | `fehler` nicht leer, `zustand` error | steht und hält |
 
 | Von | Nach | Auslöser |
 | --- | --- | --- |
@@ -65,21 +68,27 @@ Der Greifer hat einen eigenen Servo (DYNAMIXEL XL330-M077-T) am TTL-Bus und eine
 | Bereit, Hält | Nicht freigegeben | `greifer/freigeben` mit false |
 | jeder | Fehler | Busausfall, Watchdog des Servos, Hardwarefehler |
 | Fehler | Nicht freigegeben | eine anwesende Person gibt neu frei |
+| Hält | Verloren | der Greifer schließt beim Halten um mehr als 3 mm weiter |
 
 Regeln:
 
 - Der Start schaltet das Moment ab. Kein Programm gibt den Greifer von selbst frei.
-- Nach jedem Einschalten des Servos kommt die Referenzfahrt. Der Servo vergisst beim Abschalten seine Umdrehungen.
-- Die Stromgrenze steht im Servo selbst, Vorgabe 1,0 A, also 27 bis 30 N je Finger. Mehr gibt der Treiber nicht frei.
-- Schweigt der Treiber länger als 0,5 s, hält der Bus-Watchdog den Servo an.
+- Nach jedem Einschalten des Servos kommt die Referenzfahrt. Der Servo vergisst beim Abschalten seine Umdrehungen. Der Knoten erkennt das am Bus-Watchdog im RAM des Servos, der dann wieder 0 ist. Nur dann verlangt eine neue Freigabe eine neue Referenzfahrt; sonst gilt die alte, und ein gehaltener Gegenstand bleibt im Greifer.
+- Nach der Referenzfahrt prüft eine Person, dass der Greifer weit offen steht. Eine falsche Richtung kann die Software nicht erkennen.
+- Die Schließrichtung (`servo.richtung`) bestimmt eine Person in G2.
+- Die Stromgrenze steht im Servo selbst, Vorgabe 1,0 A. Der Knoten gibt höchstens 28 N je Finger weiter. Nach dem Modell von `homemy_gripper` gehören dazu 836 mA; die Kraft gilt erst nach der Eichung in G4 als gemessen.
+- Greifen heißt: schließen, bis der Gegenstand die Finger stoppt. Stehen die Pads bei 1,5 mm oder enger, war nichts da (`empty`). Bleiben sie vorher stehen und liegt der Strom bei mindestens 60 % des Sollstroms, ist gegriffen. Bleiben sie ohne Last stehen, klemmt etwas (`error`).
+- Nach dem Griff sinkt der Strom auf 0,15 A, die Spindel hält die Kraft.
+- Schweigt der Rechner länger als 0,5 s, hält der Bus-Watchdog den Servo an. Der Knoten liest mit 5 Hz und hält ihn so wach.
+- Ab 65 °C oder bei einem Hardwarefehler schaltet der Treiber das Moment ab.
 - Schließt der Greifer beim Halten um mehr als 3 mm weiter, meldet er `verloren`. Ein Halt des Arms folgt aus dem Ablauf, nicht aus dem Greifer.
 
 | Schnittstelle | Art | Inhalt |
 | --- | --- | --- |
 | `greifer/freigeben` | Dienst `std_srvs/SetBool` | Moment ein oder aus. Nur durch eine Person. |
 | `greifer/referenzfahrt` | Dienst `std_srvs/Trigger` | gegen den Anschlag AUF fahren |
-| `greifer/greifen` | Aktion `control_msgs/GripperCommand` | weiter als jetzt: dorthin fahren. Enger mit `max_effort` > 0: greifen, `position` ist die erwartete Breite. Ergebnis: Öffnung, Kraft je Finger, `stalled` = gegriffen. Ohne Griff endet sie abgebrochen. |
+| `greifer/greifen` | Aktion `control_msgs/GripperCommand` | enger als jetzt mit `max_effort` > 0: greifen mit `max_effort` N je Finger, `position` ist die erwartete Breite. Sonst: auf `position` öffnen. Ergebnis: Öffnung, geschätzte Kraft je Finger, `stalled` = gegriffen, `reached_goal` = Ziel erreicht oder leer geschlossen. Ohne Griff endet sie abgebrochen. |
 | `greifer/zustand` | Thema `sensor_msgs/JointState` | `greifer_oeffnung` in m, Kraft je Finger in N |
-| `greifer/status` | Thema `std_msgs/String`, JSON | freigegeben, referenziert, gegriffen, haelt, verloren, fehler |
+| `greifer/status` | Thema `std_msgs/String`, JSON | verbunden, freigegeben, referenziert, zustand (unreferenced, idle, empty, grasped, lost, error), gegriffen, haelt, verloren, fehler, kraft_n, kraft_geeicht, strom_ma, temperatur_c |
 
 Noch nicht festgelegt ist der Not-Halt. Er folgt mit A4.

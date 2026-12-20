@@ -1,32 +1,28 @@
 # Greifer 85 mm mit DYNAMIXEL XL330-M077-T (Meilenstein A7).
-# Konstruktion: HomeMy-Repo, Branch claude/robotergreifer, hardware/gripper/85mm-xl330.
+# Konstruktion: HomeMy-Repo, hardware/gripper/85mm-xl330. Treiber: homemy_gripper (src/homemy_gripper).
+# Was hier nicht steht, nimmt homemy_gripper aus seinen Vorgaben (GripperConfig).
 
 servo:
   geraet: /dev/ttyUSB0       # U2D2 oder OpenRB-150. In der Simulation setzt die Startdatei den Pfad der Attrappe.
   baud: 57600                # Werkseinstellung des XL330
   id: 1
-  richtung: 1                # +1: positive Servo-Drehung schließt. Am echten Greifer in A7 prüfen.
-  stromgrenze_a: 1.0         # höchster Strom beim Greifen, gibt 27 bis 30 N je Finger
-  watchdog_s: 0.5            # schweigt der Treiber länger, bleibt der Servo stehen
+  richtung: 1                # +1: positive Servo-Drehung schließt. Am echten Greifer in G2 bestimmen.
+  stromgrenze_a: 1.0         # höchster Strom beim Greifen, steht auch im Servo
+  watchdog_s: 0.5            # schweigt der Rechner länger, bleibt der Servo stehen
 
 referenz:
-  strom_a: 0.25              # Fahrt gegen den Anschlag AUF mit 200 bis 300 mA
-  zeit_s: 15.0               # länger: Fehler, der Anschlag wurde nicht erreicht
-  stillstand_s: 0.3          # so lange ohne Bewegung gilt der Anschlag als erreicht
+  strom_a: 0.25              # Fahrt gegen den Anschlag AUF
 
 fahren:
-  zeit_voller_hub_s: 6.5     # 0 bis 85 mm, laut Konstruktion 5 bis 8 s
-  strom_a: 0.4               # Stromgrenze beim Öffnen und beim freien Fahren
-  toleranz_m: 0.001          # Öffnung auf 1 mm
+  strom_a: 0.3               # Stromgrenze beim Öffnen und beim freien Fahren
 
 greifen:
   kraft_n: 20.0              # Vorgabe je Finger, wenn der Auftrag keine nennt
-  kraft_max_n: 28.0          # mehr gibt der Treiber nie frei
-  zu_weit_m: 0.010           # so weit hinter der erwarteten Breite liegt das Ziel beim Schließen
-  min_breite_m: 0.005        # schließt der Greifer enger, hat er nichts gegriffen
-  haltestrom_a: 0.3          # nach dem Griff: die Spindel hält selbst, der Servo muss nicht mehr drücken
+  kraft_max_n: 28.0          # mehr gibt der Knoten nie weiter
+  haltestrom_a: 0.15         # nach dem Griff: die Spindel hält selbst
+  leer_m: 0.0015             # so eng oder enger geschlossen: nichts gegriffen
   verloren_m: 0.003          # schließt er beim Halten um so viel weiter, ist der Gegenstand weg
-  stillstand_s: 0.2
+  temperatur_max_c: 65       # ab hier schaltet der Treiber das Moment ab
 
 # Nur für die Attrappe: Annahmen, keine Messwerte
 attrappe:
@@ -35,3 +31,5 @@ attrappe:
   leerlaufstrom_a: 0.06
   start_oeffnung_m: 0.0425   # halb offen, wie im Armmodell
   massen_kg: {dose: 0.40, becher: 0.25, schachtel: 0.20}
+  strommessung: versorgung   # der XL330 misst den Strom an der Versorgung, nicht im Motor (Annahme von homemy_gripper)
+  wicklung_ohm: 3.4          # 5 V / 1,47 A Stillstandsstrom laut Datenblatt

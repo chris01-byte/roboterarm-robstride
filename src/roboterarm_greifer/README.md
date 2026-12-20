@@ -1,34 +1,48 @@
 # roboterarm_greifer
 
-Treiber für den 85-mm-Greifer mit DYNAMIXEL XL330-M077-T, Meilenstein A7 des Masterplans. Dazu eine Attrappe des Servos für die Simulation.
+Der 85-mm-Greifer mit DYNAMIXEL XL330-M077-T im Arm, Meilenstein A7 des Masterplans: der ROS-Knoten `greifer`, die Anbindung an den Treiber und eine Attrappe des Servos für die Simulation.
+
+Treiber, Griffprüfung und Kraftschätzung kommen aus [`homemy_gripper`](../homemy_gripper/README.md), übernommen aus dem HomeMy-Repo (Entscheidung des Besitzers vom 20.12.2026, Herkunft in [`HERKUNFT.md`](../homemy_gripper/HERKUNFT.md)). Dessen Vertrag mit den Inbetriebnahmestufen G0 bis G5 liegt im HomeMy-Repo: `contracts/hardware/gripper-force-feedback.md`.
 
 Stand: in der Simulation geprüft. Am echten Greifer ist noch nichts gelesen oder bewegt.
 
-Konstruktion des Greifers: HomeMy-Repo, Branch `claude/robotergreifer`, `hardware/gripper/85mm-xl330`, Stand `1aedb9a`. Die Maße für Kinematik und Kraft sind von dort übernommen, die Rechnung ist hier neu geschrieben.
+Konstruktion des Greifers: HomeMy-Repo, `hardware/gripper/85mm-xl330`. Die Kinematik der Attrappe ist hier unabhängig von `homemy_gripper` geschrieben; beide stimmen mit den Kennwerten der Konstruktion überein.
 
 ## Inhalt
 
 | Pfad | Inhalt |
 | --- | --- |
-| `config/greifer.yaml` | Servo, Referenzfahrt, Fahren, Greifen, Annahmen der Attrappe |
-| `roboterarm_greifer/kinematik.py` | Öffnung, Spindel und Servo-Umdrehungen, Wandern der Pads, Kraft aus Strom |
-| `roboterarm_greifer/xl330.py` | Steuertabelle des Servos, Protocol 2.0 für die Attrappe |
-| `roboterarm_greifer/treiber.py` | Der Treiber über `dynamixel_sdk`, ohne ROS |
+| `config/greifer.yaml` | Servo, Ströme, Kraftgrenze, Annahmen der Attrappe |
+| `roboterarm_greifer/anbindung.py` | `homemy_gripper` mit den Regeln dieses Repos: Modellprüfung, Bus-Watchdog, Einstellungen, ohne ROS |
 | `roboterarm_greifer/greifer_node.py` | Knoten `greifer`: Dienste, Aktion, Zustand |
+| `roboterarm_greifer/kinematik.py` | Öffnung, Spindel und Servo-Umdrehungen, Wandern der Pads, Kraft aus dem Motorstrom; für die Attrappe |
+| `roboterarm_greifer/xl330.py` | Steuertabelle des Servos, Protocol 2.0 für die Attrappe |
 | `roboterarm_greifer/attrappe.py` | Servo am Pseudo-Terminal, Mechanik, Gegenstände, ohne ROS |
 | `roboterarm_greifer/attrappe_node.py` | Knoten `greifer_attrappe` für die Simulation |
-| `test/test_greifer.py` | 19 Prüfungen: der Treiber spricht über `dynamixel_sdk` mit der Attrappe |
+| `test/test_greifer.py` | 22 Prüfungen: Kinematik, Protokoll, Attrappe und `homemy_gripper` an der Attrappe über `dynamixel_sdk` |
 
 Schnittstellen und Regeln stehen im Vertrag [`contracts/zustaende.md`](../../contracts/zustaende.md), Abschnitt Greifer.
 
-## Wie der Treiber arbeitet
+## Wie der Greifer arbeitet
 
-1. **Verbinden:** Anschluss öffnen, Servo am Modell 1190 erkennen, Moment aus. Die Spindel hält, was der Greifer hat.
-2. **Freigeben, nur durch eine Person:** Betriebsart „Lage mit Stromgrenze“, Stromgrenze 1,0 A ins EEPROM des Servos, Moment an, Bus-Watchdog 0,5 s.
-3. **Referenzfahrt:** Mit 0,25 A gegen den Anschlag AUF, bis der Servo 0,3 s steht. Dort stehen die Finger 91 mm weit offen. Von hier zählt die Öffnung.
-4. **Fahren:** Ziel aus der Öffnung über das Gestänge, auf 1 mm. Stromgrenze beim Fahren 0,4 A.
-5. **Greifen:** Ziel 10 mm enger als die erwartete Breite. Die Stromgrenze ergibt die Kraft je Finger. Bleibt der Servo stehen und liegt der Strom an der Grenze, hat er gegriffen. Danach sinkt der Strom auf 0,3 A, die Spindel hält die Kraft allein.
-6. **Halten prüfen:** Schließt er beim Halten um mehr als 3 mm weiter, ist der Gegenstand weg.
+1. **Verbinden:** Anschluss öffnen, Modell 1190 prüfen, Moment aus. Die Spindel hält, was der Greifer hat.
+2. **Freigeben, nur durch eine Person:** Betriebsart „Lage mit Stromgrenze“, Stromgrenze 1,0 A ins EEPROM, Bus-Watchdog 0,5 s, Moment an. War der Servo stromlos, gilt die alte Referenz nicht mehr.
+3. **Referenzfahrt:** Mit 250 mA Richtung AUF, bis der Servo am Anschlag mit vollem Strom steht. Dort beginnt die Zählung, danach öffnet er auf 85 mm. Eine Person prüft, dass er weit offen steht.
+4. **Öffnen:** auf die verlangte Öffnung, mit 300 mA.
+5. **Greifen:** Ziel ist ganz zu. Den Strom rechnet `homemy_gripper` aus der verlangten Kraft je Finger. Bleiben die Finger vor dem Zusammentreffen stehen und liegt der Strom bei mindestens 60 % des Sollstroms, ist gegriffen. Bei 1,5 mm oder enger war nichts da. Danach sinkt der Strom auf 150 mA, die Spindel hält die Kraft.
+6. **Halten prüfen:** Der Knoten fragt mit 5 Hz. Schließt der Greifer um mehr als 3 mm weiter, ist der Gegenstand weg. Ab 65 °C geht das Moment aus.
+
+Die Kraft: `homemy_gripper` nimmt an, dass der XL330 den Strom an der Versorgung misst. Im Stand gilt dann Motorstrom = √(Strom × Spannung ÷ Wicklungswiderstand). In der Simulation gibt das:
+
+| Vorgabe je Finger | Strom | Schätzung | Kraft in der Attrappe |
+| --- | --- | --- | --- |
+| 10 N | 107 mA | 10,0 N | 11,3 N |
+| 20 N | 427 mA | 20,0 N | 22,6 N |
+| 28 N, die Obergrenze | 836 mA | 28,0 N | 31,6 N |
+
+Die Attrappe rechnet mit dem Spindel-Wirkungsgrad 0,46, `homemy_gripper` mit 0,41. Daher liegt die Kraft 13 % über der Schätzung, innerhalb der ±25 %, die der Vertrag vor der Eichung zulässt. Erst die Eichung mit der Küchenwaage in G4 macht die Kraft zu einem Messwert.
+
+Die Kinematik der Konstruktion, gerechnet mit dem Motorstrom:
 
 | Öffnung | Umdrehungen ab Anschlag AUF | Kraft je Finger bei 1,0 A | Strom für 20 N | Padmitte gegenüber halb offen |
 | --- | --- | --- | --- | --- |
@@ -47,6 +61,8 @@ Die Padmitte wandert mit der Öffnung. Bei einer Dose von 65 mm liegt sie 3,5 mm
 
 Ein XL330 mit Steuertabelle an einem Pseudo-Terminal. Der echte Treiber öffnet es wie den USB-Adapter. Dahinter:
 
+- Strom wie von `homemy_gripper` angenommen: Der Servo misst und regelt den Eingangsstrom, im Stand ist der Motorstrom √(Strom × 5 V ÷ 3,4 Ω). Gemeldet wird der Eingangsstrom ohne Vorzeichen. Mit `strommessung: motor` rechnet sie wie vorher mit dem Motorstrom.
+
 - Spindel und Gestänge aus `kinematik.py`, Anschlag AUF bei 91 mm, Pads pressen sich unter 0 mm zusammen.
 - Selbsthemmung: Ein Gegenstand drückt die Finger nicht auf. Ohne Moment steht die Welle.
 - Der Servo fährt, bis er das Ziel erreicht oder die Stromgrenze nicht weiter reicht.
@@ -59,18 +75,20 @@ Annahmen, keine Messwerte: Steifigkeit 30 N/mm je Finger, Reibwert 0,6, Massen D
 ## Prüfen
 
 ```bash
-pytest src/roboterarm_greifer/test
+pytest src/roboterarm_greifer/test src/homemy_gripper/test
 ```
 
 Braucht `dynamixel_sdk` (`ros-jazzy-dynamixel-sdk` oder `pip install dynamixel-sdk`) und `pyserial`. Der ganze Griff mit Arm, Kamera und Greifer steht in `roboterarm_bringup`, siehe `greifen_sim.launch.py` und `test/ablauf_greifen.py`.
 
 ## Vor dem ersten echten Einsatz (A7)
 
-- Die Adressen der Steuertabelle stimmen mit ROBOTIS' Modelldatei überein. Die Einheiten (Strom 1 mA) am Servo nachprüfen.
-- Drehrichtung: `richtung` in `greifer.yaml`. Fährt die Referenzfahrt zu statt auf, ist sie falsch. Dann sofort abschalten.
-- Baudrate: Werkseinstellung 57 600.
-- Die Kraft hängt am Wirkungsgrad der Spindel, 0,36 bis 0,46. Mit Federwaage oder Kraftmesser am Pad nachmessen.
-- Ob 1,0 A Dauerstrom beim Greifen den Servo zu warm macht, ist offen. Deshalb sinkt der Strom nach dem Griff auf 0,3 A.
+Die Stufen G0 bis G5 aus dem Vertrag von `homemy_gripper`, mit dessen Befehlszeile `python -m homemy_gripper`, eine Person am Greifer. Dazu aus diesem Repo:
+
+- Ob der XL330 den Strom ohne Vorzeichen meldet, wie `homemy_gripper` annimmt, zeigt G1. Meldet er ihn mit Vorzeichen, bricht die Referenzfahrt oder das Greifen mit Fehler ab; dann vor G3 anpassen.
+- Ob er den Strom an der Versorgung misst, zeigt erst die Eichung in G4. Bis dahin ist die Kraft ein Richtwert.
+- Die Drehrichtung aus G2 kommt als `servo.richtung` nach `greifer.yaml`.
+- Die Eichung aus G4 bleibt auf dem Roboter (`~/.config/homemy/greifer_kalibrierung.json`). Der Knoten liest sie, wenn sie da ist.
+- Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5. Ab 65 °C geht das Moment aus.
 
 ## Grenzen
 

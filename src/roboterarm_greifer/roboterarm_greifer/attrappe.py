@@ -156,6 +156,8 @@ class Greifer:
         sim = cfg['attrappe']
         self.k = sim['steifigkeit_n_mm']
         self.idle = sim['leerlaufstrom_a']
+        self.sensing = sim.get('strommessung', 'motor')   # versorgung: der Servo misst und regelt den Eingangsstrom
+        self.r = sim.get('wicklung_ohm', 5.0 / 1.47)
         self.dir = close_dir
         self.stop_shaft = stop_shaft
         self.contact_width = None                    # mm: Breite des Gegenstands zwischen den Pads
@@ -179,9 +181,25 @@ class Greifer:
         return self.k * max(0.0, width - 2 * s) / 2
 
     def need(self, s):
-        """Strom, den der Servo braucht, um bei s zu stehen, A."""
+        """Motorstrom, den der Servo braucht, um bei s zu stehen, A."""
         f = self.finger_force(s)
         return kin.current_for_force(f, s) if f > 0 else 0.0
+
+    def _volt(self):
+        return self.servo.get(x.PRESENT_VOLTAGE) / 10.0
+
+    def motor_current(self, i_in):
+        """Motorstrom, den ein Eingangsstrom i_in im Stand erlaubt, A. Im Stand geht die ganze Leistung in die
+        Wicklung: U * I_ein = I_motor² * R. Mit strommessung: motor sind beide gleich."""
+        if self.sensing != 'versorgung':
+            return i_in
+        return min(math.sqrt(max(i_in, 0.0) * self._volt() / self.r), self._volt() / self.r)
+
+    def input_current(self, i_motor):
+        """Eingangsstrom, den der Servo meldet, wenn der Motor i_motor führt, A."""
+        if self.sensing != 'versorgung':
+            return i_motor
+        return i_motor ** 2 * self.r / self._volt()
 
     def step(self, dt, now=None):
         sv = self.servo
@@ -208,26 +226,28 @@ class Greifer:
         if s_new <= kin.S_MIN_MECH:
             s_new, new = kin.S_MIN_MECH, self.shaft_of(kin.S_MIN_MECH)
         # die Stromgrenze reicht nicht weiter: im Stand drückt der Servo mit dem ganzen Grenzstrom
-        if s_new < s_now and self.need(s_new) > i_lim:
-            if self.need(s_now) >= i_lim:
+        i_cap = self.motor_current(i_lim)
+        if s_new < s_now and self.need(s_new) > i_cap:
+            if self.need(s_now) >= i_cap:
                 s_new = s_now
             else:
                 lo, hi = s_new, s_now
                 for _ in range(40):
                     mid = 0.5 * (lo + hi)
-                    if self.need(mid) > i_lim:
+                    if self.need(mid) > i_cap:
                         lo = mid
                     else:
                         hi = mid
                 s_new = hi
             new, pushing = self.shaft_of(s_new), True
         moved = new - sv.shaft
-        current = i_lim if pushing else min(i_lim, self.need(s_new) + (self.idle if abs(moved) > 1e-6 else 0.0))
+        current = i_lim if pushing else min(i_lim, self.input_current(self.need(s_new))
+                                            + (self.idle if abs(moved) > 1e-6 else 0.0))
         towards = target - new
         sign = math.copysign(1.0, towards) if abs(towards) > 0.5 else (self.dir if self.need(s_new) > 0 else 0.0)
         sv.shaft = new
         sv.velocity = moved / dt
-        sv.current = sign * current
+        sv.current = current if self.sensing == 'versorgung' else sign * current   # Eingangsstrom ist nie negativ
         sv.update_present()
 
 
