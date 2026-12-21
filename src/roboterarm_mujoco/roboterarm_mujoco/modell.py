@@ -18,6 +18,7 @@ import mujoco
 import yaml
 
 NUTZLAST = 'arm_nutzlast'           # Körper am Greifpunkt mit änderbarer Masse, für sim/nutzlast
+NUTZLAST_KUGEL = 'arm_nutzlast_kugel'   # nur zum Ansehen: zeigt die Nutzlast in der Ansicht
 GREIFPUNKT = 'arm_grasp_point'      # Rahmen des Greifpunkts im URDF
 
 # Kontaktpaare, die MuJoCo nicht rechnet, jedes mit Grund. Kontakte zwischen einem Glied und seinem
@@ -147,6 +148,10 @@ def baue_spec(urdf_xml, config, sim, werte, netze=True, ausschluesse=True):
     nutzlast.ipos = [0.0, 0.0, 0.0]         # die Masse sitzt im Ursprung des Körpers, sonst doppelter Abstand
     nutzlast.mass = 0.0
     nutzlast.inertia = [0.0, 0.0, 0.0]
+    # Nur zum Ansehen: ohne Masse (Massen kommen nicht aus Geometrien) und ohne Kontakt, anfangs unsichtbar.
+    kugel = nutzlast.add_geom(name=NUTZLAST_KUGEL, type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[0.03, 0.0, 0.0])
+    kugel.contype, kugel.conaffinity, kugel.group = 0, 0, 2
+    kugel.rgba = [0.95, 0.55, 0.1, 0.0]
     return spec
 
 

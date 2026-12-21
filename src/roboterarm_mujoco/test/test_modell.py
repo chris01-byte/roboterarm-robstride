@@ -150,6 +150,20 @@ def test_feste_haltungen_ohne_eigenkontakt(haltung):
     assert eigenkontakte(model, data) == []
 
 
+def test_kugel_der_nutzlast_ist_nur_zum_ansehen():
+    """Die Kugel am Greifpunkt hat keinen Kontakt und keine Masse und erscheint erst mit einer Nutzlast."""
+    arm = MujocoArm(CFG, URDF, SIM, start=haltungen()['bereit'], netze=False)
+    kugel = arm.model.geom(modell.NUTZLAST_KUGEL)
+    assert kugel.contype[0] == 0 and kugel.conaffinity[0] == 0
+    assert arm.model.body(modell.NUTZLAST).mass[0] == 0.0 and kugel.rgba[3] == 0.0
+    leer = arm.haltemomente()
+    arm.payload = 0.85
+    arm.aktualisieren()
+    assert kugel.rgba[3] > 0.5
+    arm.payload = 0.0
+    assert np.abs(arm.haltemomente() - leer).max() < 1e-12 and kugel.rgba[3] == 0.0
+
+
 def test_kein_modul_des_standardwegs_laedt_mujoco():
     """import mujoco steht nur in roboterarm_mujoco. Ohne MuJoCo läuft alles wie bisher."""
     muster = re.compile(r'^\s*(import|from)\s+mujoco\b', re.MULTILINE)

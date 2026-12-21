@@ -49,7 +49,11 @@ def generate_launch_description():
         Node(package='roboterarm_sim', executable='attrappe', output='screen', parameters=attrappe,
              condition=physik('attrappe')),
         # Derselbe Knoten roboterarm_attrappe, nur rechnet MuJoCo den Arm. Ohne MuJoCo bricht er ab.
-        Node(package='roboterarm_mujoco', executable='attrappe_mujoco', output='screen', parameters=attrappe,
+        DeclareLaunchArgument('ansicht', default_value='false',
+                              description='Nur mit physik:=mujoco: MuJoCo-Fenster mit dem Arm. Braucht einen '
+                                          'Bildschirm, nie in Prüfungen.'),
+        Node(package='roboterarm_mujoco', executable='attrappe_mujoco', output='screen',
+             parameters=attrappe + [{'ansicht': ParameterValue(LaunchConfiguration('ansicht'), value_type=bool)}],
              condition=physik('mujoco')),
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
         Node(package='roboterarm_robstride', executable='waechter', output='screen'),

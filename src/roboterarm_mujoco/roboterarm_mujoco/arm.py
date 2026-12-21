@@ -33,6 +33,7 @@ class MujocoArm(FakeArm):
         self._dadr = np.array([self.model.jnt_dofadr[i] for i in ids])
         self._zeitschritt = float(self.model.opt.timestep)
         self._nutzlast = self.model.body(modell.NUTZLAST).id
+        self._kugel = self.model.geom(modell.NUTZLAST_KUGEL).id
         self._nutzlast_gesetzt = 0.0
         self._in_mujoco()
         mujoco.mj_forward(self.model, self.data)
@@ -67,6 +68,9 @@ class MujocoArm(FakeArm):
         for k in range(self.model.nbody - 1, 0, -1):
             masse[self.model.body_parentid[k]] += masse[k]
         self.model.body_subtreemass[:] = masse
+        # Nur fürs Auge: die Kugel am Greifpunkt erscheint mit der Nutzlast und wächst mit ihr
+        self.model.geom_rgba[self._kugel, 3] = 0.85 if self.payload > 0 else 0.0
+        self.model.geom_size[self._kugel, 0] = 0.02 + 0.012 * self.payload ** (1.0 / 3.0)
         self._nutzlast_gesetzt = self.payload
 
     def step(self, dt):

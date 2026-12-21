@@ -14,6 +14,18 @@ ros2 launch roboterarm_bringup sim.launch.py physik:=mujoco
 
 Vorgabe bleibt `physik:=attrappe`. Die `*_sim.launch.py` reichen `physik` durch. Mit `physik:=mujoco` startet statt `attrappe` das Programm `attrappe_mujoco`: derselbe Knoten `roboterarm_attrappe` mit denselben Themen und Diensten unter `sim/`. Fehlt MuJoCo, bricht er mit Meldung ab und fällt nie still auf die Attrappe zurück.
 
+## Ansicht
+
+```bash
+ros2 launch roboterarm_bringup sim.launch.py physik:=mujoco ansicht:=true
+```
+
+Öffnet den passiven Viewer von MuJoCo und zeigt den Arm so, wie ihn die Physik gerade rechnet, mit den Netzen aus der CAD. Oben links stehen Strom, Bus, Motoren in Run, Nutzlast und Zeit. Eine orange Kugel am Greifpunkt zeigt die Nutzlast von `sim/nutzlast`. Sie hat keine Masse und keinen Kontakt.
+
+- Maus: links ziehen dreht, rechts ziehen verschiebt, Rad zoomt.
+- Doppelklick wählt ein Glied. Strg und rechts ziehen stößt es an, der Regler hält dagegen, wenn der Arm freigegeben ist.
+- Das Fenster braucht einen Bildschirm. Es ist nur zum Ansehen und nie für Prüfungen, denn das Zeichnen kostet Rechenzeit neben der zeitkritischen Simulation.
+
 ## Installation
 
 MuJoCo 4.2.0 vom 16.12.2026. Es braucht Python 3.11 oder neuer und hat keinen rosdep-Schlüssel.
