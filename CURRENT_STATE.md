@@ -33,6 +33,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Am Tisch trägt der Arm in der eigenen Haltung „Tragen am Tisch“ (J1 −55°, J2 88°, J3 134°, J4 107°, J5 161°, J6 41°, entschieden am 20.12.2026): Gegenstand aufrecht, Greifpunkt 14 cm über der Platte, mindestens 8 cm zur Platte. Nach „Tragen“ erst, wenn der Roboter 0,22 m zurückgefahren ist. Regeln: [`contracts/gelenke.md`](contracts/gelenke.md), Abschnitt „Feste Haltungen“. Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit.
 - HomeMy bekommt vorn am Turm einen Unitree L2 (Entscheidung im HomeMy-Repo vom 20.12.2026). Er misst unter anderem die Tischkante beim Heranfahren. Sein Gehäuse steht als Anbau in der Prüfszene. Keine feste Haltung, keine Kalibrierlage und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Was HomeMy über Körper, Sensoren und Tischanfahrt weiß, steht dort in `docs/knowledge/`.
 - Kalibrierung am Wandbrett: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden, 24 Lagen. Ergebnis der Studie: Fingerspitze quer im Mittel 0,64 mm daneben. Rechenweg und Ablauf: [`src/roboterarm_kalibrierung`](src/roboterarm_kalibrierung/README.md).
+- Kontaktphysik kommt mit MuJoCo als zweite, freiwillige Physik in die Simulation (`physik:=mujoco`, Entscheidung vom 21.12.2026). Treiber, Wächter und CAN-Protokoll bleiben dabei im Spiel, die Attrappe bleibt Vorgabe. Den Auftrag bekommt ein zweiter Agent: [`docs/mujoco_konzept.md`](docs/mujoco_konzept.md).
 
 ## Empfohlen, noch nicht bestätigt
 

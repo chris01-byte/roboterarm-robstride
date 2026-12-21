@@ -163,6 +163,8 @@ Auch C5 ist in der Simulation durchgelaufen, mit dem Greifer-Treiber an einer At
 
 Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe. Jede Bewegung gibt eine anwesende Person frei.
 
+Die Greifer-Attrappe hält Gegenstände nach einer festen Regel. Ob ein Griff beim Anheben und Tragen wirklich hält, rutscht oder kippt, zeigt sie nicht. Dafür kommt MuJoCo als zweite, freiwillige Physik dazu (`physik:=mujoco`), hinter der unveränderten Kette aus Treiber, Wächter und CAN-Protokoll. Die Attrappe bleibt Vorgabe. Auftrag, Stufen und Abnahme: [`docs/mujoco_konzept.md`](mujoco_konzept.md).
+
 ## Abschnitt D: Von der OAK bis zum Griff
 
 Abschnitt D verbindet die Erkennung der OAK, die Fahrt zum Tisch und den Griff zu einem Ablauf. Er braucht eine fahrende Basis mit Navigation.
