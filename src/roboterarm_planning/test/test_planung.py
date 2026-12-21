@@ -8,6 +8,7 @@ import pytest
 import xacro
 
 from roboterarm_planning import griff, szene
+from roboterarm_planning.griffablauf import LIMIT_MARGIN, clear_of_limits
 from roboterarm_planning.pruefung import ArmGeometry, check_path, held_surface
 
 SRC = Path(__file__).resolve().parents[2]
@@ -223,3 +224,24 @@ def test_check_carries_a_held_body_with_the_gripper(geometry, scene):
     assert hit is not None and hit[1:3] == ('stange', 'tisch')
     assert check_path(geometry, scene, JOINTS, [q], skip=fixed_to_body(scene) | {('stange', 'tisch')},
                       attached=stick) is None
+
+
+def test_pre_grasp_keeps_room_for_the_sag_correction():
+    """Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Soll plus Durchhang
+    muss innerhalb der Grenze bleiben, sonst lehnt MoveIt ab (A3: Becher-Platz 2, J4 auf 118°)."""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xacro.process_file(str(DESC / 'urdf' / 'roboterarm.urdf.xacro')).toxml())
+    limit = {j.get('name'): j.find('limit') for j in root.iter('joint')}
+    lower = np.array([float(limit[n].get('lower')) for n in JOINTS])
+    upper = np.array([float(limit[n].get('upper')) for n in JOINTS])
+    middle, sag = (lower + upper) / 2, math.radians(0.6)
+    for i in range(6):
+        for edge, inward in ((upper[i], -1), (lower[i], +1)):
+            q = middle.copy()
+            q[i] = edge
+            assert not clear_of_limits(q, (lower, upper)), JOINTS[i]
+            q[i] = edge + inward * (LIMIT_MARGIN - math.radians(0.1))
+            assert not clear_of_limits(q, (lower, upper)), JOINTS[i]
+            q[i] = edge + inward * (LIMIT_MARGIN + math.radians(0.1))
+            assert clear_of_limits(q, (lower, upper)), JOINTS[i]
+            assert lower[i] <= q[i] - inward * sag <= upper[i]      # Nachstellen nach außen bleibt drin

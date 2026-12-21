@@ -1,6 +1,6 @@
 # Aktueller Stand
 
-Stand: 20.12.2026
+Stand: 21.12.2026
 
 ## Phase
 
@@ -16,11 +16,12 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Nachmessen über die Oberseite des Gegenstands, nach einem Suchblick aus 26 bis 32 cm und einem näheren Blick aus 18 bis 22 cm. Rechenweg: [`src/roboterarm_nachmessen`](src/roboterarm_nachmessen/README.md).
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
-- Das Armmodell liegt in [`src/roboterarm_description`](src/roboterarm_description/README.md). Stufe „gerechnet“ von A3 ist erreicht: 29 Prüfungen laufen ohne Hardware, das Paket baut unter ROS 2 Jazzy.
+- Das Armmodell liegt in [`src/roboterarm_description`](src/roboterarm_description/README.md). Stufe „gerechnet“ von A3 ist erreicht: 31 Prüfungen laufen ohne Hardware, das Paket baut unter ROS 2 Jazzy.
 - Nullstellung ist die stromlose Hängestellung mit der Kamera innen, zum Roboter hin. In ihr fährt der Roboter. Am HomeMy gerechnet: 11 mm Abstand zwischen Kamera und Säule, mit Schulter 20 mm weiter außen und schlankerer Glocke.
 - Der Fokus der Kopfkamera OAK-D-S2 wird auf einen festen Wert gestellt.
 - Gültige Geometrie ist die CAD „HomeMy_Arm_neu V1.0“ vom 19.12.2026 in [`hardware/cad/`](hardware/cad/README.md). Ältere Fassungen gelten nicht mehr.
 - Drehbereich von J5 als Arbeitsstand: −10° bis +200°, mit entspannten Kabeln bei „Kamera vorn“.
+- Gelenkgrenzen am CAD V1.0 nachgeprüft (A3, 21.12.2026): J4 jetzt −118° bis +118°, J6 −119° bis +100°. Dort berührten sich die Nachbarglieder bei −122°/+123° und −124°, und die Grenze des Treibers 3° dahinter hätte das zugelassen. J1, J3 und J5 begrenzt nicht der Arm selbst, sondern Roboterkörper und Kabel. Die Griffplanung hält den Vorgriff 1° vor jeder Grenze, damit das Nachstellen gegen den Durchhang Platz hat. Ergebnis und Werkzeug: [`contracts/gelenke.md`](contracts/gelenke.md), `tools/cad/grenzen_pruefen.py`.
 - Treiber ist der freie `robstride_ros2` 0.3.0, kein eigener. Gründe und offene Punkte: [`docs/treiber.md`](docs/treiber.md).
 - Zustände und Aktionen des Arms: [`contracts/zustaende.md`](contracts/zustaende.md). Start, Neustart und Fehlerbehebung geben nie frei.
 - Die Motoren gibt nur der Wächter `arm_waechter` frei (A4, 20.12.2026). Er steht zwischen Treiber und Bus und lässt Freigabebefehle nur während `arm/freigeben` durch, den eine Person auslöst. Die Wiederfreigabe des Treibers ist damit gesperrt: Verlässt ein Motor im Betrieb Run, halten alle Motoren, der Treiber meldet nach 30 ms einen Fehler, und erst eine Person gibt neu frei. Befund und Prüfung: [`docs/treiber.md`](docs/treiber.md).
@@ -40,7 +41,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Welcher Roboter den Arm zuerst bekommt und ob er am Amadeus so sitzt wie am HomeMy.
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Lizenz dieses Repos.
-- Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft. Die genauen Drehbereiche werden am gebauten Arm geprüft.
+- Die Drehbereiche am gebauten Arm nachmessen: Fertigungstoleranzen und Kabel fehlen im CAD. Besonders J4 und J6, deren Glieder sich bei −122°/+123° und −124° berühren.
 - Die neue Abstützlagerung an J1 und unter J3 ist noch nicht nachgerechnet.
 - Der Weg aus Ruhe zum Vorgriff kommt immer von OMPL und sieht jedes Mal anders aus. Zu klären ist, ob ein fester, vorab geprüfter Übergang besser ist.
 - Hängt der Regelkreis kurz, ruckt der Arm: In der voll ausgelasteten Testumgebung gab es einzelne Spitzen bis 0,78 rad/s, obwohl Bahn und Sollwert bei 0,4 rad/s bleiben. Hängt er länger als 0,2 s, gehen die Motoren über ihre Überwachung in Reset und der Arm sackt ab; wieder frei gibt nur eine Person. Am Roboter braucht der Regler verlässliche Rechenzeit. Zu klären in A5.
@@ -65,7 +66,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 2. B2: ChArUco-Brett 200 × 150 mm drucken, steif aufziehen, Feldmaß nachmessen. Die Werkswerte der Gemini auslesen und in `kalibrierung.yaml` eintragen.
 3. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
 4. A4 weiter: die Grenzen für Moment und Geschwindigkeit im Motor festlegen und an der Attrappe prüfen. Am echten Arm ohne Bewegung, nach A2: Der Wächter lässt einen Freigabebefehl ohne `arm/freigeben` nicht zum Motor.
-5. A3: die Gelenkgrenzen am CAD V1.0 nachprüfen.
+5. A3 am gebauten Arm: ohne Strom von Hand bewegen, mit dem Lesewerkzeug die Winkel ablesen, Bild und Arm vergleichen, die Berührwinkel von J4 und J6 nachmessen.
 6. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, `python -m homemy_gripper status` am U2D2: Modell, Spannung, Temperatur. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
 7. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
 

@@ -30,13 +30,26 @@ So steht nichts seitlich über die Schulter hinaus, und der Roboter bleibt beim 
 | J1 | `arm_j1` | Schulter drehen | den gehobenen Arm nach innen | −120° bis +10° | RS02 |
 | J2 | `arm_j2` | Arm heben | den Arm nach vorn und oben | 0° bis +105° | RS02 mit 5:1-Getriebe |
 | J3 | `arm_j3` | Oberarm drehen | den gebeugten Unterarm nach innen | −30° bis +150° | RS02 |
-| J4 | `arm_j4` | Ellenbogen | den Unterarm nach vorn | −120° bis +120° | RS02 |
+| J4 | `arm_j4` | Ellenbogen | den Unterarm nach vorn | −118° bis +118° | RS02 |
 | J5 | `arm_j5` | Unterarm drehen | die Kamera von innen nach vorn | −10° bis +200° | RS00 |
-| J6 | `arm_j6` | Handgelenk | den Greifer zur Kameraseite | −122° bis +100° | RS00 |
+| J6 | `arm_j6` | Handgelenk | den Greifer zur Kameraseite | −119° bis +100° | RS00 |
 
 Programme rechnen in Radiant. Grad stehen nur in Dokumenten.
 
-Die Grenzen stammen aus der Armprüfung am früheren CAD. Am CAD V1.0 sind sie noch nicht nachgeprüft.
+Die Grenzen stammen aus der Armprüfung am früheren CAD. Am CAD V1.0 sind sie am 21.12.2026 nachgeprüft (A3, `tools/cad/grenzen_pruefen.py`): Jedes Gelenk wurde gedreht, bis sich seine beiden Glieder berühren. Benachbarte Glieder prüft MoveIt nicht gegeneinander, die eigene Bahnprüfung auch nicht. Dort schützen allein die Grenzen. Der Treiber lässt 3° hinter der Grenze zu, auch dort darf nichts berühren.
+
+| Gelenk | Grenzen | Erste Berührung der Nachbarglieder | Teile im CAD |
+| --- | --- | --- | --- |
+| J1 | −120° bis +10° | keine zwischen −180° und +70° | Die Grenzen kommen vom Roboterkörper, nicht vom Arm. |
+| J2 | 0° bis +105° | +116° | `J1_ROBSTRIDE02_Bestand` gegen `J2 Motorhalter-Arm drehen` |
+| J3 | −30° bis +150° | keine zwischen −90° und +210° | Die Grenzen kommen von Kabeln und Bauform. |
+| J4 | −118° bis +118°, vorher ±120° | −122° und +123° | `J5 Motorhalter Ellenbogen schwenken` gegen `Komponente185` |
+| J5 | −10° bis +200° | keine zwischen −70° und +260° | Die Grenzen kommen von den Kabeln. |
+| J6 | −119° bis +100°, vorher −122° | −124° und +123,5° | `Komponente155` am Greifer gegen `J6 Motorhalter Handgelenk drehen` |
+
+Bei J4 und J6 hätte die Grenze des Treibers die Berührung zugelassen. Jetzt bleiben an der Grenze etwa 3 mm Luft und an der Grenze des Treibers noch etwa 1 bis 2 mm. Die Berührwinkel stehen in `src/roboterarm_description/config/grenzen_cad.json`, ein Test hält jede Grenze mindestens 4° davor. Fertigungstoleranzen und Kabel sind im CAD nicht enthalten; die Drehbereiche werden am gebauten Arm nachgemessen.
+
+Die Griffplanung hält den Vorgriff mindestens 1° vor jeder Grenze (`LIMIT_MARGIN` in `griffablauf.py`). Dort wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Der Abstand gehört zum gemessenen Durchhang und wird mit der Schwerkraft-Vorsteuerung (A5) neu festgelegt. Mit den engeren Grenzen lag im Nachmessen-Lauf ein Vorgriff mit J4 genau auf 118°: MoveIt lehnte das Nachstellen ab, und der Greifpunkt blieb 3,1 mm statt höchstens 3 mm daneben.
 
 ### J5 im Einzelnen
 
@@ -68,7 +81,7 @@ Regeln am Tisch, entschieden am 20.12.2026:
 - Der Arm bewegt sich nur, wenn der Roboter steht. Beim Zurückfahren bleibt er in „Tragen am Tisch“.
 - Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit, so wie MoveIt.
 
-Gerechnet in der Prüfszene, also für den Körper des HomeMy; für den Amadeus gilt das noch nicht. Der Gegenstand ist in halber Höhe gegriffen, höchstens 6 cm über seinem Boden. Prüfungen: `src/roboterarm_planning/test/test_planung.py`. J3 und J4 stehen dabei 16° und 13° vor ihren Grenzen; die Grenzen am CAD V1.0 sind noch nicht nachgeprüft.
+Gerechnet in der Prüfszene, also für den Körper des HomeMy; für den Amadeus gilt das noch nicht. Der Gegenstand ist in halber Höhe gegriffen, höchstens 6 cm über seinem Boden. Prüfungen: `src/roboterarm_planning/test/test_planung.py`. J3 und J4 stehen dabei 16° und 11° vor ihren Grenzen.
 
 ## Feste Rahmen am letzten Glied
 

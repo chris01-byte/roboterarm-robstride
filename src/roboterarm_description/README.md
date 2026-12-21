@@ -14,8 +14,9 @@ Das Paket bewegt nichts. Es öffnet keinen Bus und spricht keinen Motor an.
 | `urdf/roboterarm.urdf.xacro` | Der Arm allein, zum Ansehen und Prüfen. |
 | `meshes/visual/` | Sieben vereinfachte Netze, je Glied eines, zusammen 3,7 MB. |
 | `config/cad_reference.json` | Die Messwerte aus der STEP-Datei, gegen die der Test prüft. |
+| `config/grenzen_cad.json` | Wo sich die Glieder jedes Gelenks im CAD berühren (A3, `tools/cad/grenzen_pruefen.py`). Der Test hält die Grenzen mindestens 4° davor. |
 | `launch/view.launch.py` | Anzeige in RViz mit Schiebereglern. |
-| `test/test_model.py` | 29 Prüfungen, ohne ROS und ohne Hardware. |
+| `test/test_model.py` | 31 Prüfungen, ohne ROS und ohne Hardware. |
 
 Namen, Nullstellung, Drehrichtungen und Grenzen stehen in [`contracts/gelenke.md`](../../contracts/gelenke.md).
 

@@ -21,7 +21,6 @@ import shutil
 import struct
 import sys
 
-import fast_simplification
 import numpy as np
 
 # file frame -> arm frame: x forward, y left, z up for the arm mounted as right arm
@@ -37,9 +36,9 @@ JOINTS = [
     dict(name='j1', sign=+1, lower=-120, upper=10, effort=6.0, velocity=0.5),
     dict(name='j2', sign=-1, lower=0, upper=105, effort=30.0, velocity=0.5),
     dict(name='j3', sign=+1, lower=-30, upper=150, effort=6.0, velocity=0.5),
-    dict(name='j4', sign=-1, lower=-120, upper=120, effort=6.0, velocity=0.5),
+    dict(name='j4', sign=-1, lower=-118, upper=118, effort=6.0, velocity=0.5),     # A3: berührt bei -122/+123
     dict(name='j5', sign=-1, lower=-10, upper=200, effort=3.6, velocity=0.5),
-    dict(name='j6', sign=+1, lower=-122, upper=100, effort=3.6, velocity=0.5),
+    dict(name='j6', sign=+1, lower=-119, upper=100, effort=3.6, velocity=0.5),     # A3: berührt bei -124
 ]
 
 GRIPPER_FULL_OPENING_MM = 85.0
@@ -118,11 +117,10 @@ def write_stl(path, verts, tris):
         f.write(rec.tobytes())
 
 
-def main():
-    src, pkg = sys.argv[1], sys.argv[2]
-    ref = json.load(open(src + '/cad_reference.json', encoding='utf-8'))
+def cad_frames(ref):
+    """Joint axes (by joint name), link origins and link rotations (by link name) in the arm frame, mm,
+    for the pose drawn in the STEP file. Also used by grenzen_pruefen.py."""
     jm = ref['joints']
-
     # joint axes and link origins in the arm frame, pose as drawn
     axis_cad, origin_cad = {}, {'base_link': np.zeros(3)}
     stop_z = {'j1': 0.0, 'j3': jm['j3']['motor_bbox'][0][2], 'j5': jm['j5']['motor_bbox'][0][2]}
@@ -140,6 +138,16 @@ def main():
     r_cad = {'base_link': np.eye(3)}
     for j, parent, child, q in zip(JOINTS, LINKS[:-1], LINKS[1:], CAD_POSE_DEG):
         r_cad[child] = rot(axis_cad[j['name']], math.radians(q)) @ r_cad[parent]
+    return axis_cad, origin_cad, r_cad
+
+
+def main():
+    import fast_simplification
+
+    src, pkg = sys.argv[1], sys.argv[2]
+    ref = json.load(open(src + '/cad_reference.json', encoding='utf-8'))
+    jm = ref['joints']
+    axis_cad, origin_cad, r_cad = cad_frames(ref)
 
     def to_link(link, pts_file):
         return (np.atleast_2d(pts_file) @ FILE_TO_ARM.T - origin_cad[link]) @ r_cad[link]

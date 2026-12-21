@@ -164,7 +164,7 @@
       <parent link="${prefix}link3"/>
       <child link="${prefix}link4"/>
       <axis xyz="0 -1 0"/>
-      <limit lower="-2.094395" upper="2.094395" effort="6" velocity="0.5"/>
+      <limit lower="-2.059489" upper="2.059489" effort="6" velocity="0.5"/>
     </joint>
 
     <joint name="${prefix}j5" type="revolute">
@@ -180,7 +180,7 @@
       <parent link="${prefix}link5"/>
       <child link="${prefix}link6"/>
       <axis xyz="1 0 0"/>
-      <limit lower="-2.129302" upper="1.745329" effort="3.6" velocity="0.5"/>
+      <limit lower="-2.076942" upper="1.745329" effort="3.6" velocity="0.5"/>
     </joint>
 
     <link name="${prefix}grasp_point"/>

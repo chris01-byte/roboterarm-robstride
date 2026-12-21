@@ -13,8 +13,9 @@ from . import geo
 
 LIMIT_MARGIN = math.radians(5.0)
 CLEARANCE = 0.03
-# J6 axis distance from the J2 axis: elbow at most 120 degrees bent, at most stretched
-WRIST_MIN, WRIST_MAX = 0.24, 0.452
+# J6 axis distance from the J2 axis: elbow at most 118 degrees bent (0.256 m, about 1 cm spare),
+# at most stretched (0.451 m)
+WRIST_MIN, WRIST_MAX = 0.246, 0.452
 DISTANCES = (0.22, 0.27, 0.32)
 TILTS_DEG = (0, 15, 30, 40)
 AZIMUTHS_DEG = tuple(range(0, 360, 45))

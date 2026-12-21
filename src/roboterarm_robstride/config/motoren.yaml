@@ -20,8 +20,8 @@ joints:
   arm_j3: {can_id: 3, model: RS02, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
            lower_deg: -30.0, upper_deg: 150.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0}
   arm_j4: {can_id: 4, model: RS02, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
-           lower_deg: -120.0, upper_deg: 120.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0}
+           lower_deg: -118.0, upper_deg: 118.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0}
   arm_j5: {can_id: 5, model: RS00, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
            lower_deg: -10.0, upper_deg: 200.0, velocity: 0.5, effort: 3.6, kp: 60.0, kd: 1.0}
   arm_j6: {can_id: 6, model: RS00, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
-           lower_deg: -122.0, upper_deg: 100.0, velocity: 0.5, effort: 3.6, kp: 60.0, kd: 1.0}
+           lower_deg: -119.0, upper_deg: 100.0, velocity: 0.5, effort: 3.6, kp: 60.0, kd: 1.0}

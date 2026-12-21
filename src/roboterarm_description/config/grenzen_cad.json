@@ -1,0 +1,87 @@
+{
+ "quelle": "tools/cad/grenzen_pruefen.py an hardware/cad/arm_v1.0.step, 21.12.2026",
+ "bedeutung": "Winkel in Grad, bei dem sich die beiden Glieder eines Gelenks erstmals berühren; null: bis zum Ende von gedreht keine Berührung",
+ "gelenke": [
+  {
+   "gelenk": "j1",
+   "beruehrt_unten": null,
+   "beruehrt_oben": null,
+   "teile_unten": null,
+   "teile_oben": null,
+   "gedreht": [
+    -180.0,
+    70.0
+   ]
+  },
+  {
+   "gelenk": "j2",
+   "beruehrt_unten": null,
+   "beruehrt_oben": 116.0,
+   "teile_unten": null,
+   "teile_oben": [
+    "J1_ROBSTRIDE02_Bestand:1",
+    "J2 Motorhalter-Arm drehen:1"
+   ],
+   "gedreht": [
+    -60.0,
+    165.0
+   ]
+  },
+  {
+   "gelenk": "j3",
+   "beruehrt_unten": null,
+   "beruehrt_oben": null,
+   "teile_unten": null,
+   "teile_oben": null,
+   "gedreht": [
+    -90.0,
+    210.0
+   ]
+  },
+  {
+   "gelenk": "j4",
+   "beruehrt_unten": -122.0,
+   "beruehrt_oben": 123.0,
+   "teile_unten": [
+    "J5 Motorhalter Ellenbogen schwenken:1",
+    "Komponente185:1"
+   ],
+   "teile_oben": [
+    "J5 Motorhalter Ellenbogen schwenken:1",
+    "Komponente185:1"
+   ],
+   "gedreht": [
+    -178.0,
+    178.0
+   ]
+  },
+  {
+   "gelenk": "j5",
+   "beruehrt_unten": null,
+   "beruehrt_oben": null,
+   "teile_unten": null,
+   "teile_oben": null,
+   "gedreht": [
+    -70.0,
+    260.0
+   ]
+  },
+  {
+   "gelenk": "j6",
+   "beruehrt_unten": -124.0,
+   "beruehrt_oben": 123.5,
+   "teile_unten": [
+    "HomeMy_Arm_rechts_Komponente155:1",
+    "J6 Motorhalter Handgelenk drehen:1"
+   ],
+   "teile_oben": [
+    "HomeMy_Arm_rechts_Komponente155:1",
+    "J6 Motorhalter Handgelenk drehen:1"
+   ],
+   "gedreht": [
+    -179.0,
+    160.0
+   ]
+  }
+ ]
+}

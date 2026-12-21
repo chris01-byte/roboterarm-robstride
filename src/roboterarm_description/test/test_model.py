@@ -18,7 +18,7 @@ JOINTS = ['j1', 'j2', 'j3', 'j4', 'j5', 'j6']
 LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 # Grenzen in Grad, wie in contracts/gelenke.md
 LIMITS_DEG = {'j1': (-120, 10), 'j2': (0, 105), 'j3': (-30, 150),
-              'j4': (-120, 120), 'j5': (-10, 200), 'j6': (-122, 100)}
+              'j4': (-118, 118), 'j5': (-10, 200), 'j6': (-119, 100)}
 ZERO = dict.fromkeys(JOINTS, 0.0)
 # Haltungen aus der Armprüfung, in Grad
 POSES_DEG = {
@@ -264,3 +264,23 @@ def test_no_contact_between_distant_links(model, name):
             local = (world - t[:3, 3]) @ t[:3, :3]
             for body in model.bodies(link_b):
                 assert not inside(body, local).any(), f'{name}: {link_a} ragt in {link_b}'
+
+
+def test_limits_stay_clear_of_the_cad_contacts():
+    """A3: Benachbarte Glieder prüft keine Bahnplanung gegeneinander, dort schützen allein die Grenzen.
+
+    Die Grenze des Treibers liegt 3° hinter dem Vertrag. Auch sie und noch 1° Luft bleiben vor der Stelle,
+    an der sich die Glieder eines Gelenks im CAD berühren (tools/cad/grenzen_pruefen.py).
+    """
+    cad = json.loads((PKG / 'config' / 'grenzen_cad.json').read_text(encoding='utf-8'))
+    assert {g['gelenk'] for g in cad['gelenke']} == set(JOINTS)
+    for g in cad['gelenke']:
+        lo, hi = LIMITS_DEG[g['gelenk']]
+        if g['beruehrt_unten'] is None:
+            assert g['gedreht'][0] <= lo - 4, g
+        else:
+            assert lo - 4 >= g['beruehrt_unten'], g
+        if g['beruehrt_oben'] is None:
+            assert g['gedreht'][1] >= hi + 4, g
+        else:
+            assert hi + 4 <= g['beruehrt_oben'], g

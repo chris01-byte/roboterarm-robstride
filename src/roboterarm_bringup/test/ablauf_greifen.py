@@ -190,7 +190,8 @@ def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None):
         return False
     looker.spin(1.0)
     q_cmd = np.array(out.steps[0][1].end)
-    looker.drive(q_cmd + (q_cmd - looker.joints), extra=[target])      # Nachstellen gegen den Durchhang
+    ok, text = looker.drive(q_cmd + (q_cmd - looker.joints), extra=[target])      # Nachstellen gegen den Durchhang
+    c.ok(ok, 'gegen den Durchhang nachgestellt', text)
     looker.spin(0.5)
 
     wide = min(second.width + SPARE, 0.085)

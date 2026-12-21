@@ -18,8 +18,9 @@ ROLLS_DEG = (0, 90, -90, 45, -45, 135, -135, 180)
 SEEDS_DEG = [(0, 35, 0, 90, 90, -20), (0, 60, 0, 30, 90, 0), (0, 80, 0, 0, 90, 0), (0, 90, 0, -30, 90, 30),
              (-20, 60, 30, 40, 0, 0), (-20, 60, 60, 40, 180, 0), (0, 50, 90, 60, 90, 0), (-40, 70, 0, 20, 150, -30)]
 CLEARANCE = 0.02
-# distance of the J6 axis from the J2 axis: elbow at most 120 degrees bent, at most stretched
-WRIST_MIN, WRIST_MAX = 0.24, 0.452
+# distance of the J6 axis from the J2 axis: elbow at most 118 degrees bent (0.256 m, about 1 cm spare),
+# at most stretched (0.451 m)
+WRIST_MIN, WRIST_MAX = 0.246, 0.452
 LIMIT_MARGIN = math.radians(3)
 
 

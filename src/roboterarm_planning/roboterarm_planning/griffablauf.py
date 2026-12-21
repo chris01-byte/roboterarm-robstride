@@ -17,6 +17,11 @@ SEEDS = (
     [math.radians(v) for v in (0, 60, 0, 0, 90, 0)],
 )
 MAX_JUMP = math.radians(60)     # Vorgriff und Griff müssen auf demselben Lösungszweig liegen
+# Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Liegt dort ein
+# Gelenk auf seiner Grenze, lehnt MoveIt das Nachstellen ab und der Greifpunkt bleibt daneben (A3).
+# 1° deckt den gemessenen Durchhang. 2° kosteten die vorderste Reihe der Griffkarte, dort steht J3
+# im Vorgriff bei 148° bis 149°.
+LIMIT_MARGIN = math.radians(1.0)
 
 
 class Outcome:
@@ -30,6 +35,13 @@ class Outcome:
     @property
     def end(self):
         return self.steps[-1][1].end if self.steps else None
+
+
+def clear_of_limits(q, limits, margin=LIMIT_MARGIN):
+    """True if every angle of q lies at least margin inside its limits (lower, upper)."""
+    lower, upper = limits
+    q = np.asarray(q, float)
+    return bool(np.all(q >= np.asarray(lower) + margin) and np.all(q <= np.asarray(upper) - margin))
 
 
 def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None, body=None, lift=griff.LIFT):
@@ -58,6 +70,10 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
             q_pre = planer.ik_solution(g.pre, g.quaternion, seed=q_grasp)
             if q_pre is None or np.abs(np.array(q_pre) - q_grasp).max() > MAX_JUMP:
                 out.reason = 'kein freier Vorgriff'
+                out.tries[out.reason] = out.tries.get(out.reason, 0) + 1
+                continue
+            if not clear_of_limits(q_pre, planer.limits):
+                out.reason = 'Vorgriff zu nah an einer Gelenkgrenze'
                 out.tries[out.reason] = out.tries.get(out.reason, 0) + 1
                 continue
             to_pre, _ = planer.joints(q_pre, start=start)
