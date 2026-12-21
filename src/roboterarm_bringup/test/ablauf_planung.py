@@ -29,14 +29,14 @@ import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 from builtin_interfaces.msg import Duration
-from controller_manager_msgs.srv import ListControllers, ListHardwareComponents, SetHardwareComponentState, SwitchController
-from lifecycle_msgs.msg import State
+from controller_manager_msgs.srv import ListControllers, SwitchController
 from rclpy.node import Node
 from collections import deque
 
 from control_msgs.msg import JointTrajectoryControllerState
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
+from std_srvs.srv import SetBool
 from std_msgs.msg import String
 
 from roboterarm_planning import griff, griffablauf, szene
@@ -118,9 +118,7 @@ class Check(Node):
 
     def release(self):
         """Die zwei Freigabeschritte, die sonst eine anwesende Person auslöst."""
-        request = SetHardwareComponentState.Request(name=HARDWARE, target_state=State(id=State.PRIMARY_STATE_ACTIVE,
-                                                                                      label='active'))
-        ok_hw = self.call(SetHardwareComponentState, 'controller_manager/set_hardware_component_state', request).ok
+        ok_hw = self.call(SetBool, 'arm/freigeben', SetBool.Request(data=True)).success   # über den Wächter (A4)
         self.wait(1.0)
         request = SwitchController.Request(activate_controllers=['arm_controller'],
                                            strictness=SwitchController.Request.STRICT, timeout=Duration(sec=5))

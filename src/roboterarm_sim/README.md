@@ -12,6 +12,8 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 - Sie rechnet je Gelenk Schwerkraft, Reibung, Trägheit und Anschläge. Ohne Freigabe sackt der Arm in die Hängestellung.
 - Am Prüfstand lassen sich Motorstrom und Busleitung trennen, Fehler setzen und eine Nutzlast anhängen.
 
+Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der Physik. Unter Last ließ die Attrappe sonst Sollwerte bis 343 ms liegen, während ihre Physik weiterlief; dann schlug die Überwachung der simulierten Motoren an, obwohl die Sollwerte rechtzeitig gesendet waren. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht, deshalb zwei Einzelthread-Executoren. Der Bus-Thread läuft mit Echtzeit-Vorrang 40, wenn der Prozess das Recht dazu hat.
+
 ## Was sie nicht kann
 
 - Es ist keine Physik-Simulation. Jedes Gelenk wird für sich gerechnet, die Gelenke beeinflussen einander nicht.
@@ -33,7 +35,7 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 | Name | Art | Wirkung |
 | --- | --- | --- |
 | `sim/joint_states` | Thema | wahre Gelenkwinkel der Attrappe |
-| `sim/zustand` | Thema | Betriebsart je Motor und gezählte Nachrichten |
+| `sim/zustand` | Thema | Betriebsart je Motor, gezählte Nachrichten und `verzug_ms`: wie alt die Rahmen vom Bus in den letzten 5 s ankamen, gemessen am Zeitstempel des Treibers |
 | `sim/strom` | Dienst | Motorstrom ein oder aus |
 | `sim/bus` | Dienst | Busleitung verbunden oder getrennt |
 | `sim/nutzlast` | Thema | Masse am Greifpunkt in kg |

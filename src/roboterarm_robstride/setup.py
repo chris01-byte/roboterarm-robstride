@@ -18,5 +18,6 @@ setup(
     description='RobStride-Motoren des Arms: Protokoll, Zuordnung und Lesewerkzeug.',
     license='Nicht festgelegt',
     tests_require=['pytest'],
-    entry_points={'console_scripts': ['lesen = roboterarm_robstride.reader_node:main']},
+    entry_points={'console_scripts': ['lesen = roboterarm_robstride.reader_node:main',
+                                      'waechter = roboterarm_robstride.waechter_node:main']},
 )

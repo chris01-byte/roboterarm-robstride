@@ -8,12 +8,17 @@ Vorher in einem zweiten Fenster starten:
 Dann dieses Skript ausführen. Es prüft der Reihe nach:
 
   1. Der Start gibt keinen Motor frei.
-  2. Erst das ausdrückliche Aktivieren der Hardware gibt frei, der Arm bleibt dabei ruhig.
-  3. Der Bahnregler hält die Stellung.
-  4. Eine Fahrt in die Haltung Bereit kommt an.
-  5. Mit 0,85 kg am Greifpunkt bleibt die Abweichung klein.
-  6. Fällt der Bus aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
-  7. Kommt der Bus zurück, gibt niemand von selbst wieder frei.
+  2. Eine Freigabe am Wächter vorbei, direkt beim controller_manager, scheitert (A4).
+  3. Erst die Freigabe über den Wächter gibt frei, der Arm bleibt dabei ruhig.
+  4. Der Bahnregler hält die Stellung.
+  5. Eine Fahrt in die Haltung Bereit kommt an.
+  6. Mit 0,85 kg am Greifpunkt bleibt die Abweichung klein.
+  7. Ein kurzer Aussetzer am Bus (0,3 s) im Betrieb: Die Motoren gehen über ihre Überwachung in Reset.
+     Der Treiber will sie von selbst wieder freigeben, der Wächter sperrt das und hält alle an (A4).
+  8. Dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
+  9. Fällt der Bus länger aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
+ 10. Kommt der Bus zurück, gibt niemand von selbst wieder frei.
+ 11. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand) endet im Halt.
 
 Es ist kein echter Bus und kein echter Motor beteiligt.
 """
@@ -47,6 +52,9 @@ class Check(Node):
         self.create_subscription(JointState, 'sim/joint_states', lambda m: setattr(self, 'truth', m), 10)
         self.create_subscription(JointState, 'joint_states', lambda m: setattr(self, 'states', m), 10)
         self.create_subscription(String, 'sim/zustand', lambda m: setattr(self, 'zustand', json.loads(m.data)),
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.waechter = None
+        self.create_subscription(String, 'arm/waechter', lambda m: setattr(self, 'waechter', json.loads(m.data)),
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.trajectory = self.create_publisher(JointTrajectory, 'arm_controller/joint_trajectory', 1)
         self.payload = self.create_publisher(Float64, 'sim/nutzlast', 1)
@@ -96,6 +104,41 @@ class Check(Node):
     def modes(self):
         return [self.zustand['betriebsart'][j] for j in JOINTS]
 
+    def release(self):
+        """Freigabe wie durch eine anwesende Person: Hardware über den Wächter, dann der Bahnregler."""
+        result = self.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
+        self.wait(1.0)
+        request = SwitchController.Request(activate_controllers=['arm_controller'],
+                                           strictness=SwitchController.Request.STRICT, timeout=Duration(sec=5))
+        switched = self.call(SwitchController, 'controller_manager/switch_controller', request, timeout=20.0)
+        self.wait(2.0)
+        return result.success, switched.ok and self.controller_state('arm_controller') == 'active'
+
+    def blocked(self):
+        return (self.waechter or {}).get('gesperrt', 0)
+
+
+def interruption(c, service, seconds, what):
+    """Ein kurzer Aussetzer im Betrieb. Erwartet: Halt, Fehler, keine Wiederfreigabe ohne Person."""
+    c.wait(1.0)
+    enables = c.counted(['enable'])
+    blocked = c.blocked()
+    c.ok(c.hardware_state() == 'active' and c.modes() == [2] * 6, 'vorher: Hardware aktiv, alle Motoren in Run')
+    c.call(SetBool, service, SetBool.Request(data=False))
+    time.sleep(seconds)
+    c.call(SetBool, service, SetBool.Request(data=True))
+    c.wait(2.0)
+    c.ok(c.modes() == [0] * 6, f'nach dem {what} sind alle Motoren in Reset', str(c.modes()))
+    state = c.hardware_state()
+    c.ok(state != 'active', 'der Treiber hat aufgegeben und einen Fehler gemeldet', state)
+    c.ok(c.blocked() > blocked, 'der Wächter hat die Wiederfreigabe des Treibers gesperrt',
+         f'{c.blocked() - blocked} Freigabebefehle gesperrt')
+    c.ok(c.counted(['enable']) == enables, 'kein Freigabebefehl kam bei einem Motor an')
+    c.wait(3.0)
+    c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
+    q = c.q_true()
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
+
 
 def fmt(values):
     return ' '.join(f'{v:.1f}' for v in values)
@@ -124,16 +167,29 @@ def main():
     seen = 'keine Nachricht' if c.states is None else fmt(c.q_seen())
     print(f'         Hinweis: joint_states bei inaktiver Hardware: {seen}')
 
-    print('2. Hardware ausdrücklich aktivieren')
+    c.ok(c.waechter is not None and c.waechter['fenster_offen'] is False and c.blocked() == 0,
+         'der Wächter läuft, sein Fenster ist zu', str(c.waechter))
+
+    print('2. Freigabe am Wächter vorbei')
     request = SetHardwareComponentState.Request(name=HARDWARE, target_state=State(id=State.PRIMARY_STATE_ACTIVE, label='active'))
-    result = c.call(SetHardwareComponentState, 'controller_manager/set_hardware_component_state', request, timeout=20.0)
+    result = c.call(SetHardwareComponentState, 'controller_manager/set_hardware_component_state', request, timeout=30.0)
     c.wait(2.0)
-    c.ok(result.ok and c.hardware_state() == 'active', 'Hardware ist aktiv', c.hardware_state())
+    c.ok(not result.ok and c.hardware_state() != 'active', 'die Hardware wird nicht aktiv', c.hardware_state())
+    c.ok(c.modes() == [0] * 6, 'alle Motoren bleiben in Reset', str(c.modes()))
+    c.ok(sum(c.counted(['enable']).values()) == 0 and c.blocked() > 0, 'kein Freigabebefehl kam bei einem Motor an',
+         f'{c.blocked()} gesperrt')
+
+    print('3. Freigabe über den Wächter, wie durch eine Person')
+    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
+    c.wait(2.0)
+    c.ok(result.success and c.hardware_state() == 'active', 'Hardware ist aktiv', f'{c.hardware_state()}, {result.message}')
     c.ok(c.modes() == [2] * 6, 'alle Motoren in Run', str(c.modes()))
+    c.ok(c.waechter['fenster_offen'] is False and c.waechter['durchgelassen'] == 6, 'das Fenster ist wieder zu',
+         f"{c.waechter['durchgelassen']} Freigabebefehle durchgelassen")
     c.ok(max(abs(v) for v in c.q_true()) < 1.0, 'der Arm bleibt beim Freigeben ruhig', fmt(c.q_true()))
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
 
-    print('3. Bahnregler einschalten')
+    print('4. Bahnregler einschalten')
     request = SwitchController.Request(activate_controllers=['arm_controller'], strictness=SwitchController.Request.STRICT,
                                        timeout=Duration(sec=5))
     result = c.call(SwitchController, 'controller_manager/switch_controller', request, timeout=20.0)
@@ -141,24 +197,30 @@ def main():
     c.ok(result.ok and c.controller_state('arm_controller') == 'active', 'Bahnregler ist aktiv')
     c.ok(max(abs(v) for v in c.q_true()) < 1.0, 'der Arm hält die Ruhestellung', fmt(c.q_true()))
 
-    print('4. Fahrt nach Bereit in 8 s')
+    print('5. Fahrt nach Bereit in 8 s')
     msg = JointTrajectory(joint_names=JOINTS)
     msg.points.append(JointTrajectoryPoint(positions=[math.radians(v) for v in BEREIT], velocities=[0.0] * 6,
                                            time_from_start=Duration(sec=8)))
     c.trajectory.publish(msg)
-    fastest = 0.0
+    fastest, late = 0.0, None
     end = time.time() + 11
     while time.time() < end:
         c.wait(0.05)
         fastest = max(fastest, max(abs(v) for v in c.truth.velocity))
+        age = c.zustand.get('verzug_ms')
+        if age and (late is None or age['max'] > late['max']):
+            late = age
     error = max(abs(a - b) for a, b in zip(c.q_true(), BEREIT))
     c.ok(error < 1.0, 'Bereit erreicht', f'ist {fmt(c.q_true())}, größte Abweichung {error:.2f} Grad')
     c.ok(fastest < 0.5, 'kein Gelenk war schneller als 0,5 rad/s', f'{fastest:.2f} rad/s')
+    c.ok(late is not None and late['max'] < 50.0, 'die Sollwerte kommen durch den Wächter rasch an (unter 50 ms)',
+         f"Alter Median {late['median']} ms, 99 % unter {late['p99']} ms, höchstens {late['max']} ms" if late
+         else 'keine Messung')
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
     efforts = [c.truth.effort[c.truth.name.index(n)] for n in JOINTS]
     print(f'         Haltemomente in Nm: {fmt(efforts)}')
 
-    print('5. 0,85 kg am Greifpunkt')
+    print('6. 0,85 kg am Greifpunkt')
     for _ in range(5):
         c.payload.publish(Float64(data=0.85))
         c.wait(0.1)
@@ -170,7 +232,17 @@ def main():
     c.payload.publish(Float64(data=0.0))
     c.wait(1.0)
 
-    print('6. Bus fällt aus')
+    print('7. Kurzer Aussetzer am Bus im Betrieb, 0,3 s')
+    interruption(c, 'sim/bus', 0.3, 'Aussetzer')
+
+    print('8. Kurzer Ausfall des Motorstroms im Betrieb, 0,3 s')
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    interruption(c, 'sim/strom', 0.3, 'Stromausfall')
+
+    print('9. Bus fällt länger aus')
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
     enables_before = c.counted(['enable'])
     c.call(SetBool, 'sim/bus', SetBool.Request(data=False))
     c.wait(8.0)
@@ -180,11 +252,33 @@ def main():
     state = c.hardware_state()
     c.ok(state != 'active', 'der Treiber ist nicht mehr aktiv', state)
 
-    print('7. Bus kommt zurück')
+    print('10. Bus kommt zurück')
     c.call(SetBool, 'sim/bus', SetBool.Request(data=True))
     c.wait(4.0)
     c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
     c.ok(c.counted(['enable']) == enables_before, 'niemand hat von selbst neu freigegeben')
+
+    print('11. Sollwert hinter der Grenze: J1 nach +20 Grad, der Treiber lässt höchstens +13 Grad zu')
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    enables = c.counted(['enable'])
+    start = c.q_true()
+    goal = [math.radians(v) for v in start]
+    goal[0] = math.radians(20.0)
+    msg = JointTrajectory(joint_names=JOINTS)
+    msg.points.append(JointTrajectoryPoint(positions=goal, velocities=[0.0] * 6, time_from_start=Duration(sec=10)))
+    c.trajectory.publish(msg)
+    highest = -90.0
+    end = time.time() + 12
+    while time.time() < end:
+        c.wait(0.05)
+        highest = max(highest, c.q_true()[0])
+    c.ok(highest < 13.5, 'J1 kam nicht über die Grenze des Treibers', f'höchstens {highest:.1f} Grad')
+    state = c.hardware_state()
+    c.ok(state != 'active', 'der Treiber hat den Sollwert abgelehnt und einen Fehler gemeldet', state)
+    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset', str(c.modes()))
+    c.wait(2.0)
+    c.ok(c.counted(['enable']) == enables and c.modes() == [0] * 6, 'niemand hat von selbst neu freigegeben')
 
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
     c.destroy_node()

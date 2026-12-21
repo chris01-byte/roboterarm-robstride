@@ -1,7 +1,8 @@
 """Der Arm in der Simulation: Motor-Attrappe, Treiber robstride_ros2 und Regler.
 
 Beim Start wird kein Motor freigegeben. Die Hardware bleibt inaktiv und der
-Bahnregler bleibt aus, bis jemand beides ausdrücklich einschaltet.
+Bahnregler bleibt aus, bis jemand beides ausdrücklich einschaltet: die Hardware über
+den Dienst arm/freigeben des Wächters, den Bahnregler über den controller_manager.
 Es ist kein echter Bus beteiligt.
 """
 from launch import LaunchDescription
@@ -30,6 +31,8 @@ def generate_launch_description():
         Node(package='roboterarm_sim', executable='attrappe', output='screen',
              parameters=[description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
                                                                         value_type=None)}]),
+        # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
+        Node(package='roboterarm_robstride', executable='waechter', output='screen'),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
         Node(package='controller_manager', executable='ros2_control_node',
              parameters=[description, controllers], output='screen'),

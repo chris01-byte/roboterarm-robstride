@@ -11,7 +11,10 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/joints.py` | Umrechnung zwischen Gelenk und Motor, wie im Treiber `robstride_ros2`. |
 | `roboterarm_robstride/reader.py` | Kern des Lesewerkzeugs. Ohne ROS. |
 | `roboterarm_robstride/reader_node.py` | Das Lesewerkzeug als ROS-Knoten `lesen`. |
+| `roboterarm_robstride/waechter.py` | Kern des Wächters: Freigabebefehle nur während einer Freigabe durch eine Person. Ohne ROS. |
+| `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`. |
 | `test/test_protocol.py` | 43 Prüfungen, ohne ROS und ohne Hardware. |
+| `test/test_waechter.py` | 7 Prüfungen des Wächters, ohne ROS. |
 
 ## Das Lesewerkzeug
 
@@ -24,6 +27,12 @@ ros2 run roboterarm_robstride lesen
 Es sendet nur Lesefragen. Jede ausgehende Nachricht läuft durch eine einzige Sperre, die alles außer „Kennung lesen“ und „Wert lesen“ ablehnt. Ein Test prüft alle 32 Nachrichtenarten gegen diese Sperre. Ein zweiter Test lässt das Werkzeug gegen die Attrappe laufen und zählt dort, was ankommt.
 
 Lesewerkzeug und Treiber laufen nie zugleich, weil sonst zwei Quellen `joint_states` schreiben.
+
+## Der Wächter (A4)
+
+Der Treiber `robstride_ros2` gibt einen Motor, der im Betrieb Run verlässt, von selbst wieder frei; abschalten lässt sich das nicht. Der Wächter steht deshalb zwischen Treiber und Bus. Er reicht jeden Rahmen weiter, nur Freigabebefehle (Typ 3) nicht: Die gehen nur durch, während eine Person über `arm/freigeben` die Hardware freigibt. Kommt einer außerhalb, sperrt er ihn und schickt allen Motoren Halt. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
+
+Er reicht die Rahmen in einem eigenen Thread mit eigenem Executor weiter, mit Echtzeit-Vorrang 50 (Parameter `vorrang`), und prüft nur die Kennung. Ein erster Entwurf mit einem gemeinsamen Mehrthread-Executor kam bei 600 Rahmen je Sekunde nicht nach: 250 ms Verzug, die Motoren fielen über ihre Überwachung aus Run. Jetzt: Median 2 bis 3 ms; in der schweren Greifsimulation meist 4 bis 7 ms, höchstens 45 ms. Sein Zustand meldet dazu `alter_ms`. Befund und Prüfung: [`docs/treiber.md`](../../docs/treiber.md).
 
 ## Vorläufige Werte in `motoren.yaml`
 

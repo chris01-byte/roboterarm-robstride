@@ -76,7 +76,7 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 
 | Skript | Prüft |
 | --- | --- |
-| `ablauf_sim.py` | Start ohne Freigabe, Freigabe in zwei Schritten, Fahrt nach „Bereit“, 0,85 kg Last, Busausfall, kein selbstständiges Wiederfreigeben |
+| `ablauf_sim.py` | Start ohne Freigabe, Freigabe am Wächter vorbei scheitert, Freigabe über den Wächter, Fahrt nach „Bereit“, 0,85 kg Last, kurzer Busaussetzer und kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe, alle halten), Busausfall, Sollwert hinter der Grenze; Verzug durch den Wächter |
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |
@@ -93,6 +93,8 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.1
 | Größte Abweichung mit 0,85 kg | 1,7° |
 | Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
 | Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
+| Alter der Sollwerte bei der Attrappe, durch den Wächter, 20.12.2026 | Median 1,8 ms, 99 % unter 12,5 ms, höchstens 27 ms |
+| Gesperrte Freigabebefehle: am Wächter vorbei, Busaussetzer, Stromausfall | 18, 6, 6 |
 
 | Messwert aus `ablauf_planung.py` | Wert |
 | --- | --- |

@@ -51,6 +51,13 @@
       <param name="clear_faults_on_activate">false</param>
       <param name="set_zero_on_activate">false</param>
       <param name="feedback_timeout_ms">500</param>
+      <!-- A4: Der Treiber sendet an den Wächter (arm_waechter), nicht direkt an den Bus. Der Wächter lässt
+           Freigabebefehle nur durch, während eine Person über arm/freigeben freigibt. -->
+      <param name="can_tx_topic">arm_can/treiber</param>
+      <!-- Die Wiederfreigabe des Treibers ("Run-mode recovery") lässt sich nicht abschalten. Der Wächter sperrt
+           ihre Freigabebefehle und hält alle Motoren an; nach 30 ms gibt der Treiber auf und meldet einen Fehler. -->
+      <param name="run_mode_recovery_timeout_ms">30</param>
+      <param name="run_mode_recovery_retry_interval_ms">30</param>
     </hardware>
     <xacro:motor_joint name="arm_j1"/>
     <xacro:motor_joint name="arm_j2"/>

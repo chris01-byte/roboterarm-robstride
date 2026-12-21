@@ -24,11 +24,11 @@ from pathlib import Path
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
-from controller_manager_msgs.srv import ListControllers, SetHardwareComponentState, SwitchController
-from lifecycle_msgs.msg import State
+from controller_manager_msgs.srv import ListControllers, SwitchController
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
+from std_srvs.srv import SetBool
 from std_msgs.msg import String
 
 from roboterarm_nachmessen import kuenstlich
@@ -67,9 +67,7 @@ class Check(Node):
         return condition
 
     def release(self):
-        request = SetHardwareComponentState.Request(name='RoboterarmRobstride', target_state=State(
-            id=State.PRIMARY_STATE_ACTIVE, label='active'))
-        a = self.call(SetHardwareComponentState, 'controller_manager/set_hardware_component_state', request).ok
+        a = self.call(SetBool, 'arm/freigeben', SetBool.Request(data=True)).success      # über den Wächter (A4)
         time.sleep(1.0)
         request = SwitchController.Request(activate_controllers=['arm_controller'],
                                            strictness=SwitchController.Request.STRICT, timeout=Duration(sec=5))
