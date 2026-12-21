@@ -24,3 +24,40 @@ traegheit_je_kg:
 gelenke:
   anschlag: {solref: [0.002, 1.0], solimp: [0.999, 0.9999, 0.001, 0.5, 2.0], vermerk: Annahme}
   haftreibung: {solref: [0.002, 1.0], solimp: [0.999, 0.9999, 0.001, 0.5, 2.0], vermerk: Annahme}
+
+# ---- M2: Finger, Tisch und Gegenstände ------------------------------------------------------------
+# Reibwert Pad gegen Gegenstand, Steifigkeit je Finger und Massen der Gegenstände stehen in
+# roboterarm_greifer/config/greifer.yaml, Weg und Bogen der Finger in kinematik.py, Tisch und Maße der
+# Gegenstände in roboterarm_planning. Hier nur, was dort fehlt.
+
+# Form der Finger: Konstruktionsmaße aus dem CAD des HomeMy-Repos, hardware/gripper/85mm-xl330/Skripte/
+# greifer_modell.py (PAD_OFF, FING_HALF, FINGER_PTS). Am Druckteil nicht gemessen, deshalb Annahme.
+finger:
+  pad_breite_m: {wert: 0.017, vermerk: Annahme}       # quer zur Greifrichtung, zur Kameraseite
+  pad_dicke_m: {wert: 0.0035, vermerk: Annahme}       # TPU vor dem Finger
+  pad_abstand_m: {wert: 0.0079, vermerk: Annahme}     # Greiffläche innen vom Fingergelenk
+  # Umriss des Fingers um das innere Fingergelenk: [nach außen, nach oben zum Handgelenk]
+  umriss_m: {wert: [[-0.0044, 0.010], [-0.0044, -0.048], [0.0044, -0.048], [0.019, 0.003], [0.019, 0.010]],
+             vermerk: Annahme}
+  aussenlenker_m: {wert: [0.0335, 0.0035], vermerk: Annahme}   # Drehpunkt am Gestell (AO), nur für die Ansicht
+  # 17 g Finger aus PETG und 3 g Pad aus TPU laut Volumen der Druckteile, dazu die halben Lenker mit 6 g
+  masse_kg: {wert: 0.026, vermerk: Annahme}
+  # Ersatzmasse des Antriebs am Fingergelenk (Armatur). Reine Rechengröße: Mit 30 N/mm und 1 ms bleibt die
+  # Eigenfrequenz mal Zeitschritt bei 0,36, unter der Grenze 0,5 aus dem Konzept.
+  ersatzmasse_kg: {wert: 0.2, vermerk: Annahme}
+  daempfungsgrad: {wert: 1.0, vermerk: Annahme}       # aperiodisch, die Spindel schwingt nicht
+
+# Kontakt: MuJoCo friction, solref [Zeitkonstante s, Dämpfungsverhältnis], solimp wie oben.
+kontakt:
+  tisch_reibwert: {wert: 0.4, vermerk: Annahme}       # Gegenstand auf Tisch, auch gegen Boden und Gehäuse
+  drehreibung_m: {wert: 0.005, vermerk: Annahme}      # um die Kontaktnormale, hält den Griff gegen Drehen
+  pad: {solref: [0.004, 1.0], solimp: [0.95, 0.99, 0.001, 0.5, 2.0], vermerk: Annahme}
+  tisch: {solref: [0.004, 1.0], solimp: [0.95, 0.99, 0.001, 0.5, 2.0], vermerk: Annahme}
+  impratio: {wert: 10.0, vermerk: Annahme}            # Reibung härter als die Normalkraft, gegen Schleichen
+  # Durchläufe gegen Schleichen (noslip_iterations, Verfahren "primal" von MuJoCo 4). Die Haftreibung von MuJoCo
+  # gibt sonst nach: Eine Dose im Griff mit 20 N rutschte in 10 s um 0,84 mm, mit impratio 100 noch um 0,08 mm.
+  # Mit 5 Durchläufen sind es 0,0000 mm, und die Rutschgrenze bleibt bei der Regel. 0: aus.
+  noslip: {wert: 5, vermerk: Annahme}
+
+gegenstaende:
+  plaetze_je_art: {wert: 2, vermerk: Annahme}         # so viele Dosen, Becher und Schachteln gibt es im Modell

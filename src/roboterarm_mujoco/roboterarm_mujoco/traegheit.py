@@ -30,17 +30,27 @@ def _rpy(r, p, y):
     return _rot((0, 0, 1), y) @ _rot((0, 1, 0), p) @ _rot((1, 0, 0), r)
 
 
+def quader(a, b, c):
+    """Hauptträgheiten eines vollen Quaders je kg, m²."""
+    return [(b * b + c * c) / 12.0, (a * a + c * c) / 12.0, (a * a + b * b) / 12.0]
+
+
+def zylinder(r, h):
+    """Hauptträgheiten eines vollen Zylinders um z je kg, m²."""
+    quer = (3 * r * r + h * h) / 12.0
+    return [quer, quer, r * r / 2.0]
+
+
 def _koerper(geometry):
     """Volumen und Trägheit je kg um den eigenen Schwerpunkt, in eigenen Achsen. None: keine Form."""
     box = geometry.find('box')
     if box is not None:
         a, b, c = (float(v) for v in box.get('size').split())
-        return a * b * c, np.diag([b * b + c * c, a * a + c * c, a * a + b * b]) / 12.0
+        return a * b * c, np.diag(quader(a, b, c))
     cyl = geometry.find('cylinder')
     if cyl is not None:
         r, h = float(cyl.get('radius')), float(cyl.get('length'))
-        quer = (3 * r * r + h * h) / 12.0
-        return math.pi * r * r * h, np.diag([quer, quer, r * r / 2.0])
+        return math.pi * r * r * h, np.diag(zylinder(r, h))
     sphere = geometry.find('sphere')
     if sphere is not None:
         r = float(sphere.get('radius'))

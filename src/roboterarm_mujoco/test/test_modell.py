@@ -116,9 +116,10 @@ def test_massen_und_reibung_aus_sim_yaml():
 
 def test_jeder_wert_in_mujoco_yaml_traegt_einen_vermerk():
     werte = modell.lade_werte()
-    eintraege = list(werte['traegheit_je_kg'].values()) + list(werte['gelenke'].values())
     assert set(werte['traegheit_je_kg']) == set(SIM['links'])
-    assert all(e['vermerk'] in ('gemessen', 'Annahme') for e in eintraege)
+    ohne = [f'{gruppe}.{name}' for gruppe, eintraege in werte.items() for name, eintrag in eintraege.items()
+            if eintrag.get('vermerk') not in ('gemessen', 'Annahme')]
+    assert ohne == []
 
 
 # ---- Netze und Kontakte -------------------------------------------------------------------------

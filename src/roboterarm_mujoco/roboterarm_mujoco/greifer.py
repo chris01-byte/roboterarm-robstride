@@ -1,0 +1,318 @@
+"""Greifen mit Kontakt: Finger, Tisch und Gegenstände im selben MuJoCo-Modell wie der Arm (M2).
+
+MujocoGreifer ist der Greifer der Attrappe: Servo mit Steuertabelle, Spindel, Stromgrenze und
+Strommessung an der Versorgung stehen unverändert in roboterarm_greifer.attrappe. Ersetzt ist nur, woher
+die Kraft an den Fingern kommt. MuJoCo rechnet sie aus dem Kontakt.
+
+MujocoWelt ist MujocoArm mit Greifer, Tisch, Körper des Roboters und Gegenständen. Die Gegenstände liegen
+auf dem Tisch, werden geschoben, geklemmt, rutschen und kippen von selbst. Es gibt keine Regel, die sie
+festhält. Für das, was welt_node meldet (M3), hat sie dieselben Namen wie Welt der Attrappe.
+"""
+import math
+from dataclasses import dataclass
+
+import mujoco
+import numpy as np
+import yaml
+
+from roboterarm_greifer import kinematik as kin
+from roboterarm_greifer.attrappe import Attrappe, Greifer
+
+from . import modell
+from .arm import MujocoArm
+
+GREIFER_TAKT = 5            # so viele Schritte von 1 ms je Schritt der Spindel, wie die Attrappe mit 200 Hz
+KIPPGRENZE = math.radians(20.0)     # so weit aus der Senkrechten gilt ein Gegenstand als umgefallen
+KONTAKT_N = 0.3             # ab dieser Normalkraft liegt ein Pad an
+ZUG_M_S = 0.25              # so schnell zieht lose() einen Gegenstand aus den Backen
+ZUG_S = 0.02                # Zeitkonstante dieses Zugs
+
+
+def lade_greifer_cfg(path=None):
+    """greifer.yaml, die Quelle für Steifigkeit, Reibwert, Massen und den Servo."""
+    path = path or modell._paket_verzeichnis('roboterarm_greifer') / 'config' / 'greifer.yaml'
+    with open(path, encoding='utf-8') as f:
+        return yaml.safe_load(f)
+
+
+class MujocoGreifer(Greifer):
+    """Servo, Spindel und Gestänge der Attrappe. Die Kraft je Finger setzt MujocoWelt nach jedem Schritt."""
+
+    def __init__(self, cfg, close_dir=1, **kwargs):
+        super().__init__(cfg, close_dir, **kwargs)
+        self.kraft = 0.0            # N je Finger, Mittel beider Finger, aus den Stellern in MuJoCo
+        self.anliegend = 0          # so viele Finger drücken gegen etwas: 0, 1 oder 2
+        self.s_jetzt = self.s()     # Fingerweg in mm zum aktuellen Spindelstand
+
+    def finger_force(self, s=None):
+        """Kraft je Finger, N. Für einen gedachten Fingerweg s wächst sie mit der Steifigkeit der anliegenden
+        Finger. Liegt nichts an, ist sie null: Wo der nächste Gegenstand steht, weiß nur MuJoCo."""
+        if s is None:
+            return self.kraft
+        return max(0.0, self.kraft + self.k * self.anliegend / 2.0 * (self.s_jetzt - s))
+
+    def step(self, dt, now=None):
+        super().step(dt, now)
+        self.s_jetzt = self.s()
+
+
+class ServoAnschluss(Attrappe):
+    """Der Servo am Pseudo-Terminal, ohne eigene Physik: Die rechnet, wer die Welt hält.
+
+    Pakete vom Treiber und Schritte der Physik teilen sich die Sperre lock.
+    """
+
+    def __init__(self, greifer, lock, link=None):
+        self._sperre = lock
+        super().__init__(greifer, link=link)
+
+    @property
+    def lock(self):
+        return self._sperre
+
+    @lock.setter
+    def lock(self, _eigene):
+        """Attrappe legt sich beim Bauen eine eigene Sperre an. Hier gilt die gemeinsame."""
+
+    def _physics(self):
+        """Nichts: MujocoWelt.step rechnet Servo, Spindel und Finger mit."""
+
+
+@dataclass
+class Gegenstand:
+    """Ein Gegenstand der Welt. Lage und Zustand liest MujocoWelt aus MuJoCo."""
+    kind: str
+    name: str
+    koerper: str                    # Name des Körpers im Modell
+    state: str = 'steht'            # steht, gehalten, gefallen, weg
+
+
+class MujocoWelt(MujocoArm):
+    """Arm, Greifer, Szene und Gegenstände in einem Modell. Gleiche Schnittstelle wie FakeArm, dazu greifer."""
+
+    def __init__(self, config, urdf_xml, sim, start=None, werte=None, netze=True, greifer_cfg=None, szene=None):
+        self.greifer_cfg = greifer_cfg or lade_greifer_cfg()
+        if szene is None:
+            from roboterarm_planning import szene as planung
+            szene = planung.load()
+        self.szene = szene
+        self.greifer = MujocoGreifer(self.greifer_cfg, close_dir=self.greifer_cfg['servo']['richtung'])
+        self.objects = {}
+        self.held = None
+        self.changed = True
+        super().__init__(config, urdf_xml, sim, start, werte, netze)
+        m = self.model
+        self._pads = np.array([m.geom(n + '_pad').id for n in modell.FINGER])
+        self._fingergeoms = [{m.geom(n + '_pad').id, m.geom(n + '_ruecken').id} for n in modell.FINGER]
+        self._steller = np.array([m.actuator(n + '_spindel').id for n in modell.FINGER])
+        self._finger_q = np.array([m.jnt_qposadr[m.joint(n + '_s').id] for n in modell.FINGER])
+        self._finger_z = np.array([m.jnt_qposadr[m.joint(n + '_z').id] for n in modell.FINGER])
+        self._padreibung = m.geom_friction[self._pads].copy()
+        self._verliert = None       # beim Verlieren: (Gegenstand, Ende)
+        self._griff = m.body(modell.GREIFPUNKT).id
+        self._lenker = [[k for k in range(m.nbody) if m.body(k).name.startswith(modell.LENKER)
+                         and m.body(k).name.endswith(f'_{f + 1}')] for f in range(2)]
+        self._takt, self._kraftsumme = 0, np.zeros(2)
+        self._s_alt = self._s_neu = self.greifer.s_jetzt
+        self._frei = {}             # Art -> freie Plätze
+        for art, namen in self._namen.items():
+            self._frei[art] = list(namen)
+        for k, name in enumerate(n for namen in self._namen.values() for n in namen):
+            self._parken(name, k)
+        self._finger_setzen()
+        self.aktualisieren()
+
+    def _modell(self, urdf_xml, config, sim, werte, netze):
+        spec, self._namen = modell.baue_welt(urdf_xml, config, sim, self.greifer_cfg, self.szene, kin, werte, netze)
+        return spec.compile()
+
+    # ---- Finger ----------------------------------------------------------------------------------------
+
+    def _finger_setzen(self):
+        """Stellt die Finger ohne Schwung auf den Spindelstand, für den Anfang."""
+        s = self.greifer.s_jetzt
+        self.data.qpos[self._finger_q] = s / 1000.0
+        self.data.qpos[self._finger_z] = kin.pad_shift(s)
+        self.data.ctrl[self._steller] = s / 1000.0
+
+    def _vor_schritt(self, h):
+        if self._takt == 0:
+            self.greifer.step(GREIFER_TAKT * h)
+            self._s_alt, self._s_neu = self._s_neu, self.greifer.s_jetzt
+        # Dazwischen fährt das Ziel gleichmäßig, sonst käme die Kraft in Stufen von mehreren Newton.
+        anteil = (self._takt + 1) / GREIFER_TAKT
+        self.data.ctrl[self._steller] = (self._s_alt + anteil * (self._s_neu - self._s_alt)) / 1000.0
+        if self._verliert is not None:
+            self._herausziehen()
+
+    def _nach_schritt(self, h):
+        self._kraftsumme += -self.data.actuator_force[self._steller]        # positiv: der Finger drückt zu
+        self._takt += 1
+        if self._takt < GREIFER_TAKT:
+            return
+        kraft, self._kraftsumme = self._kraftsumme / GREIFER_TAKT, np.zeros(2)
+        self._takt = 0
+        liegt_an, haelt = self._kontakte()
+        self.greifer.anliegend = int(sum(liegt_an))
+        self.greifer.kraft = float(np.maximum(kraft, 0.0).mean()) if any(liegt_an) else 0.0
+        self._zustaende(haelt)
+
+    def _kontakte(self):
+        """Je Finger, ob er gegen etwas drückt, und welche Gegenstände an beiden Pads anliegen."""
+        d = self.data
+        liegt_an, beruehrt = [False, False], [set(), set()]
+        kraft = np.zeros(6)
+        for i in range(d.ncon):
+            g1, g2 = int(d.contact.geom1[i]), int(d.contact.geom2[i])
+            for f, geoms in enumerate(self._fingergeoms):
+                if g1 in geoms or g2 in geoms:
+                    mujoco.mj_contactForce(self.model, d, i, kraft)
+                    if kraft[0] > 0.0:
+                        liegt_an[f] = True
+                    if kraft[0] > KONTAKT_N:
+                        anderer = g2 if g1 in geoms else g1
+                        beruehrt[f].add(int(self.model.geom_bodyid[anderer]))
+        return liegt_an, beruehrt[0] & beruehrt[1]
+
+    def lenker_stellen(self):
+        """Dreht die Lenker des Greifers passend zum Fingerweg. Nur für die Ansicht, ohne Einfluss auf die Physik."""
+        for k in range(len(modell.FINGER)):
+            s = float(np.clip(1000.0 * self.data.qpos[self._finger_q[k]], kin.S_MIN_MECH, kin.S_STOP))
+            w = (-1 if k == 0 else 1) * modell.lenker_winkel(kin, s)
+            for koerper in self._lenker[k]:
+                self.model.body_quat[koerper] = [math.cos(w / 2), 0.0, math.sin(w / 2), 0.0]
+
+    def fingerkraft(self):
+        """Kraft je Finger im letzten Schritt, N."""
+        return np.maximum(-self.data.actuator_force[self._steller], 0.0)
+
+    def greiflage(self):
+        """Lage des Greifpunkts, 4x4, im Rahmen arm_base_link."""
+        t = np.eye(4)
+        t[:3, :3] = self.data.xmat[self._griff].reshape(3, 3)
+        t[:3, 3] = self.data.xpos[self._griff]
+        return t
+
+    # ---- Gegenstände -----------------------------------------------------------------------------------
+
+    def _adressen(self, koerper):
+        k = self.model.joint(koerper).id
+        return int(self.model.jnt_qposadr[k]), int(self.model.jnt_dofadr[k])
+
+    def _parken(self, koerper, k=0):
+        a, v = self._adressen(koerper)
+        self.data.qpos[a:a + 3] = modell.parkplatz(k)
+        self.data.qpos[a + 3:a + 7] = [1.0, 0.0, 0.0, 0.0]
+        self.data.qvel[v:v + 6] = 0.0
+        self.model.body_gravcomp[self.model.body(koerper).id] = 1.0
+        self.model.geom_rgba[self.model.geom(koerper).id, 3] = 0.0
+
+    def place(self, placements):
+        """Neue Gegenstände, [Art, Name, x, y, Drehung] und auf Wunsch die Unterkante. Alle alten sind weg."""
+        self._verloren()
+        alle = [n for namen in self._namen.values() for n in namen]
+        for k, name in enumerate(alle):
+            self._parken(name, k)
+        self._frei = {art: list(namen) for art, namen in self._namen.items()}
+        self.objects, self.held = {}, None
+        for p in placements:
+            art, name, x, y, drehung = p[:5]
+            unten = float(p[5]) if len(p) > 5 else self.szene.table_top_z
+            if not self._frei.get(art):
+                raise ValueError(f'kein Platz im Modell für {art} {name}, siehe plaetze_je_art in mujoco.yaml')
+            koerper = self._frei[art].pop(0)
+            a, _v = self._adressen(koerper)
+            self.data.qpos[a:a + 3] = [float(x), float(y), unten + self.szene.objects[art]['hoehe'] / 2]
+            self.data.qpos[a + 3:a + 7] = [math.cos(drehung / 2), 0.0, 0.0, math.sin(drehung / 2)]
+            self.model.body_gravcomp[self.model.body(koerper).id] = 0.0
+            self.model.geom_rgba[self.model.geom(koerper).id, 3] = 1.0
+            self.objects[name] = Gegenstand(art, name, koerper)
+        self.changed = True
+        self.aktualisieren()
+
+    def lage(self, name):
+        """Lage eines Gegenstands, 4x4: Ursprung in der Mitte, z entlang seiner Achse."""
+        k = self.model.body(self.objects[name].koerper).id
+        t = np.eye(4)
+        t[:3, :3], t[:3, 3] = self.data.xmat[k].reshape(3, 3), self.data.xpos[k]
+        return t
+
+    def neigung(self, name):
+        """Winkel der Achse gegen die Senkrechte, rad."""
+        return math.acos(min(1.0, abs(float(self.lage(name)[2, 2]))))
+
+    def unterkante(self, name):
+        """Höhe des tiefsten Punkts, m."""
+        o, t = self.objects[name], self.lage(name)
+        form = self.szene.objects[o.kind]
+        achse = t[2, :3]                                     # z-Anteile der Körperachsen
+        if form['form'] == 'zylinder':
+            halb = form['hoehe'] / 2 * abs(achse[2]) + form['durchmesser'] / 2 * math.hypot(achse[0], achse[1])
+        else:
+            halb = (form['tiefe'] * abs(achse[0]) + form['breite'] * abs(achse[1]) + form['hoehe'] * abs(achse[2])) / 2
+        return float(t[2, 3] - halb)
+
+    def _zustaende(self, haelt):
+        """steht, gehalten, gefallen oder weg, aus der Lage und den Kontakten."""
+        self.held = None
+        for o in self.objects.values():
+            if o.state == 'weg':
+                continue
+            k = self.model.body(o.koerper).id
+            if self.data.xpos[k][2] < self.szene.floor_z - 0.5:
+                neu = 'weg'                                   # neben dem Boden ins Leere gefallen
+                self._parken(o.koerper, k)
+            elif k in haelt:
+                neu, self.held = 'gehalten', o.name
+            elif self.neigung(o.name) > KIPPGRENZE or self.unterkante(o.name) < self.szene.table_top_z - 0.01:
+                neu = 'gefallen'
+            else:
+                neu = 'steht'
+            if neu != o.state:
+                o.state, self.changed = neu, True
+
+    def listing(self):
+        """Wie Welt.listing der Attrappe: [Art, Name, x, y, Drehung, Unterkante]."""
+        out = []
+        for o in self.objects.values():
+            if o.state == 'weg':
+                continue
+            t = self.lage(o.name)
+            out.append([o.kind, o.name, round(float(t[0, 3]), 5), round(float(t[1, 3]), 5),
+                        round(math.atan2(t[1, 0], t[0, 0]), 5), round(self.unterkante(o.name), 5)])
+        return out
+
+    def held_mass(self):
+        """Masse des gehaltenen Gegenstands. Er hängt wirklich an den Fingern, als Nutzlast zählt er nicht."""
+        return float(self.greifer_cfg['attrappe']['massen_kg'][self.objects[self.held].kind]) if self.held else 0.0
+
+    def lose(self, sekunden=0.5):
+        """Fehlerfall für Prüfungen: Der gehaltene Gegenstand rutscht wirklich heraus.
+
+        So lange haben die Pads keine Reibung, und ein leichter Zug in Anfahrrichtung holt ihn aus den Backen.
+        Ohne den Zug rutschte er nach kleinem Hub nur auf den Tisch und klemmte dort weiter zwischen ihnen.
+        """
+        if not self.held:
+            return False
+        self._verloren()
+        self.model.geom_friction[self._pads] = 0.0
+        self._verliert = (self.objects[self.held], self.time + sekunden)
+        return True
+
+    def _herausziehen(self):
+        o, ende = self._verliert
+        if self.time >= ende or o.state == 'weg':
+            self._verloren()
+            return
+        _a, v = self._adressen(o.koerper)
+        vorn = self.greiflage()[:3, 2]
+        fehlt = max(0.0, ZUG_M_S - float(self.data.qvel[v:v + 3] @ vorn))
+        self.data.qfrc_applied[v:v + 3] = self.model.body(o.koerper).mass[0] * fehlt / ZUG_S * vorn
+
+    def _verloren(self):
+        """Beendet das Verlieren: kein Zug mehr, die Pads greifen wieder."""
+        if self._verliert is not None:
+            _a, v = self._adressen(self._verliert[0].koerper)
+            self.data.qfrc_applied[v:v + 3] = 0.0
+            self.model.geom_friction[self._pads] = self._padreibung
+            self._verliert = None

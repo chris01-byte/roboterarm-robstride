@@ -26,7 +26,7 @@ class MujocoInstabil(RuntimeError):
 class MujocoArm(FakeArm):
     def __init__(self, config, urdf_xml, sim, start=None, werte=None, netze=True):
         super().__init__(config, urdf_xml, sim, start)
-        self.model = modell.baue_modell(urdf_xml, config, sim, werte, netze)
+        self.model = self._modell(urdf_xml, config, sim, werte, netze)
         self.data = mujoco.MjData(self.model)
         ids = [self.model.joint(j.name).id for j in self.joints]
         self._qadr = np.array([self.model.jnt_qposadr[i] for i in ids])
@@ -37,6 +37,17 @@ class MujocoArm(FakeArm):
         self._nutzlast_gesetzt = 0.0
         self._in_mujoco()
         mujoco.mj_forward(self.model, self.data)
+
+    # Drei Stellen für greifer.MujocoWelt, das mehr in dasselbe Modell nimmt.
+
+    def _modell(self, urdf_xml, config, sim, werte, netze):
+        return modell.baue_modell(urdf_xml, config, sim, werte, netze)
+
+    def _vor_schritt(self, h):
+        """Vor jedem mj_step von h Sekunden, die Gelenkmomente stehen schon."""
+
+    def _nach_schritt(self, h):
+        """Nach jedem mj_step."""
 
     def _in_mujoco(self):
         """q und qd sind der Zustand, wie bei FakeArm. Von außen gesetzte Werte gelten so auch hier."""
@@ -93,11 +104,13 @@ class MujocoArm(FakeArm):
             for k, (joint, motor) in enumerate(zip(self.joints, self.motors)):
                 motor.torque = motor.drive_torque()
                 self.data.qfrc_applied[self._dadr[k]] = joint.joint_effort(motor.torque)
+            self._vor_schritt(h)
             mujoco.mj_step(self.model, self.data)
             if self.data.warning[mujoco.mjtWarning.mjWARN_BADQACC].number:
                 raise MujocoInstabil(f'MuJoCo instabil bei t = {self.time:.3f} s')
             self.q[:] = self.data.qpos[self._qadr]
             self.qd[:] = self.data.qvel[self._dadr]
             self._sync_motors()
+            self._nach_schritt(h)
         self.model.opt.timestep = self._zeitschritt
         return out if self.bus_connected else []
