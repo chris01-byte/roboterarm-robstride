@@ -263,3 +263,105 @@ Während M1 lief, kamen drei Commits nach `main`: das Körpermodell aus A9 (b305
 ### Frage an die Person
 
 Darf `mujoco/m1-arm` nach `main`, als Vorspulen ohne Zusammenführungscommit? Der Zweig sitzt auf dem heutigen `main` (`d6c5b60`). Er macht `main` im Gleichtakt nicht schlechter: Dort scheitert die Freigabe auf diesem Rechner schon ohne ihn.
+
+## M2: Greifer, Tisch und Gegenstände
+
+Stand: 21.12.2026, Zweig `mujoco/m2-greifer` von `main` mit Commit ce4cc44. T6 bis T11 bestehen. Damit ist M2 nach Abschnitt 6 fertig. Zwei Abweichungen vom Konzept warten auf die Zustimmung der Person (1 und 2 unten).
+
+### Was gemacht ist
+
+| Commit | Inhalt |
+| --- | --- |
+| 8bbd95a | Finger, Szene und Gegenstände in `modell.py`, `greifer.py` mit `MujocoGreifer` und `MujocoWelt`, `pruefstand.py`, neue Werte in `mujoco.yaml`, Prüfungen T6 bis T11 |
+| 57aa6a4 | Vorführung `ros2 run roboterarm_mujoco vorfuehrung`, Ansicht in eigener Datei, README |
+
+- **Ein Modell:** `MujocoWelt(MujocoArm)` rechnet Arm, Finger, Tisch, Körper des Roboters und Gegenstände zusammen. Boden, Tisch und Körper kommen aus `roboterarm_planning.szene.load()`.
+- **Servo und Spindel bleiben in Python.** `MujocoGreifer(Greifer)` ersetzt nur die Quelle der Fingerkraft. `need` ist geerbt und rechnet mit ihr. Der Schritt der Spindel läuft wie in der Attrappe mit 200 Hz, dazwischen fährt das Ziel der Finger gleichmäßig.
+- **Der echte Treiber greift damit.** `homemy_gripper` fährt am Pseudo-Terminal zur Referenz, greift ins Leere, greift die Dose und verliert sie. Er meldet jedes Mal das Richtige.
+- **Nichts außerhalb des eigenen Pakets ist geändert,** nur `CURRENT_STATE.md`, der Masterplan, `.gitignore` und dieser Bericht.
+
+### Prüfungen
+
+| Nr. | Prüfung | Grenze | Ergebnis |
+| --- | --- | --- | --- |
+| T6 | Halten mit 20 N je Finger, 10 s | über 30 mm Hub, unter 1 mm und 2° | Dose, Becher und Schachtel: vom Schließen an 0,012 mm und höchstens 0,004°, davon in den 10 s höchstens 0,002 mm. Hub 34 bis 37 mm. Bestanden. |
+| T7 | Rutschgrenze | hält 1,5-fach, rutscht 0,5-fach, Grenze ±20 % | Dose 3,22 N statt 3,27 N, siehe unten. Bestanden. |
+| T8 | Schieben zur Mitte | kippt nicht | auf 0,03 mm in der Mitte, Neigung höchstens 0,02°. Dose mit 12 statt 15 mm, siehe Abweichung 1. |
+| T9 | Leer schließen | Treiber meldet „leer“ | `empty`, Pad an Pad auf 0,03 mm. Bestanden. |
+| T10 | Zwei gleiche Läufe | 1e-9 | Unterschied 0. Bestanden. |
+| T11 | Strom bei 20 N | 10 % | 335,5 mA, die Regel-Attrappe 335,4 mA. Bestanden. |
+| T5 | `ablauf_sim.py` mit `physik:=mujoco`, `gleichtakt:=false` | alle Schritte | noch einmal gelaufen, weil sich `arm.py` und `bus_node.py` geändert haben: „alles in Ordnung“ nach 108 s |
+
+`colcon test-result`: 368 Prüfungen, 0 Fehler, 0 Fehlschläge, 0 übersprungen. `pytest` im Hauptordner: 366 bestanden.
+
+**T7: Rutschgrenze je Finger,** auf 0,2 % eingegrenzt:
+
+| Gegenstand | Regel m·g / (2·µ) | gefunden | 0,5-fach | 1,5-fach |
+| --- | --- | --- | --- | --- |
+| Dose, 0,40 kg | 3,270 N | 3,219 N (98,4 %) | rutscht 27 mm | hält, 0,02 mm |
+| Becher, 0,25 kg | 2,044 N | 2,009 N (98,3 %) | rutscht 28 mm | hält, 0,01 mm |
+| Schachtel, 0,20 kg | 1,635 N | 1,668 N (102,0 %) | rutscht 29 mm | hält, 0,01 mm |
+
+Mit 20 N je Finger hat die Dose also gut die sechsfache Sicherheit gegen Rutschen im Stand. Wie viel davon beim Fahren bleibt, zeigt M4.
+
+**T11 mit dem echten Treiber:** Er stellt für 20 N 427 mA ein und schätzt 20,0 N. Wirklich drücken die Finger mit 22,8 N, an der Regel-Attrappe mit 22,6 N. Der Unterschied zu 20 N kommt also aus dem noch nicht kalibrierten Kraftmodell des Treibers, nicht aus MuJoCo.
+
+### Kontakt: was eingestellt ist und warum
+
+Die Haftreibung von MuJoCo gibt etwas nach. Mit den Startwerten aus dem Konzept kroch die Dose im Griff. Gemessen mit 20 N je Finger und 0,40 kg:
+
+| Einstellung | beim Heben | in 10 s Halten |
+| --- | --- | --- |
+| `impratio` 10 | 0,122 mm, 0,20° | 0,838 mm |
+| `impratio` 100 | 0,012 mm, 0,03° | 0,084 mm |
+| `impratio` 10, härteres `solimp` (0,99/0,999) | 0,023 mm, 0,05° | 0,164 mm |
+| `impratio` 100, härteres `solimp` | 0,006 mm, 0,01° | 0,016 mm |
+| `impratio` 10, `solref` 2 ms, härteres `solimp` | 0,012 mm, 0,03° | 0,082 mm |
+| `impratio` 10, 5 Durchläufe `noslip`, bisheriges Verfahren | 0,008 mm, 0,00° | 0,016 mm |
+| **`impratio` 10, 5 Durchläufe `noslip`, Verfahren „primal“** | **0,007 mm, 0,00°** | **0,000 mm** |
+
+Genommen ist die letzte Zeile. Das Konzept erlaubt `noslip_iterations`, wenn das Schleichen bleibt. Das Verfahren „primal“ ist neu in MuJoCo 4.
+
+- **Zeitschritt:** 1 ms reicht. Mit 0,5 ms liegt die Rutschgrenze der Dose bei 98,6 statt 98,4 % der Regel.
+- **Härte:** `solref` 4 ms, das Vierfache des Zeitschritts. Drei stehende Gegenstände wandern in 10 s unter 0,2 µm und sinken 2 µm ein.
+- **Finger:** Ersatzmasse 0,2 kg. Eigenfrequenz mal Zeitschritt ist 0,36, unter der Grenze 0,5.
+- **Rechenzeit:** Arm, Greifer, Tisch und drei Gegenstände laufen beim Greifen mit dem 18-Fachen der Echtzeit. T15 fordert für M3 das Dreifache.
+
+### Abweichungen vom Konzept
+
+1. **T8: Dose 12 mm statt 15 mm neben der Mitte.**
+   - 15 mm gehen geometrisch nicht. Die Dose hat 65 mm, ganz offen sind die Backen 91 mm auseinander. Neben der Dose bleiben höchstens 13 mm, bei der üblichen Öffnung von 85 mm nur 10 mm. Bei 15 mm stieße der Finger beim Anfahren auf die Dose.
+   - Geprüft sind die Dose mit 12 mm nach beiden Seiten bei 91 mm Öffnung und die Schachtel mit 15 mm bei 85 mm.
+   - Zustimmung der Person offen.
+2. **Verlieren: die Pads ohne Reibung und dazu ein leichter Zug nach vorn.**
+   - Das Konzept schlägt vor, nur die Reibung für 0,2 s auf null zu setzen. `ablauf_greifen.py` hebt aber nur 30 mm. Die 115 mm hohe Dose rutscht dann auf den Tisch und klemmt dort weiter zwischen den Backen. Der Treiber meldet zu Recht keinen Verlust.
+   - Jetzt zieht `lose()` den Gegenstand zusätzlich mit 0,25 m/s aus den Backen, höchstens 0,5 s lang. Danach steht er vor den Fingern, sie schließen weiter, und der Treiber meldet nach 0,3 s selbst „verloren“.
+   - Zustimmung der Person offen.
+3. **Hub in T6:** Kommandiert sind 40 mm, damit es wirklich über 30 mm werden. Der Arm gibt unter 0,4 kg etwa 6 mm nach.
+4. **Vorführung vorgezogen.** Das Fenster mit Greifer sieht das Konzept für M3 vor. Die Person wollte sehen, was passiert. `vorfuehrung` braucht kein ROS und schreibt mit `--video` auch eine Datei.
+
+### Befunde
+
+- **Der Treiber merkt nicht, wenn ein Gegenstand beim Anheben abrutscht.** Er erkennt einen Verlust nur daran, dass die Finger 3 mm weiter zugehen.
+  - Nachgestellt: Dose 30 mm gehoben, dann die Reibung für 0,2 s weggenommen. Sie rutscht auf den Tisch und steht dort zwischen den Backen. Der Treiber meldet auch nach 5 s „gegriffen“.
+  - Erst als der Arm auf 120 mm hob und die Pads über die Dose hinausfuhren, gingen die Finger zu, und er meldete „verloren“.
+  - Der Treiber am echten Greifer rechnet genauso. Der Ablauf hebt nur 30 mm, dort fiele es also nicht auf.
+  - Vorschlag für C6: nach dem Greifen höher heben, als der Gegenstand über die Pads ragt, oder mit der Handkamera nachsehen.
+- **Der Kollisionsquader der Hand im URDF füllt den Raum zwischen den Backen.** Für MoveIt ist das vorsichtig und richtig. In MuJoCo stößt er nicht an, an seiner Stelle stehen die Finger.
+- **Kippen stimmt mit der Rechnung überein.** Um die untere Kante gestoßen, fällt die Dose ab 5,4 rad/s. In MuJoCo bleibt sie mit dem 0,9-Fachen stehen und fällt mit dem 1,1-Fachen.
+- **Das Netz der Hand zeigt den Greifer starr und halb offen.** Für die Ansicht zerlegt `modell.py` es beim Start in Hand, zwei Finger und vier Lenker. Eine Prüfung belegt, dass die sichtbaren Finger auf den Kontaktkörpern liegen.
+
+### Annahmen, die am echten Greifer zu messen sind
+
+- Reibwert der Pads 0,6 und Steifigkeit 30 N/mm je Finger, beide aus `greifer.yaml`.
+- Reibwert des Tischs 0,4, Drehreibung 0,005 m, Masse der Finger 26 g, Maße der Pads aus der Konstruktion.
+- Die Pads sind glatte Quader ohne ihre Querrillen, die Gegenstände starr und voll. Eine echte Dose gibt nach, und ihr Schwerpunkt liegt vielleicht nicht in der Mitte.
+
+### Offene Punkte
+
+- Zustimmung zu den Abweichungen 1 und 2. Aus M1 sind T4 und `grasp_point` noch offen.
+- Nächste Stufe: M3 mit dem gemeinsamen Knoten `welt_node`, `physik:=mujoco` in den Startdateien und `ablauf_greifen.py`.
+
+### Frage an die Person
+
+Darf `mujoco/m2-greifer` nach `main`, als Vorspulen ohne Zusammenführungscommit?
