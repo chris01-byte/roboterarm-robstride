@@ -24,7 +24,7 @@ import test_model as tm  # noqa: E402
 COLORS = ['#8a949c', '#2a78d6', '#0d7c8c', '#eb6834', '#7a5cc7', '#2e9e5b', '#c0407a']
 INK, MUTED, BODY = '#131a1f', '#5d6a74', '#131a1f'
 POSES = [('Null und Ruhe', [0, 0, 0, 0, 0, 0], 'stromlos, Kamera innen'),
-         ('Kamera vorn', [0, 0, 0, 0, 90, 0], 'J5 = +90°'),
+         ('Kamera vorn', [0, 0, 0, 50, 90, 0], 'J4 = 50°, J5 = +90°'),
          ('Wie gezeichnet', [0, 0, 0, 0, -90, 0], 'J5 = −90°, Kamera hinten'),
          ('Bereit', [0, 35, 0, 90, 90, -20], '0 / 35 / 0 / 90 / 90 / −20')]
 # view: (title, screen-right axis, depth axis with sign, left label, right label)

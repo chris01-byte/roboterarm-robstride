@@ -68,10 +68,20 @@ Die Haltungen stehen im SRDF `src/roboterarm_moveit_config/config/roboterarm.srd
 | Haltung | Name im SRDF | J1 bis J6 in Grad | Wofür |
 | --- | --- | --- | --- |
 | Ruhe | `ruhe` | 0, 0, 0, 0, 0, 0 | stromlos hängen, fahren |
-| Kamera vorn | `kamera_vorn` | 0, 0, 0, 0, 90, 0 | Zwischenhalt |
+| Kamera vorn | `kamera_vorn` | 0, 0, 0, 50, 90, 0 | Zwischenhalt zwischen Ruhe und Tragen oder Bereit |
 | Tragen | `tragen` | 0, 0, 0, 90, 90, 0 | mit Gegenstand fahren, nicht am Tisch |
 | Bereit | `bereit` | 0, 35, 0, 90, 90, −20 | vor der Arbeit am Tisch |
 | Tragen am Tisch | `tragen_am_tisch` | −55, 88, 134, 107, 161, 41 | nach dem Anheben, solange der Roboter am Tisch steht |
+
+Aus der Ruhe hebt der Arm erst J4 auf 50° an und dreht dann J5 auf 90°, zurück umgekehrt (Entscheidung vom 21.12.2026). J5 dreht sich nie, solange der Arm hängt: Die Finger stehen offen bis 7 cm nach jeder Seite und streifen dann die Glocke des Roboters, auch bei der schlankeren Glocke. Am HomeMy bleiben mit offenem Greifer:
+
+| Schritt | Abstand zum Körper | Abstand zum Tisch |
+| --- | --- | --- |
+| J4 heben | 10 mm, das ist der Abstand der Ruhe selbst | 11 cm |
+| J5 drehen | 18 mm | 9 cm |
+| „Kamera vorn“ | 40 mm | 9 cm |
+
+Bis zum 21.12.2026 stand J4 in „Kamera vorn“ auf 0°. Dort hätte MoveIt die Haltung abgelehnt.
 
 Regeln am Tisch, entschieden am 20.12.2026:
 

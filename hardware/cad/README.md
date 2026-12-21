@@ -42,7 +42,7 @@ Der Greifpunkt ist die Mitte zwischen den Greifpads bei z −689,03. Er liegt 0,
 
 Der Arm hängt, die Backen sind halb offen mit 42,9 mm zwischen den Pads. Die Kamera sitzt am Roboter hinten am Greifer und blickt an den Fingern entlang nach unten, um 12° zur Greifermitte geneigt.
 
-Das ist nicht die Nullstellung. In der Nullstellung sitzt die Kamera innen, zum Roboter hin. Die gezeichnete Stellung entspricht J5 = −90°, „Kamera vorn“ liegt bei J5 = +90°. Siehe [`contracts/gelenke.md`](../../contracts/gelenke.md).
+Das ist nicht die Nullstellung. In der Nullstellung sitzt die Kamera innen, zum Roboter hin. Die gezeichnete Stellung entspricht J5 = −90°, „Kamera vorn“ liegt bei J5 = +90° und J4 = 50°. Siehe [`contracts/gelenke.md`](../../contracts/gelenke.md).
 
 ## Abstützlagerung
 

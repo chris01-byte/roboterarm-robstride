@@ -359,6 +359,8 @@ def test_the_checker_passes_the_example_and_leaves_the_environment_as_it_was(pru
     assert len(bericht['gruppen']['feste Haltungen']) == 5
     assert len(bericht['gruppen']['Kalibrierlagen']) == 24
     assert not any('ruhe:' in h for h in bericht['hinweise']), 'die Ruhe hängt mit Absicht nah am Körper'
+    for gruppe in bericht['gruppen'].values():
+        assert all(z['umriss_mm'] > 0.0 for z in gruppe.values()), 'MoveIt plant alle Haltungen, auch mit offenem Greifer'
     assert szene.KOERPER_ENV not in os.environ
 
 
@@ -372,6 +374,40 @@ def test_the_checker_finds_a_body_part_in_the_way(pruefer, tmp_path, capsys):
     assert pruefer.main([str(path), '--ohne-arbeit']) == 1
     out = capsys.readouterr().out
     assert 'FEHLER feste Haltungen, ruhe: arm_link1 berührt koerper_im_weg' in out
+
+
+def test_the_checker_sees_the_open_gripper_like_moveit(pruefer, tmp_path, capsys):
+    import yaml
+    # vor den Fingern der hängenden Hand: dort sind nur die ganz offenen Finger, nicht die halb offenen
+    raw = yaml.safe_load(BEISPIEL.read_text(encoding='utf-8'))
+    raw['koerper'].append({'name': 'fingerweite', 'von': [0.055, -0.27, 0.36], 'bis': [0.065, -0.25, 0.40]})
+    path = tmp_path / 'fingerweite.yaml'
+    path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding='utf-8')
+    assert pruefer.main([str(path), '--ohne-arbeit']) == 1
+    out = capsys.readouterr().out
+    assert 'FEHLER feste Haltungen, ruhe: Umriss von arm_link6 berührt koerper_fingerweite' in out
+    assert 'ruhe: arm_link6 berührt' not in out
+
+
+@pytest.fixture(scope='module')
+def body_gap(geometry, pruefer):
+    """Kleinster Abstand der Kollisionskörper (Greifer offen, wie MoveIt) zum Beispielkörper, in m, Winkel in Grad."""
+    boxen = pruefer.koerper_boxen(szene.load())
+    punkte = pruefer.umriss(geometry)
+    kugeln = pruefer._umkugel(punkte)
+    return lambda *q: pruefer.naechster(geometry, punkte, boxen, deg(*q), kugeln)[0]
+
+
+def test_from_rest_j4_lifts_first_and_then_j5_turns(body_gap):
+    way = [(0, 0, 0, j4, 0, 0) for j4 in range(0, 51, 5)] + [(0, 0, 0, 50, j5, 0) for j5 in range(0, 91, 5)] + \
+          [(0, 0, 0, j4, 90, 0) for j4 in range(50, 91, 5)]
+    assert min(body_gap(*q) for q in way) >= 0.009, 'nirgends näher als in der Ruhe selbst (10 mm)'
+    assert body_gap(0, 0, 0, 50, 90, 0) >= 0.015, 'in Kamera vorn; die Beispielglocke steht vorn bis x 0,20 m heraus'
+
+
+def test_turning_j5_while_the_arm_hangs_would_touch_the_bell(body_gap):
+    assert body_gap(0, 0, 0, 0, 90, 0) <= 0.0, 'so stand Kamera vorn bis zum 21.12.2026'
+    assert body_gap(0, 0, 0, 25, 45, 0) <= 0.0, 'auch J4 und J5 zusammen zu bewegen hilft nicht'
 
 
 def test_the_checker_refuses_a_faulty_file_with_2(pruefer, tmp_path, capsys):

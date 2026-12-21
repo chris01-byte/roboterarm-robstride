@@ -25,7 +25,7 @@ SEED = 7
 # named poses in degrees, J1..J6, see contracts/gelenke.md
 POSES = {
     'ruhe': [0, 0, 0, 0, 0, 0],
-    'kamera_vorn': [0, 0, 0, 0, 90, 0],
+    'kamera_vorn': [0, 0, 0, 50, 90, 0],
     'tragen': [0, 0, 0, 90, 90, 0],
     'bereit': [0, 35, 0, 90, 90, -20],
     'tragen_am_tisch': [-55, 88, 134, 107, 161, 41],

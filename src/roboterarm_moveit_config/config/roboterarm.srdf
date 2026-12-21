@@ -20,7 +20,7 @@
     <joint name="arm_j1" value="0.000000"/>
     <joint name="arm_j2" value="0.000000"/>
     <joint name="arm_j3" value="0.000000"/>
-    <joint name="arm_j4" value="0.000000"/>
+    <joint name="arm_j4" value="0.872665"/>
     <joint name="arm_j5" value="1.570796"/>
     <joint name="arm_j6" value="0.000000"/>
   </group_state>

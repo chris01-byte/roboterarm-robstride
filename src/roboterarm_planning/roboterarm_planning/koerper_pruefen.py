@@ -2,13 +2,19 @@
 
     python3 -m roboterarm_planning.koerper_pruefen <koerpermodell.yaml> [--arm rechts] [--hub 0] [--json bericht.json]
 
-Prüft das Format und den kleinsten Abstand zwischen der Oberfläche des Arms und dem Körper in:
+Prüft das Format und den kleinsten Abstand zwischen Arm und Körper in:
   feste Haltungen   aus der SRDF
   Kalibrierlagen    aus roboterarm_kalibrierung/config/lagen_wand.yaml
   Arbeit am Tisch   Suchblicke, nähere Blicke, Griffe und Vorgriffe vor einer Dose auf dem Tisch der Prüfszene
 
-Eine Berührung ist ein Fehler (Rückgabe 1). Unter 3 cm gibt es einen Hinweis, außer in der Ruhe: Dort hängt der
-Arm mit Absicht nah am Körper. arm_base_link zählt nicht, er ist am Körper befestigt.
+Jede Haltung zählt zweimal:
+  Oberfläche        die Netze der Glieder, genau, der Greifer halb offen wie im Armmodell
+  Umriss            die Kollisionskörper des URDF, mit denen MoveIt plant: der Greifer ganz offen, bis 7 cm je Seite.
+                    Berührt der Umriss, plant MoveIt weder hin noch weg.
+
+Eine Berührung ist ein Fehler (Rückgabe 1). Bei der Arbeit am Tisch gilt das nur für die Oberfläche: Griffe, deren
+Umriss anstößt, lässt MoveIt aus, der Bericht zählt sie. Unter 3 cm gibt es einen Hinweis, außer in der Ruhe: Dort
+hängt der Arm mit Absicht nah am Körper. arm_base_link zählt nicht, er ist am Körper befestigt.
 """
 import argparse
 import json
@@ -16,6 +22,7 @@ import math
 import os
 import sys
 import xml.etree.ElementTree as ET
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +32,8 @@ from . import koerper, szene
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 NAH = 0.03
+TISCH = 'Arbeit am Tisch'
+RASTER = 0.003          # Punktabstand auf den Kollisionskörpern: der Umriss ist auf 2 mm genau
 SRC = Path(__file__).resolve().parents[2]       # src/ im Quellbaum
 
 
@@ -50,32 +59,83 @@ def kalibrierlagen():
     return {f'lage_{i + 1}': [math.radians(v) for v in lage['gelenke_deg']] for i, lage in enumerate(raw['lagen'])}
 
 
-def arbeit_am_tisch(world):
-    """Suchblicke, nähere Blicke, Griffe und Vorgriffe vor einer Dose an Stellen auf dem Tisch."""
+def flaeche(kind, dim, n=RASTER):
+    """Punkte auf der Oberfläche eines Kollisionskörpers im Raster n: Quader (Kanten) oder Zylinder (Radius, Länge)."""
+    def raster(half):
+        return np.append(np.arange(-half, half, n), half)
+    if kind == 'box':
+        out = []
+        for k in range(3):
+            i, j = (m for m in range(3) if m != k)
+            a, b = np.meshgrid(raster(dim[i] / 2), raster(dim[j] / 2), indexing='ij')
+            for side in (-1, 1):
+                p = np.zeros((a.size, 3))
+                p[:, i], p[:, j], p[:, k] = a.ravel(), b.ravel(), side * dim[k] / 2
+                out.append(p)
+        return np.vstack(out)
+    if kind != 'cylinder':
+        raise ValueError(f'unbekannter Kollisionskörper {kind}')
+    radius, length = dim[0], dim[1]
+    phi = np.linspace(0.0, 2 * math.pi, max(12, math.ceil(2 * math.pi * radius / n)), endpoint=False)
+    ring = np.column_stack([np.cos(phi), np.sin(phi)])
+    z = raster(length / 2)
+    r = np.append(np.arange(0.0, radius, n), radius)
+    side = np.column_stack([np.repeat(ring * radius, len(z), axis=0), np.tile(z, len(phi))])
+    disc = np.vstack([ring * q for q in r])
+    return np.vstack([side] + [np.column_stack([disc, np.full(len(disc), s * length / 2)]) for s in (-1, 1)])
+
+
+def umriss(geometry):
+    """Punkte auf den Kollisionskörpern je Glied, im Rahmen des Glieds."""
+    return {link: np.vstack([flaeche(kind, np.atleast_1d(dim)) @ r.T + t for r, t, (kind, dim) in bodies])
+            for link, bodies in geometry.bodies.items() if bodies}
+
+
+_WELT = None            # je Prozess eine Prüfwelt für die Arbeit am Tisch
+
+
+def _welt_bauen(hub):
+    global _WELT
+    from roboterarm_nachmessen import kuenstlich
+    _WELT = kuenstlich.World(hub=hub)
+
+
+def arbeit_am_tisch(hub):
+    """Suchblicke, nähere Blicke, Griffe und Vorgriffe vor einer Dose an Stellen auf dem Tisch, auf mehreren Kernen."""
+    stellen = [(hx, hy) for hx in np.arange(0.06, 0.27, 0.05) for hy in np.arange(-0.22, 0.13, 0.05)]
+    out = {}
+    with ProcessPoolExecutor(min(8, os.cpu_count() or 1), initializer=_welt_bauen, initargs=(hub,)) as pool:
+        for haltungen in pool.map(_tischstelle, stellen):
+            out.update(haltungen)
+    return out
+
+
+def _tischstelle(stelle):
+    """Haltungen für eine Stelle: hx hinter der Tischkante, hy zur Seite."""
     from roboterarm_nachmessen import blick
     from roboterarm_planning import griff
+    hx, hy = stelle
+    world = _WELT
     sc = world.scene
     seeds = [np.radians(s) for s in blick.SEEDS_DEG]
     out = {}
-    for hx in np.arange(0.06, 0.27, 0.05):
-        for hy in np.arange(-0.22, 0.13, 0.05):
-            x, y = sc.table_front_x + hx, hy
-            where = f'{hx * 100:.0f}/{hy * 100:+.0f} cm'
-            q, _ = blick.find_view(world, [x, y, sc.table_top_z + 0.06], blick.FIRST_LOOK,
-                                   extra=[blick.unknown_volume((x, y), sc.table_top_z)])
-            if q is not None:
-                out[f'suchblick {where}'] = list(q)
-                q2, _ = blick.find_view(world, [x, y, sc.table_top_z + 0.05], blick.SECOND_LOOK, start=q)
-                if q2 is not None:
-                    out[f'naeher {where}'] = list(q2)
-            for g in griff.candidates((x, y), sc.table_top_z + 0.0575)[:7]:
-                for target, tag in ((g.position, 'griff'), (g.pre, 'vorgriff')):
-                    t = np.eye(4)
-                    t[:3, :3] = g.rotation
-                    t[:3, 3] = target
-                    qq = world.arm.ik(t, 'grasp', seeds)
-                    if qq is not None:
-                        out[f'{tag} {where} {g.yaw_deg:+d}/{g.pitch_deg}'] = list(qq)
+    x, y = sc.table_front_x + hx, hy
+    where = f'{hx * 100:.0f}/{hy * 100:+.0f} cm'
+    q, _ = blick.find_view(world, [x, y, sc.table_top_z + 0.06], blick.FIRST_LOOK,
+                           extra=[blick.unknown_volume((x, y), sc.table_top_z)])
+    if q is not None:
+        out[f'suchblick {where}'] = list(q)
+        q2, _ = blick.find_view(world, [x, y, sc.table_top_z + 0.05], blick.SECOND_LOOK, start=q)
+        if q2 is not None:
+            out[f'naeher {where}'] = list(q2)
+    for g in griff.candidates((x, y), sc.table_top_z + 0.0575)[:7]:
+        for target, tag in ((g.position, 'griff'), (g.pre, 'vorgriff')):
+            t = np.eye(4)
+            t[:3, :3] = g.rotation
+            t[:3, 3] = target
+            qq = world.arm.ik(t, 'grasp', seeds)
+            if qq is not None:
+                out[f'{tag} {where} {g.yaw_deg:+d}/{g.pitch_deg}'] = list(qq)
     return out
 
 
@@ -87,16 +147,42 @@ def abstand(punkte, lo, hi):
     return float(d.min())
 
 
-def naechster(geometry, koerper_boxen, q):
-    """(Abstand, Glied, Körperteil) für die Haltung q."""
-    best = (math.inf, '', '')
-    for link, pts in geometry.world_points(dict(zip(JOINTS, q))).items():
+def _umkugel(punkte):
+    """Je Glied Mitte und Radius einer Kugel um seine Punkte, im Rahmen des Glieds."""
+    out = {}
+    for link, pts in punkte.items():
+        mitte = (pts.min(axis=0) + pts.max(axis=0)) / 2
+        out[link] = (mitte, float(np.linalg.norm(pts - mitte, axis=1).max()))
+    return out
+
+
+def naechster(geometry, punkte, boxen, q, kugeln=None):
+    """(Abstand, Glied, Körperteil) für die Haltung q. punkte: je Glied Punkte in seinem Rahmen.
+
+    Zuerst die Paare, deren Umkugeln am nächsten liegen; ein Paar, das nach der Umkugel nicht näher sein
+    kann als das bisher nächste, rechnet nicht mehr.
+    """
+    kugeln = kugeln or _umkugel(punkte)
+    poses = geometry.poses(dict(zip(JOINTS, q)))
+    paare = []
+    for link in punkte:
         if link.endswith('base_link'):
             continue
-        for name, lo, hi in koerper_boxen:
-            d = abstand(pts, lo, hi)
-            if d < best[0]:
-                best = (d, link, name)
+        r, t = poses[link]
+        mitte, radius = kugeln[link]
+        c = r @ mitte + t
+        for name, lo, hi in boxen:
+            paare.append((abstand(c[None], lo, hi) - radius, link, name, lo, hi))
+    best, welt = (math.inf, '', ''), {}
+    for unten, link, name, lo, hi in sorted(paare, key=lambda x: x[0]):
+        if unten >= best[0]:
+            break
+        if link not in welt:
+            r, t = poses[link]
+            welt[link] = punkte[link] @ r.T + t
+        d = abstand(welt[link], lo, hi)
+        if d < best[0]:
+            best = (d, link, name)
     return best
 
 
@@ -114,30 +200,65 @@ def pruefen(pfad, arm='rechts', hub=0.0, arbeit=True):
             os.environ[szene.KOERPER_ENV] = vorher
 
 
+def ecke_im_umriss(geometry, boxen, q):
+    """(Glied, Körperteil), wenn eine Ecke eines Quaders in einem Kollisionskörper steckt, sonst None.
+
+    Ein Teil, das ganz in der Hand verschwindet, berührt keinen Punkt ihrer Oberfläche.
+    """
+    poses = geometry.poses(dict(zip(JOINTS, q)))
+    for name, lo, hi in boxen:
+        ecken = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        for link, teile in geometry.bodies.items():
+            if link.endswith('base_link'):
+                continue
+            r, t = poses[link]
+            lokal = (ecken - t) @ r
+            for rb, tb, (kind, dim) in teile:
+                p = (lokal - tb) @ rb
+                if kind == 'box':
+                    drin = np.all(np.abs(p) <= np.array(dim) / 2, axis=1)
+                else:
+                    drin = (np.hypot(p[:, 0], p[:, 1]) <= dim[0]) & (np.abs(p[:, 2]) <= dim[1] / 2)
+                if drin.any():
+                    return link, name
+    return None
+
+
+def koerper_boxen(scene):
+    """Die Quader des Körpers in der Szene: (Name, untere Ecke, obere Ecke) im Armrahmen."""
+    return [(b.name, np.array(b.center) - np.array(b.size) / 2, np.array(b.center) + np.array(b.size) / 2)
+            for b in scene.obstacles if b.name.startswith('koerper_')]
+
+
 def _pruefen(pfad, modell, arm, hub, arbeit):
     from roboterarm_nachmessen import kuenstlich
     world = kuenstlich.World(hub=hub)
-    scene = szene.load(koerper=pfad, arm=arm, hub=hub)
-    boxen = []
-    for body in scene.obstacles:
-        if body.name.startswith('koerper_'):
-            half = np.array(body.size) / 2
-            boxen.append((body.name, np.array(body.center) - half, np.array(body.center) + half))
+    boxen = koerper_boxen(szene.load(koerper=pfad, arm=arm, hub=hub))
     gruppen = {'feste Haltungen': feste_haltungen(), 'Kalibrierlagen': kalibrierlagen()}
     if arbeit:
-        gruppen['Arbeit am Tisch'] = arbeit_am_tisch(world)
+        gruppen[TISCH] = arbeit_am_tisch(hub)
+    netz, um = world.geometry.points, umriss(world.geometry)
+    kugeln_netz, kugeln_um = _umkugel(netz), _umkugel(um)
     bericht = {'datei': str(pfad), 'roboter': modell.roboter, 'arm': arm, 'hub': hub, 'gruppen': {},
                'fehler': [], 'hinweise': []}
     for gruppe, haltungen in gruppen.items():
         zeilen = {}
         for name, q in haltungen.items():
-            d, link, teil = naechster(world.geometry, boxen, q)
-            zeilen[name] = {'abstand_mm': round(d * 1000, 1), 'glied': link, 'teil': teil,
+            genau = naechster(world.geometry, netz, boxen, q, kugeln_netz)
+            offen = naechster(world.geometry, um, boxen, q, kugeln_um)
+            drin = ecke_im_umriss(world.geometry, boxen, q) if offen[0] > 0.0 else None
+            if drin:
+                offen = (0.0, *drin)
+            zeilen[name] = {'abstand_mm': round(genau[0] * 1000, 1), 'glied': genau[1], 'teil': genau[2],
+                            'umriss_mm': round(offen[0] * 1000, 1), 'umriss_glied': offen[1], 'umriss_teil': offen[2],
                             'gelenke_deg': [round(math.degrees(v), 1) for v in q]}
-            if d <= 0.0:
-                bericht['fehler'].append(f'{gruppe}, {name}: {link} berührt {teil}')
-            elif d < NAH and name != 'ruhe':
-                bericht['hinweise'].append(f'{gruppe}, {name}: {link} {d * 1000:.0f} mm vor {teil}')
+            if genau[0] <= 0.0:
+                bericht['fehler'].append(f'{gruppe}, {name}: {genau[1]} berührt {genau[2]}')
+            elif offen[0] <= 0.0 and gruppe != TISCH:
+                bericht['fehler'].append(f'{gruppe}, {name}: Umriss von {offen[1]} berührt {offen[2]}, '
+                                         'mit offenem Greifer, so plant MoveIt nicht')
+            elif genau[0] < NAH and name != 'ruhe':
+                bericht['hinweise'].append(f'{gruppe}, {name}: {genau[1]} {genau[0] * 1000:.0f} mm vor {genau[2]}')
         bericht['gruppen'][gruppe] = zeilen
     return bericht
 
@@ -149,10 +270,18 @@ def zusammenfassung(bericht):
             lines.append(f'  {gruppe}: keine')
             continue
         name, z = min(zeilen.items(), key=lambda kv: kv[1]['abstand_mm'])
-        lines.append(f"  {gruppe}: {len(zeilen)}, kleinster Abstand {z['abstand_mm']:.0f} mm "
+        lines.append(f"  {gruppe}: {len(zeilen)}, Oberfläche mindestens {z['abstand_mm']:.0f} mm "
                      f"({name}: {z['glied']} vor {z['teil']})")
+        frei = {n: v for n, v in zeilen.items() if v['umriss_mm'] > 0.0}
+        if frei:
+            name, z = min(frei.items(), key=lambda kv: kv[1]['umriss_mm'])
+            lines.append(f"    Umriss wie MoveIt, Greifer offen: mindestens {z['umriss_mm']:.0f} mm "
+                         f"({name}: {z['umriss_glied']} vor {z['umriss_teil']})")
+        if gruppe == TISCH and len(frei) < len(zeilen):
+            lines.append(f'    {len(zeilen) - len(frei)} davon lässt MoveIt aus, dort stößt der Umriss an')
     lines += [f'  FEHLER {f}' for f in bericht['fehler']] + [f'  Hinweis {h}' for h in bericht['hinweise']]
-    lines.append('Ergebnis: ' + ('in Ordnung' if not bericht['fehler'] else f"{len(bericht['fehler'])} Berührungen"))
+    n = len(bericht['fehler'])
+    lines.append('Ergebnis: ' + ('in Ordnung' if not n else '1 Berührung' if n == 1 else f'{n} Berührungen'))
     return '\n'.join(lines)
 
 

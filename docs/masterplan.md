@@ -127,7 +127,7 @@ Für A4 steht seit dem 20.12.2026 die Softwareseite der Sicherheitskette in der 
 
 Für A7 ist seit dem 20.12.2026 `homemy_gripper` aus dem HomeMy-Repo der Treiber, angebunden in `src/roboterarm_greifer` und an der Attrappe des Servos geprüft. Der echte Servo ist noch nicht gelesen. A7 und A9 können neben Abschnitt B laufen. Die Kalibrierung braucht weder Greifer noch Bahnplanung, nur feste, vorab geprüfte Lagen.
 
-Für A9 kommt der Körper des Roboters seit dem 21.12.2026 aus dem Roboter-Repo, als Körpermodell im Format 1 ([`contracts/koerpermodell.md`](../contracts/koerpermodell.md)). Das HomeMy-Modell besteht die Prüfung mit `koerper_pruefen` ohne Berührung. Am knappsten ist „Kamera vorn“ mit 1 mm zur Glocke. Mit hängendem Arm darf der Hub in Ruhe höchstens 5 cm sinken, in „Kamera vorn“ gar nicht.
+Für A9 kommt der Körper des Roboters seit dem 21.12.2026 aus dem Roboter-Repo, als Körpermodell im Format 1 ([`contracts/koerpermodell.md`](../contracts/koerpermodell.md)). Das HomeMy-Modell besteht die Prüfung mit `koerper_pruefen` ohne Berührung, auch mit offenem Greifer. Am knappsten ist die Ruhe selbst mit 10 mm zur Glocke. Der Hub darf in Ruhe höchstens 5 cm sinken, in „Kamera vorn“ höchstens 15 cm.
 
 Das Testgerüst aus A1 läuft seit dem 21.12.2026 im Gleichtakt: Die Motor-Attrappe gibt die Uhr vor, alle Knoten und Ablaufprüfungen laufen in Simulationszeit, bis auf Wächter und Greifer. Auf einem ausgelasteten Rechner läuft die Simulation langsamer, aber nicht mehr falsch.
 

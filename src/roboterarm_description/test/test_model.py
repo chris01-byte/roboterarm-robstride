@@ -24,7 +24,7 @@ ZERO = dict.fromkeys(JOINTS, 0.0)
 # Haltungen aus der Armprüfung, in Grad
 POSES_DEG = {
     'ruhe': [0, 0, 0, 0, 0, 0],
-    'kamera_vorn': [0, 0, 0, 0, 90, 0],
+    'kamera_vorn': [0, 0, 0, 50, 90, 0],
     'kamera_aussen': [0, 0, 0, 0, 180, 0],
     'fahren': [0, 0, 0, 30, 90, 0],
     'tragen': [0, 0, 0, 90, 90, 0],

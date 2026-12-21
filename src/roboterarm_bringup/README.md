@@ -83,7 +83,7 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |
 | `ablauf_greifen.py` | C5: eine Dose an einem Platz, zehnmal von Ruhe aus nachmessen, zustellen, mit 20 N je Finger schließen, 30 mm heben, tragen, absetzen, loslassen, Ruhe. Danach zwei Fehlerfälle: Dose vor dem Schließen weg, Dose rutscht nach dem Anheben heraus. Startet mit `greifen_sim.launch.py`, dauert etwa 15 Minuten. |
-| `ablauf_planung.py` | Ruhe nach Bereit und zurück, Griffkarte an 30 Stellen, Ablehnungen, ein ganzer Griff mit Absetzen und Rückkehr nach Ruhe. Startet mit `planung_sim.launch.py`, dauert etwa 6 Minuten. |
+| `ablauf_planung.py` | Ruhe nach Bereit und zurück, „Kamera vorn“ mit erst J4, dann J5, Griffkarte an 30 Stellen, Ablehnungen, ein ganzer Griff mit Absetzen und Rückkehr nach Ruhe. Startet mit `planung_sim.launch.py`, dauert etwa 6 Minuten. |
 
 Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.12 und `dynamixel_sdk` 4.1.0: alle sechs ohne Fehler.
 

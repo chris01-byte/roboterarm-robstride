@@ -16,7 +16,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
-| `test/test_planung.py` | 45 Prüfungen, ohne ROS. |
+| `test/test_planung.py` | 48 Prüfungen, ohne ROS. |
 
 ## Szene und Körpermodell
 
@@ -32,16 +32,21 @@ Ein Körpermodell prüfen:
 python3 -m roboterarm_planning.koerper_pruefen <datei> [--arm rechts] [--hub 0] [--ohne-arbeit] [--json bericht.json]
 ```
 
-Es nennt je Haltung den kleinsten Abstand zwischen Arm und Körper. Eine Berührung ist ein Fehler (Rückgabe 1), ein fehlerhaftes Modell gibt 2. Unter 3 cm gibt es einen Hinweis, außer in der Ruhe, die mit Absicht nah am Körper hängt. Mit Arbeit am Tisch dauert es etwa 2,5 Minuten, ohne etwa 10 Sekunden.
+Es nennt je Haltung zwei Abstände zum Körper: die genaue Oberfläche des Arms mit halb offenem Greifer wie im Armmodell, und den Umriss, mit dem MoveIt plant, mit ganz offenem Greifer. Der offene Greifer reicht bis 7 cm nach jeder Seite. Eine Berührung ist ein Fehler (Rückgabe 1), ein fehlerhaftes Modell gibt 2. Unter 3 cm genauem Abstand gibt es einen Hinweis, außer in der Ruhe, die mit Absicht nah am Körper hängt. Mit Arbeit am Tisch dauert es auf vier Kernen etwa eine halbe Minute, ohne etwa eine Sekunde.
 
 Das HomeMy-Modell liegt im HomeMy-Repo unter `hardware/arm-body-model/homemy.yaml`. Am 21.12.2026, Hub ganz oben:
-- **Feste Haltungen:** 5, keine Berührung, am knappsten „Kamera vorn“ mit 1 mm zur Glocke.
-- **Kalibrierlagen:** 24, mindestens 36 mm.
-- **Arbeit am Tisch:** 258 Haltungen, mindestens 27 mm.
+
+| Haltungen | Zahl | genaue Oberfläche | Umriss wie MoveIt, Greifer offen |
+| --- | --- | --- | --- |
+| Feste Haltungen | 5 | 11 mm, die Hand vor der Glocke in Ruhe | 10 mm, dieselbe Stelle |
+| Kalibrierlagen | 24 | 36 mm | 20 mm |
+| Arbeit am Tisch | 258 | 27 mm | 20 mm |
 
 Auch `ablauf_planung.py` besteht mit diesem Modell (`ROBOTERARM_KOERPER` gesetzt): 22 von 30 Stellen greifbar wie mit dem Beispiel, der ganze Griff fährt frei.
 
-Mit hängendem Arm darf der Hub kaum sinken: in Ruhe höchstens 5 cm, in „Kamera vorn“ gar nicht. „Tragen“, „Bereit“ und „Tragen am Tisch“ bleiben über den ganzen Hub mindestens 36 mm frei.
+Zwei Regeln folgen daraus, beide mit offenem Greifer gerechnet:
+- **Hub:** In Ruhe darf er höchstens 5 cm sinken, in „Kamera vorn“ höchstens 15 cm. „Tragen“, „Bereit“ und „Tragen am Tisch“ sind über den ganzen Hub frei.
+- **Hand an der Glocke:** Solange der Arm hängt, dreht sich J5 nie. Aus der Ruhe hebt der Arm erst J4 auf 50°, dann dreht J5 nach „Kamera vorn“ ([`contracts/gelenke.md`](../../contracts/gelenke.md)). `ablauf_planung.py` fährt das und prüft, dass MoveIt die falschen Wege ablehnt.
 
 Vorn mittig an der Säule sitzt das Gehäuse des Unitree L2, den HomeMy am 20.12.2026 beschlossen hat. Im Beispiel ist es ein Quader von 85 × 90 × 90 mm um Gehäuse und Kuppel, 0,915 bis 1,005 m hoch. Er ragt bis 0,215 m vor die Robotermitte, die Säule endet bei 0,138 m. Keine feste Haltung, keine der 24 Kalibrierlagen und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Von zufälligen Haltungen träfen ihn 0,8 %, um diese plant MoveIt herum. Im HomeMy-Modell ist der Quader mit dem 20°-Keil größer: bis 0,230 m vor die Mitte, 0,915 bis 1,015 m hoch.
 

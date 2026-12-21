@@ -37,7 +37,7 @@ Ein Beispiel nach den Maßen des HomeMy liegt in [`roboterarm_planning/config/ko
 
 ## Prüfen
 
-`python3 -m roboterarm_planning.koerper_pruefen <datei>` prüft eine Datei gegen den Arm: das Format, die festen Haltungen aus der SRDF, die 24 Kalibrierlagen und Suchblicke und Griffe am Tisch. Es nennt den kleinsten Abstand je Haltung. Eine Berührung ist ein Fehler. Unter 3 cm meldet es einen Hinweis; die Ruhe hängt mit Absicht nah am Körper.
+`python3 -m roboterarm_planning.koerper_pruefen <datei>` prüft eine Datei gegen den Arm: das Format, die festen Haltungen aus der SRDF, die 24 Kalibrierlagen und Suchblicke und Griffe am Tisch. Jede Haltung zählt zweimal: mit der genauen Oberfläche des Arms, der Greifer halb offen wie im Armmodell, und mit den Kollisionskörpern, mit denen MoveIt plant, der Greifer ganz offen. Es nennt je Haltung beide Abstände. Eine Berührung ist ein Fehler, denn mit den Kollisionskörpern plant MoveIt dann weder hin noch weg; nur Griffe am Tisch, die MoveIt auslässt, zählt es bloß. Unter 3 cm genauem Abstand meldet es einen Hinweis; die Ruhe hängt mit Absicht nah am Körper.
 
 ## Rückfallweg
 

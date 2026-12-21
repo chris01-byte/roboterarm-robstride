@@ -10,6 +10,8 @@ Person tun würde, und prüft:
 
   1. Ruhe nach Bereit und zurück: Pilz lehnt die gerade Fahrt ab, weil sie den Tisch
      trifft. OMPL findet einen Weg, der Arm fährt genau diese Bahn.
+     Dazu „Kamera vorn“ als Zwischenhalt: J5 im Hängen zu drehen lehnt MoveIt ab, auch
+     zusammen mit J4. Erst J4 heben, dann J5 drehen geht gerade, und genauso zurück.
   2. Griffkarte: für eine Dose an 30 Stellen auf dem Tisch Vorgriff, Anfahrt und
      Anheben planen, jeweils aus Ruhe, nur rechnen.
   3. Ablehnungen: Ziel im Tisch, Ziel außer Reichweite, Ziel hinter einer Gelenkgrenze.
@@ -49,6 +51,9 @@ from roboterarm_sim import uhr
 HARDWARE = 'RoboterarmRobstride'
 RUHE = [0.0] * 6
 BEREIT = [math.radians(v) for v in (0, 35, 0, 90, 90, -20)]
+UNTERARM_VOR = [math.radians(v) for v in (0, 0, 0, 50, 0, 0)]
+KAMERA_VORN = [math.radians(v) for v in (0, 0, 0, 50, 90, 0)]       # SRDF, contracts/gelenke.md
+J5_IM_HAENGEN = [math.radians(v) for v in (0, 0, 0, 0, 90, 0)]
 BEYOND_EDGE = (0.05, 0.12, 0.19, 0.26, 0.33, 0.40)
 LATERAL = (-0.25, -0.15, -0.05, 0.05, 0.15)
 
@@ -182,6 +187,15 @@ def main():
     back, pilz = p.joints(RUHE, start=p.start(c.q_true()))
     drive('Bereit nach Ruhe', back)
     report['fahrt'] = {'hin': repr(there), 'zurueck': repr(back), 'geschwindigkeit': c.check_speed()}
+
+    print('1b. Kamera vorn als Zwischenhalt: erst J4, dann J5')
+    for text, goal in (('J5 im Hängen zu drehen', J5_IM_HAENGEN), ('J4 und J5 zugleich zu bewegen', KAMERA_VORN)):
+        refused, _ = p.joints(goal, start=RUHE, fallback=False)
+        c.ok(not refused.ok, f'Pilz lehnt es ab, {text}', repr(refused))
+    for name, goal in (('J4 heben', UNTERARM_VOR), ('J5 drehen', KAMERA_VORN), ('J5 zurück', UNTERARM_VOR), ('J4 senken', RUHE)):
+        leg, _ = p.joints(goal, start=p.start(c.q_true()), fallback=False)
+        if not drive(f'Kamera vorn, {name}', leg):
+            break
 
     print('2. Griffkarte für eine Dose, aus Ruhe, nur gerechnet')
     reachable, surprises = 0, []
