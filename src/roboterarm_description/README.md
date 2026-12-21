@@ -96,7 +96,6 @@ Die endgültigen Werte legen die Meilensteine A4 und A5 fest.
 - Das Modell hat keine Massen. Für Bahnplanung und Anzeige reicht das, für eine Physik-Simulation nicht.
 - Die Finger sind fest in halb offener Stellung gezeichnet, Spalt 42,5 mm. Die Öffnung meldet der Greifer-Treiber auf `greifer/zustand`. Bewegliche Finger im Modell fehlen noch.
 - Die Kameralage ist der Wert aus dem CAD. Die echte Lage liefert die Kalibrierung.
-- Die Gelenkgrenzen sind am CAD V1.0 noch nicht nachgeprüft.
 - Kabel, Stecker und Schraubenköpfe sind nicht in den Kollisionskörpern.
 - Roboterkörper, Tisch und Anbaulage fehlen. Sie kommen aus dem Roboter-Repo und mit A9.
 - Die Abnahme von A3 steht noch aus: Der von Hand bewegte Arm muss sich am Bildschirm mit dem echten decken. Dafür braucht es den gebauten Arm und den Lesetreiber.
