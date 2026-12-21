@@ -98,14 +98,19 @@ M0 bringt nur diesen Bericht. Vorschlag: Er geht zusammen mit M1 nach `main`. So
 
 ## M1: Arm in MuJoCo hinter der CAN-Attrappe
 
-Stand: 21.12.2026. T1 bis T5 bestehen, und ohne `physik` ist alles wie vorher grün. Damit ist M1 nach Abschnitt 6 fertig. Zwei Abweichungen vom Konzept warten noch auf die Zustimmung der Person (1 und 3 unten).
+Stand: 21.12.2026. T1 bis T5 bestehen, und ohne `physik` ist alles wie vorher grün. Damit ist M1 nach Abschnitt 6 fertig. Zwei Abweichungen vom Konzept warten noch auf die Zustimmung der Person (1 und 3 unten). Nach dem Rebase auf `main` mit dem Gleichtakt gilt das auf diesem Rechner nach der Wanduhr (`gleichtakt:=false`). Im Gleichtakt scheitert hier schon die Freigabe, auch ohne MuJoCo, siehe unten.
 
 ### Was gemacht ist
 
 | Commit | Inhalt |
 | --- | --- |
-| 49dff1d | Paket `roboterarm_mujoco`: `modell.py` baut das Modell zur Laufzeit über MjSpec, `arm.py` mit `MujocoArm(FakeArm)`, `traegheit.py`, `config/mujoco.yaml`, Prüfungen T1 bis T4. Einzelheiten in der README des Pakets. |
-| bcf7981 | Haken in `fake_bus_node.py`, Programm `attrappe_mujoco`, Startargument `physik` in `sim.launch.py` und den `*_sim.launch.py` |
+| bfb0a27 | Bericht M0 |
+| 2115af6 | Paket `roboterarm_mujoco`: `modell.py` baut das Modell zur Laufzeit über MjSpec, `arm.py` mit `MujocoArm(FakeArm)`, `traegheit.py`, `config/mujoco.yaml`, Prüfungen T1 bis T4. Einzelheiten in der README des Pakets. |
+| 154c823 | Haken in `fake_bus_node.py`, Programm `attrappe_mujoco`, Startargument `physik` in `sim.launch.py` und den `*_sim.launch.py` |
+| 60652d0 | Bericht M1, `CURRENT_STATE.md`, Masterplan |
+| f07eb6d | Ansicht mit `ansicht:=true` |
+
+Die Commits liegen nach einem Rebase auf `main` (`d6c5b60`, Gleichtakt). Vor dem Rebase hießen sie 3af7e4c, 49dff1d, bcf7981 und 2d6ed76. Der alte Stand liegt lokal als Zweig `backup/mujoco-m1-vor-rebase`.
 
 - **Der Haken:** `ARM = FakeArm` als Klassenattribut, und `main()` nimmt die Knotenklasse. Sonst ändert sich an diesem Knoten nichts.
 - **`physik`:**
@@ -168,6 +173,45 @@ Höchste Drehzahl je Gelenk beim Fall ohne Strom (T4), in rad/s:
 
 Jeweils 1 s mit Freigabe gehalten, dann Strom aus. Gerechnet mit den Trägheitstensoren aus `mujoco.yaml`, anders als im Rauchtest.
 
+### Rebase auf `main`: A9 und Gleichtakt
+
+Während M1 lief, kamen drei Commits nach `main`: das Körpermodell aus A9 (b305c97, 888c735) und der Gleichtakt (d6c5b60). Der Zweig ist darauf neu aufgesetzt.
+
+- **Überschneidungen:** `fake_bus_node.py`, die fünf Startdateien, `CURRENT_STATE.md` und der Masterplan.
+  - In `fake_bus_node.py` steht jetzt beides, der Gleichtakt und der Haken.
+  - Die Startdateien reichen `gleichtakt` und `physik` durch. Auch `attrappe_mujoco` bekommt `gleichtakt` und `use_sim_time: False`.
+  - Im Gleichtakt ruft dessen Schleife `MujocoArm.step(dt)` auf wie bei der Attrappe. Eine eigene Uhr braucht `MujocoArm` nicht.
+- **Im Gleichtakt scheitert auf diesem Rechner die Freigabe, mit beiden Physiken gleich.**
+  - Beim Aktivieren meldet der Treiber „Motor enable confirmation attempt 1/3“ bis „3/3 failed“ und dann „Not all motors entered Run mode“.
+  - Danach scheitert alles, was einen laufenden Regler braucht: `ablauf_sim` mit 19 Fehlschlägen, dazu `planung`, `nachmessen`, `kalibrierung` und `greifen`.
+  - Auf dem reinen `main` (`d6c5b60`) ohne die Commits dieses Zweigs zeigt sich derselbe Fehler. Er liegt also nicht an MuJoCo.
+  - Vermutung, nicht geprüft: Ein Teil des Treibers bewertet die Rahmen nach der Wanduhr, die Attrappe stempelt sie im Gleichtakt mit Simulationszeit. Der Gleichtakt gehört nicht zu diesem Auftrag.
+- **Nach der Wanduhr (`gleichtakt:=false`) bestehen alle Ablaufprüfungen** auf dem neu aufgesetzten Zweig:
+
+| Prüfung | Physik | Dauer | Ergebnis |
+| --- | --- | --- | --- |
+| `ablauf_sim.py` | Attrappe | 108 s | alles in Ordnung |
+| `ablauf_sim.py` (T5) | MuJoCo | 108 s | alles in Ordnung |
+| `ablauf_lesen.py` | Attrappe | 13 s | alles in Ordnung |
+| `ablauf_planung.py` | Attrappe | 223 s | alles in Ordnung |
+| `ablauf_nachmessen.py` | Attrappe | 380 s | alles in Ordnung |
+| `ablauf_kalibrierung.py` | Attrappe | 264 s | alles in Ordnung |
+| `ablauf_greifen.py` | Attrappe | 916 s | 10 von 10 Griffen, beide Fehlerfälle erkannt |
+
+`colcon test-result`: 341 Prüfungen, 0 Fehler, 0 Fehlschläge, 0 übersprungen. Darin sind die neuen Prüfungen aus A9 und Gleichtakt.
+
+### Ansicht
+
+`ros2 launch roboterarm_bringup sim.launch.py physik:=mujoco ansicht:=true` öffnet den passiven Viewer von MuJoCo (f07eb6d). Das Konzept sieht ihn für M3 vor. Er ist vorgezogen, weil die Person den Arm sehen wollte.
+
+- **Eigener Faden:** Das Fenster hat eine eigene Kopie des Zustands und frischt in einem eigenen Faden 30-mal je Sekunde auf. Die Physik wartet nie auf das Zeichnen.
+  - In der ersten Fassung lief `sync()` im Executor der Physik. Mit langsamem Zeichnen scheiterten dann zwei Schritte von `ablauf_sim.py`: eine Spitze von 5,1 rad/s und in Schritt 11 keine Fahrt nach Bereit.
+- **Grafikkarte nötig:** Am 21.12.2026 wurde der NVIDIA-Treiber um 17:43 aktualisiert, der Rechner lief aber noch mit dem alten Kernelmodul.
+  - Dann zeichnet Mesa in Software (llvmpipe). Das kostete 1364 % CPU, der Bildschirm war nicht mehr bedienbar, und der Lauf wurde abgebrochen.
+  - Seitdem nimmt die Ansicht ohne Grafikkarte höchstens vier Fäden.
+  - Nach dem Neustart zeichnet die RTX 3090, und der Knoten braucht 30 bis 40 % CPU.
+- **Ergebnis mit Fenster:** Mit offenem Fenster auf der Grafikkarte bestand `ablauf_sim.py` alle 13 Schritte mit denselben Werten: 0,36 rad/s, 1,79° mit Last, Sollwerte im Median 2,7 ms alt. Trotzdem gilt: nie in Prüfungen.
+
 ### Abweichungen vom Konzept
 
 1. **T4 Halten: Grenze gegen die Attrappe statt gegen Bereit.**
@@ -201,14 +245,21 @@ Jeweils 1 s mit Freigabe gehalten, dann Strom aus. Gerechnet mit den Trägheitst
   - Die Gelenkdämpfung ist ein Polynom `[a, b, c]`. Nur `a` ist belegt.
   - Ein mit MjSpec angelegter Körper ohne gesetztes `ipos` bekam seinen Schwerpunkt um die eigene Lage versetzt. Die Nutzlast saß dadurch beim doppelten Abstand, T2 wich um 1,5 Nm ab. Jetzt steht `ipos = 0` ausdrücklich.
 - **Rechenzeit.** `MujocoArm` mit den sechs Motoren in Python rechnet 52-mal so schnell wie die Echtzeit, die Attrappe 10-mal. Im Knoten kommen die Sollwerte mit MuJoCo sogar schneller an (T5).
+- **Absturz beim Beenden.** `attrappe_mujoco` endet nach SIGINT mit Code −6, mit offenem Fenster mit −11.
+  - Nachgestellt ohne Startdatei: zwei Executoren, einer davon im Daemon-Faden wie in `FakeBusNode.main()`. Auch ohne MuJoCo bricht das beim Beenden mit „terminate called without an active exception“ ab.
+  - Mit MuJoCo im Prozess trifft es jedes Mal, bei der Attrappe nur manchmal. Die Prüfungen sind dann schon fertig.
+  - Die Fäden von `fake_bus_node.py` fasst dieser Auftrag nicht an.
+- **`MUJOCO_LOG.TXT`.** MuJoCo schreibt Warnungen in diese Datei im aktuellen Verzeichnis, beim Öffnen des Fensters etwa „OpenGL error 0x502 in or before mjr_makeContext“. Das Fenster läuft trotzdem. Die Datei steht jetzt in `.gitignore`.
 
 ### Offene Punkte
 
+- **Gleichtakt auf diesem Rechner:** Die Freigabe scheitert im Gleichtakt, auch auf `main` ohne MuJoCo, siehe oben. Das gehört zum Gleichtakt. Die Person gibt es weiter.
 - Zustimmung zu Abweichung 1 (T4) und zum Vorschlag in Abweichung 3 (`grasp_point`).
 - Die Trägheitstensoren sind Annahmen. Die Person hat angeboten, die Massen der Glieder zu liefern. Masse und Schwerpunkt gehen nach `sim.yaml`, das braucht ihre Zustimmung. Trägheitstensoren gehen nach `mujoco.yaml`.
+- Absturz beim Beenden, siehe Befunde.
 - `ablauf_lesen.py`: auf Ruhe warten, siehe Befunde.
-- Nächste Stufe: M2, Greifer, Tisch und Gegenstände.
+- Nächste Stufe: M2 mit Greifer, Tisch und Gegenständen.
 
 ### Frage an die Person
 
-Darf `mujoco/m1-arm` nach `main`, als Vorspulen ohne Zusammenführungscommit?
+Darf `mujoco/m1-arm` nach `main`, als Vorspulen ohne Zusammenführungscommit? Der Zweig sitzt auf dem heutigen `main` (`d6c5b60`). Er macht `main` im Gleichtakt nicht schlechter: Dort scheitert die Freigabe auf diesem Rechner schon ohne ihn.
