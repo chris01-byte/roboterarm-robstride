@@ -28,6 +28,8 @@ class Joint:
     effort: float
     kp: float
     kd: float
+    limit_torque: float = 0.0       # Momentgrenze im Motor (limit_torque), Nm am Motor vor dem Getriebe; 0: keine
+    limit_margin: float = None      # so weit hinter der Vertragsgrenze schaltet der Treiber ab, rad; None: allgemein
 
     @property
     def profile(self):
@@ -83,9 +85,12 @@ def load(path=None):
             raise ValueError(f'{name}: direction must be 1 or -1, gear_ratio positive')
         if not j['lower_deg'] < j['upper_deg']:
             raise ValueError(f'{name}: limits reversed')
+        if not 0.0 < float(j['limit_torque']) <= PROFILES[j['model']].torque:
+            raise ValueError(f'{name}: limit_torque must be above 0 and at most the torque range of the motor')
         joints.append(Joint(name, int(j['can_id']), j['model'], float(j['gear_ratio']), int(j['direction']),
                             float(j['position_offset']), math.radians(j['lower_deg']), math.radians(j['upper_deg']),
-                            float(j['velocity']), float(j['effort']), float(j['kp']), float(j['kd'])))
+                            float(j['velocity']), float(j['effort']), float(j['kp']), float(j['kd']),
+                            float(j['limit_torque']), math.radians(j.get('limit_margin_deg', raw['limit_margin_deg']))))
     ids = [j.can_id for j in joints]
     if len(set(ids)) != len(ids) or not all(1 <= i <= 127 for i in ids):
         raise ValueError('CAN ids must be unique and in 1..127')

@@ -20,16 +20,21 @@ Dieser Vertrag gilt für Treiber, Startdateien, Bahnplanung und die Roboter-Repo
 | Bereit zum Freigeben, Fehler | Freigegeben | eine anwesende Person ruft `arm/freigeben` mit true |
 | Freigegeben | Geregelt | eine anwesende Person schaltet den Bahnregler ein |
 | Geregelt, Freigegeben | Fehler | Busausfall, Stromausfall, Motorfehler, ein Motor verlässt Run, Sollwert außerhalb der Grenzen |
-| Geregelt, Freigegeben | Bereit zum Freigeben | `arm/freigeben` mit false, oder Hardware deaktivieren |
+| Geregelt, Freigegeben | Bereit zum Freigeben | `arm/freigeben` mit false: erst der Bahnregler, dann die Hardware |
 
 Regeln dazu:
 
 - Start, Neustart und Fehlerbehebung führen höchstens bis „Bereit zum Freigeben“.
 - Kein Programm aktiviert die Hardware oder den Bahnregler von selbst.
 - Ohne Sollwerte gehen die Motoren nach 0,2 s von selbst in Reset.
+- Ohne Moment fällt der Arm in seine neutrale Lage, die Hängestellung: bei Strom- oder Busausfall, bei jedem Halt und beim Not-Halt. Das ist gewollt; der Arm hat keine Bremse und keine Dämpfung.
 - Freigabebefehle an die Motoren lässt nur der Wächter `arm_waechter` durch, und nur während `arm/freigeben`. Er steht zwischen Treiber und Bus; ohne ihn erreicht kein Rahmen des Treibers den Bus. Eine Aktivierung am Wächter vorbei scheitert.
 - Verlässt ein Motor im Betrieb Run, gibt ihn nichts von selbst wieder frei. Der Treiber versucht es zwar (seine „Run-mode recovery“ lässt sich nicht abschalten), doch der Wächter sperrt den Freigabebefehl und hält alle Motoren an. Nach 30 ms meldet der Treiber einen Fehler. Erst eine Person gibt neu frei.
 - Einen Sollwert hinter seinen Grenzen (Vertragsgrenze plus 3°) lehnt der Treiber ab und meldet einen Fehler.
+- Vor jeder Freigabe schreibt der Wächter jedem Motor seine Momentgrenze (`limit_torque` aus `motoren.yaml`) und liest sie zurück. Erst wenn alle sechs sie bestätigt haben, aktiviert er die Hardware; sonst bleibt alles aus. Ohne Strom vergisst ein Motor die Grenze, deshalb bei jeder Freigabe.
+- Eine Geschwindigkeitsgrenze kennt der Motor in der Betriebsart des Treibers nicht. Die Geschwindigkeit begrenzen Bahnplanung und Treiber.
+- Ab jeder Freigabe gibt der Wächter alle Sollwerte ohne Moment weiter, bis der Bahnregler läuft. Nach einem Fehler behält der Treiber nämlich seinen alten Sollwinkel; so bleibt der Arm im Zustand „Freigegeben“ hängen. Der Bahnregler hält beim Einschalten die gemessene Stellung, nie den letzten Sollwert.
+- Nach einem abgelehnten Sollwert hinter der Grenze lässt sich die Hardware erst nach einem Neustart der Steuerung wieder freigeben; der Treiber behält den Sollwert. `arm/freigeben` meldet dann einen Fehlschlag.
 - Lesewerkzeug und Treiber laufen nie zugleich.
 
 ## Aktionen und Schnittstellen
@@ -41,12 +46,12 @@ Regeln dazu:
 | `arm_controller/follow_joint_trajectory` | Aktion | Bahn mit Rückmeldung, für die Bahnplanung |
 | `move_action` | Aktion | MoveIt: planen, auf Wunsch gleich fahren |
 | `execute_trajectory` | Aktion | MoveIt: genau eine vorher geprüfte Bahn fahren |
-| `arm/freigeben` | Dienst `std_srvs/SetBool` | true: Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren. false: deaktivieren. Nur durch eine Person. |
-| `arm/waechter` | Thema `std_msgs/String`, JSON | Wächter: fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, alter_ms (größtes Alter eines Rahmens bei Ankunft, letzte 1 bis 2 s) |
+| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. true: Momentgrenzen schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren. false: Hardware deaktivieren. Nur durch eine Person. |
+| `arm/waechter` | Thema `std_msgs/String`, JSON | Wächter: fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler (seit der Freigabe, bis der Bahnregler läuft), ohne_moment (so viele Sollwerte gingen ohne Moment weiter), momentgrenzen (bei der letzten Freigabe bestätigt, Nm am Motor), alter_ms (größtes Alter eines Rahmens bei Ankunft, letzte 1 bis 2 s) |
 | `controller_manager/set_hardware_component_state` | Dienst | Hardware deaktivieren. Aktivieren hierüber scheitert am Wächter. |
 | `controller_manager/switch_controller` | Dienst | Bahnregler ein- und ausschalten |
 | `arm_can/treiber` | Thema | CAN-Nachrichten vom Treiber zum Wächter |
-| `to_can_bus`, `from_can_bus` | Thema | CAN-Nachrichten vom Wächter zum Bus oder zur Attrappe, und zurück zum Treiber |
+| `to_can_bus`, `from_can_bus` | Thema | CAN-Nachrichten vom Wächter zum Bus oder zur Attrappe, und zurück zum Treiber; der Wächter liest nur während einer Freigabe mit |
 
 Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann genau so gefahren. Ein Plan ist keine Freigabe.
 

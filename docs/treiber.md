@@ -1,6 +1,6 @@
 # Treiber für die RobStride-Motoren
 
-Stand: 20.12.2026
+Stand: 21.12.2026
 
 ## Entscheidung
 
@@ -30,6 +30,7 @@ In der Simulation unter ROS 2 Jazzy, mit der Attrappe aus `roboterarm_sim`:
 - Bei Busausfall meldet er nach 0,5 s einen Fehler und gibt danach nicht von selbst wieder frei.
 - Mit dem Wächter (A4, siehe unten) kommt nach einem kurzen Aussetzer kein Motor mehr von selbst in Run, und eine Aktivierung am Wächter vorbei scheitert.
 - Einen Sollwert hinter seiner Grenze lehnt er ab und meldet einen Fehler.
+- Vor jeder Freigabe bekommt jeder Motor seine Momentgrenze; nach einer Freigabe bleibt der Arm ohne Moment, bis der Bahnregler läuft (A4, siehe unten).
 
 Am echten Motor ist nichts geprüft.
 
@@ -61,10 +62,78 @@ Was die Greifsimulation dabei gezeigt hat: Mit dem Wächter fiel dort zweimal ei
 
 Besser wäre eine Einstellung im Treiber, die das Wiederfreigeben abschaltet. Darum könnte man das Projekt bitten; bis dahin bleibt der Wächter.
 
+## Grenzen für Moment und Geschwindigkeit im Motor (A4)
+
+Der Treiber fährt die Motoren in der Betriebsart „Operation Control“ (MIT, `run_mode` 0): In jedem Rahmen stehen Sollwinkel, Solldrehzahl, Moment und Reglerwerte. Beim Aktivieren schreibt er nur `run_mode` und die Überwachungszeit `canTimeout`, keine Grenze.
+
+| | |
+| --- | --- |
+| Moment | `limit_torque` (0x700B) begrenzt das Moment des Motors in jeder Betriebsart. Ab Werk steht es auf dem Spitzenmoment, 17 Nm beim RS02 und 14 Nm beim RS00. Bei `arm/freigeben` schreibt der Wächter jedem Motor seinen Wert aus `motoren.yaml` und liest ihn zurück. Erst wenn alle sechs ihn bestätigt haben, aktiviert er die Hardware. Geschriebene Werte sind laut Handbuch flüchtig, deshalb bei jeder Freigabe. Der Wächter schreibt mit der Nummer des Treibers (253), damit die Motoren ihre Antworten weiter an den Treiber richten, und nur vor dem Aktivieren, also nie in einen Auftrag des Treibers hinein. |
+| Geschwindigkeit | Im Motor nicht möglich: `limit_spd` (0x7017) gilt nur, wenn der Motor selbst die Lage regelt (CSP), nicht in der Betriebsart des Treibers. Die Geschwindigkeit begrenzen die Bahnplanung (0,5 rad/s) und die Grenzen des Treibers für Sollwerte; die Momentgrenze begrenzt, wie schnell ein Gelenk beschleunigen kann. |
+
+Die Momentgrenzen (Nm am Motor; an J2 wirkt wegen 5:1 das Fünffache am Gelenk):
+
+| Gelenk | Braucht mit 0,85 kg am Greifpunkt | Grenze | Ab Werk |
+| --- | --- | --- | --- |
+| J1 | 1,7: 5° Neigung des Roboters, Beschleunigung, Reibung | 3,0 | 17 |
+| J2 | 2,6, am Gelenk 13,0 | 4,0, am Gelenk 20 | 17 |
+| J3 | 4,8 | 6,0 | 17 |
+| J4 | 4,8 | 6,0 | 17 |
+| J5 | 2,0 | 3,0 | 14 |
+| J6 | 2,0 | 3,0 | 14 |
+
+„Braucht“ ist das größte Haltemoment über alle Stellungen innerhalb der Grenzen, dazu Beschleunigen mit 1 rad/s² und Reibung, gerechnet mit dem Modell der Attrappe. Die Grenze ist das 1,5-Fache, auf 0,5 Nm aufgerundet, höchstens das Dauermoment (6 Nm RS02, 3,6 Nm RS00). J3 und J4 stehen damit am Dauermoment und haben in ihrer ungünstigsten Stellung nur das 1,25-Fache. Massen und Schwerpunkte sind geschätzt; die Haltemomente misst A5 am Arm nach.
+
+Geprüft an der Attrappe ohne ROS (`roboterarm_sim/test/test_sim.py`):
+
+- Jeder Motor bestätigt seine Grenze; nach einem Stromausfall steht wieder der Wert ab Werk.
+- 0,85 kg in den ungünstigsten Stellungen für J2, J3 und J4: höchstens 2,5° Abweichung, kein Motor an seiner Grenze.
+- 3 kg in „Bereit“: J4 bräuchte 10,7 Nm und J6 5,6 Nm. Mit den Grenzen geben beide nach, kein Motor gibt mehr als seine Grenze. Ab Werk hielte der Arm die Last, J4 aber mit 17 Nm, fast dem Dreifachen seines Dauermoments.
+
+In der Simulation mit ROS (`ablauf_sim.py`): Vor der ersten Freigabe stehen in den Motoren die Werte ab Werk, danach in allen sechs die Werte aus `motoren.yaml`. Mit 0,85 kg in „Bereit“ halten J2 7,4 Nm und J4 4,1 Nm am Gelenk, weit unter ihren Grenzen. Mit 3 kg gibt J4 nach, und kein Motor gab mehr als seine Grenze: J2 17 von 20 Nm, J4 6 von 6 Nm, J6 3 von 3 Nm am Gelenk.
+
+Am echten Motor zu prüfen, ohne Bewegung nach A2: dass `limit_torque` sich schreiben und lesen lässt wie im Handbuch, dass der Motor ihn ohne Strom vergisst, und dass er nach einem Schreibbefehl weiter dem Treiber antwortet.
+
+### Verworfen: Drehzahl im Wächter überwachen
+
+Ausprobiert am 21.12.2026: Der Wächter las die Rückmeldungen der Motoren mit und hielt alle an, sobald ein Gelenk zweimal hintereinander schneller als 1 rad/s drehte. Zwei Gründe dagegen, beide aus der Simulation:
+
+- 600 Rückmeldungen je Sekunde zusätzlich in Python bremsten die Weiterleitung der Sollwerte, im selben Prozess wie in einem eigenen. Die Sollwerte kamen bis 150 ms alt an, statt höchstens 28 ms. Solche Lücken lassen den Arm rucken: An der Attrappe ergibt eine Lücke von 100 ms 0,85 rad/s, eine von 150 ms 1,4 rad/s. So hielt die Überwachung mitten in normalen Fahrten an.
+- Ein Halt lässt den Arm in die Hängestellung fallen. Das ist gewollt, der Arm hat keine Bremse und keine Dämpfung (Entscheidung vom 21.12.2026). Eine Fehlauslösung bei kurzem Rucken ließe ihn aber mitten in der Arbeit fallen, samt dem, was er hält. In der Planung fiel er nach einem solchen Halt mit bis zu 10 rad/s.
+
+Eine Drehzahlüberwachung braucht deshalb einen Weg ohne Python im Takt der Sollwerte und eine Schwelle, die kurzes Rucken nicht auslöst. Zu entscheiden mit A5.
+
+## Alter Sollwinkel nach einem Fehler (A4)
+
+Beim Prüfen der Grenzen zeigte die Simulation einen Fehler im Zusammenspiel von Treiber und `controller_manager`: Nach einem Busaussetzer oder Stromausfall fuhr der Arm bei der nächsten Freigabe sofort aus der Hängestellung zurück in seine letzte Haltung, mit dem Moment bis zur Grenze. J4 erreichte nach 28 ms 3,4 rad/s. Vor A4 geschah das mit 17 Nm, unbemerkt.
+
+| | |
+| --- | --- |
+| Ursache im `controller_manager` | Fällt die Hardware aus, schaltet er den Bahnregler ab. Den Wechsel der Betriebsart kann er dem Treiber dann nicht mehr melden, weil dessen Schnittstellen schon weg sind („Not acceptable command interfaces combination“, „Error while attempting mode switch when deactivating controllers in read cycle“). |
+| Ursache im Treiber 0.3.0 | Er führt die Lageschnittstelle deshalb weiter als belegt und behält den alten Sollwinkel. `start()` setzt beides beim nächsten Aktivieren nicht zurück und schickt sofort den alten Sollwinkel. |
+| Ursache im Bahnregler | `set_last_command_interface_value_as_state_on_activation` steht ab Werk auf true: Beim Einschalten hielte er den letzten Sollwert statt der gemessenen Stellung. |
+
+Abhilfe in diesem Repo, beide Teile nötig:
+
+- Der Bahnregler hält beim Einschalten die gemessene Stellung (`controllers.yaml`, Parameter auf false).
+- Ab jeder Freigabe gibt der Wächter alle Sollwerte ohne Moment weiter, bis der Bahnregler läuft: Lageverstärkung und Vorsteuerung 0, die Dämpfung bleibt, der Motor bleibt in Run. Ob der Bahnregler läuft, fragt er beim `controller_manager` nach; danach gehen die Sollwerte wieder ungelesen durch. So hängt der Arm im Zustand „Freigegeben“, wie es der Vertrag verlangt.
+
+Geprüft an der Attrappe ohne ROS: ohne Wächter fährt der Arm nach einem Stromausfall mehr als 30° zum alten Sollwinkel, mit Wächter bewegt er sich weniger als 2° und hält danach die gemessene Stellung.
+
+Dieselbe Gefahr bestand nach einem gewöhnlichen Abschalten: `arm/freigeben` mit false schaltete nur die Hardware ab, der Bahnregler lief mit seinem letzten Sollwert weiter und hätte ihn nach der nächsten Freigabe sofort angefahren. Jetzt schaltet `arm/freigeben` immer zuerst den Bahnregler ab.
+
+Ein Fall bleibt: Lehnt der Treiber einen Sollwert hinter seiner Grenze ab, behält er auch diesen. Beim nächsten Aktivieren lehnt er ihn im ersten Takt wieder ab und meldet einen Fehler. Dann lässt sich der Arm erst nach einem Neustart der Steuerung (`ros2_control_node`) wieder freigeben. Das ist sicher, weil nichts fährt. `arm/freigeben` prüft deshalb 0,3 s nach dem Aktivieren, ob die Hardware noch aktiv ist, und meldet sonst einen Fehlschlag.
+
+Ein Fehler im Wächter selbst fiel dabei auch auf, er stammte aus A4: Meldete `arm/freigeben` nach einer erfolgreichen Freigabe zum ersten Mal einen Fehlschlag, brach der ganze Wächter ab. rclpy erlaubt nicht, dass dieselbe Programmzeile einmal als Info und einmal als Fehler loggt. Ohne Wächter erreichte dann kein Rahmen mehr den Bus, sicher, aber ohne Antwort. Behoben.
+
+Besser wäre, der Treiber verwürfe beim Aktivieren alte Sollwerte. Darum könnte man das Projekt bitten, zusammen mit dem Abschalten der Wiederfreigabe.
+
 ## Offene Punkte für A4 und A5
 
 | Punkt | Bedeutung |
 | --- | --- |
+| Alter Sollwinkel nach einem Fehler | Gelöst in der Simulation mit Bahnregler-Einstellung und Wächter, siehe oben. Am echten Arm zu prüfen in A5. |
+| Drehzahl | Im Motor nicht möglich, im Wächter in Python verworfen, siehe oben. Zu entscheiden mit A5. |
 | Selbstständiges Wiederfreigeben | Gelöst in der Simulation mit dem Wächter, siehe oben. Ursprünglich beobachtet: Bei voller Rechnerlast hing der Bahnregler 161 ms, die Motoren gingen über ihre Überwachung in Reset, der Treiber gab sie nach 4 bis 5 Versuchen wieder frei. Am echten Arm zu prüfen in A4, Stufe ohne Bewegung. |
 | Wächter in Python | Sein Verzug reicht in der Simulation. Ob er am Roboter unter Last reicht, zeigt A5; sonst in C++ neu schreiben. |
 | Keine Winkel ohne Freigabe | Bei inaktiver Hardware liefert der Treiber keine Winkel. Dafür gibt es das Lesewerkzeug. |

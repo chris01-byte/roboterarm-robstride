@@ -10,6 +10,7 @@ import yaml
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.reader import Reader
+from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
 from roboterarm_sim.arm import FakeArm
 from roboterarm_sim.motor import FakeMotor
 
@@ -314,3 +315,116 @@ def test_zero_error_shifts_what_the_motor_reports():
     run(arm, 2.0, hold=deg(0, 20, 0, 30, 0, 0))
     assert math.degrees(arm.q[1]) == pytest.approx(20.5, abs=0.3), 'der Regler bringt den gemeldeten Winkel ans Ziel'
 
+
+# ---- A4: Momentgrenze im Motor und Geschwindigkeit ------------------------------------------
+
+LIMITS = {j.can_id: j.limit_torque for j in CFG.joints}
+BEREIT = deg(0, 35, 0, 90, 90, -20)
+
+
+def write_torque_limits(arm):
+    """Wie der Wächter vor jeder Freigabe: schreiben und zurücklesen. Gibt die gelesenen Werte zurück."""
+    read = {}
+    for frame in momentgrenzen_rahmen(LIMITS, HOST):
+        for reply in arm.handle(frame):
+            r = p.decode_param_reply(reply)
+            if r and r[2] == p.PARAM_LIMIT_TORQUE:
+                read[r[0]] = r[3]
+    return read
+
+
+def test_every_motor_confirms_its_torque_limit_and_forgets_it_without_power():
+    arm = make_arm()
+    assert unbestaetigt(LIMITS, write_torque_limits(arm)) == []
+    assert [m.params[p.PARAM_LIMIT_TORQUE] for m in arm.motors] == pytest.approx([3.0, 4.0, 6.0, 6.0, 3.0, 3.0])
+    arm.set_power(False)
+    arm.set_power(True)
+    factory = {m.can_id: m.params[p.PARAM_LIMIT_TORQUE] for m in arm.motors}
+    assert unbestaetigt(LIMITS, factory) == [1, 2, 3, 4, 5, 6], 'deshalb schreibt der Wächter vor jeder Freigabe'
+
+
+# ungünstigste Stellungen mit 0,85 kg am Greifpunkt, gerechnet für motoren.yaml
+WORST = {'arm_j2': (-76, 90, 10, 0, 99, -1), 'arm_j3': (9, 90, 90, 90, 47, -1), 'arm_j4': (-13, 83, 0, 7, -8, -1)}
+
+
+@pytest.mark.parametrize('joint', sorted(WORST))
+def test_0_85_kg_are_held_below_the_torque_limits(joint):
+    start = deg(*WORST[joint])
+    arm = make_arm(start)
+    write_torque_limits(arm)
+    enable_all(arm)
+    arm.payload = 0.85
+    run(arm, 3.0, hold=start)
+    assert np.degrees(np.abs(arm.q - start)).max() < 2.5
+    for j, m in zip(arm.joints, arm.motors):
+        assert abs(m.torque) < j.limit_torque - 0.3, f'{j.name} an seiner Grenze: {m.torque:.2f} Nm'
+
+
+@pytest.mark.parametrize('limits', [True, False])
+def test_an_overload_makes_the_arm_give_way_instead_of_straining_the_motors(limits):
+    """3 kg am Greifpunkt in Bereit: J4 bräuchte 10,7 Nm, J6 5,6 Nm. Mit den Momentgrenzen geben beide nach,
+    kein Motor gibt mehr als seine Grenze. Ab Werk hielte der Arm die Last, J4 aber mit 17 Nm Spitzenmoment."""
+    arm = make_arm(BEREIT)
+    if limits:
+        write_torque_limits(arm)
+    enable_all(arm)
+    run(arm, 1.0, hold=BEREIT)
+    arm.payload = 3.0
+    strongest = np.zeros(6)
+    for step in range(3000):
+        if step % 10 == 0:
+            for joint, target in zip(arm.joints, BEREIT):
+                arm.handle(p.make_motion(joint.can_id, joint.profile, joint.motor_position(target), 0.0, 0.0,
+                                         joint.kp, joint.kd))
+        arm.step(DT)
+        strongest = np.maximum(strongest, [abs(m.torque) for m in arm.motors])
+    deviation = np.degrees(np.abs(arm.q - BEREIT))
+    if limits:
+        assert all(t <= j.limit_torque + 1e-6 for t, j in zip(strongest, arm.joints)), strongest
+        assert deviation[3] > 45.0, 'J4 gibt nach'
+    else:
+        assert deviation.max() < 8.0 and strongest[3] > 16.0, 'ab Werk hält J4 mit dem Spitzenmoment'
+
+
+def drive_like_the_driver(arm, targets, seconds, w=None):
+    """Alle 10 ms Sollwerte wie der Treiber, mit w durch den Wächter."""
+    for step in range(int(round(seconds / DT))):
+        if step % 10 == 0:
+            for joint, target in zip(arm.joints, targets):
+                frame = p.make_motion(joint.can_id, joint.profile, joint.motor_position(target), 0.0, 0.0,
+                                      joint.kp, joint.kd)
+                for f in (w.weiter(frame) if w else [frame]):
+                    arm.handle(f)
+        arm.step(DT)
+
+
+@pytest.mark.parametrize('guard', [False, True])
+def test_after_a_fault_the_old_target_pulls_the_arm_unless_the_watchdog_takes_its_torque(guard):
+    """Nach einem Stromausfall hängt der Arm. Nach der neuen Freigabe schickt der Treiber noch den alten
+    Sollwinkel Bereit. Ohne Wächter springt der Arm dorthin. Mit Wächter bleibt er hängen, bis der Bahnregler
+    läuft, und hält dann die gemessene Stellung."""
+    arm = make_arm(BEREIT)
+    write_torque_limits(arm)
+    enable_all(arm)
+    run(arm, 1.0, hold=BEREIT)
+    arm.set_power(False)
+    run(arm, 4.0)
+    arm.set_power(True)
+    hanging = arm.q.copy()
+    write_torque_limits(arm)
+    enable_all(arm)
+    w = None
+    if guard:
+        w = Waechter([j.can_id for j in CFG.joints], profile={j.can_id: j.profile for j in CFG.joints})
+        w.oeffnen()                                     # eine Person gibt neu frei
+    drive_like_the_driver(arm, BEREIT, 2.0, w)
+    moved = np.degrees(np.abs(arm.q - hanging)).max()
+    if not guard:
+        assert moved > 30.0, 'ohne Sperre fährt der Arm zum alten Sollwinkel'
+        return
+    assert moved < 2.0 and w.ohne_moment > 0
+    counted = w.ohne_moment
+    w.regler_laeuft()
+    drive_like_the_driver(arm, list(arm.q), 1.0, w)      # Bahnregler hält die gemessene Stellung
+    assert w.ohne_moment == counted and np.degrees(np.abs(arm.q - hanging)).max() < 2.0
+    assert arm.modes() == [p.MODE_RUN] * 6

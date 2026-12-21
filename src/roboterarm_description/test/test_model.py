@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import xacro
+import yaml
 
 PKG = Path(__file__).resolve().parents[1]
 PREFIX = 'arm_'
@@ -269,18 +270,22 @@ def test_no_contact_between_distant_links(model, name):
 def test_limits_stay_clear_of_the_cad_contacts():
     """A3: Benachbarte Glieder prüft keine Bahnplanung gegeneinander, dort schützen allein die Grenzen.
 
-    Die Grenze des Treibers liegt 3° hinter dem Vertrag. Auch sie und noch 1° Luft bleiben vor der Stelle,
-    an der sich die Glieder eines Gelenks im CAD berühren (tools/cad/grenzen_pruefen.py).
+    Die Grenze des Treibers liegt 3° hinter dem Vertrag, bei J2 6° (roboterarm_robstride/config/motoren.yaml).
+    Auch sie und noch 1° Luft bleiben vor der Stelle, an der sich die Glieder eines Gelenks im CAD berühren
+    (tools/cad/grenzen_pruefen.py).
     """
     cad = json.loads((PKG / 'config' / 'grenzen_cad.json').read_text(encoding='utf-8'))
+    motors = yaml.safe_load((PKG.parent / 'roboterarm_robstride' / 'config' / 'motoren.yaml').read_text(encoding='utf-8'))
     assert {g['gelenk'] for g in cad['gelenke']} == set(JOINTS)
     for g in cad['gelenke']:
         lo, hi = LIMITS_DEG[g['gelenk']]
+        j = motors['joints']['arm_' + g['gelenk']]
+        spare = j.get('limit_margin_deg', motors['limit_margin_deg']) + 1
         if g['beruehrt_unten'] is None:
-            assert g['gedreht'][0] <= lo - 4, g
+            assert g['gedreht'][0] <= lo - spare, g
         else:
-            assert lo - 4 >= g['beruehrt_unten'], g
+            assert lo - spare >= g['beruehrt_unten'], g
         if g['beruehrt_oben'] is None:
-            assert g['gedreht'][1] >= hi + 4, g
+            assert g['gedreht'][1] >= hi + spare, g
         else:
-            assert hi + 4 <= g['beruehrt_oben'], g
+            assert hi + spare <= g['beruehrt_oben'], g

@@ -89,7 +89,7 @@ Der Greifer ist für die volle Öffnung von 85 mm umhüllt. Die Fingerhülle ist
 | Moment J2 | 30 Nm | 6 Nm mal 5, ohne Verluste im Getriebe |
 | Moment J5, J6 | 3,6 Nm | Dauermoment RS00 laut Armprüfung |
 
-Die endgültigen Werte legen die Meilensteine A4 und A5 fest.
+Die Momente im Modell sind die Dauermomente. Was ein Motor höchstens gibt, begrenzt seit A4 die Momentgrenze im Motor, die der Wächter vor jeder Freigabe schreibt: J1 3, J2 4 (am Gelenk 20), J3 und J4 je 6, J5 und J6 je 3 Nm, siehe `roboterarm_robstride/config/motoren.yaml`. Geschwindigkeit und Haltemomente misst A5 am Arm nach.
 
 ## Bekannte Grenzen
 

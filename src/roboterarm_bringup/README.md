@@ -76,7 +76,7 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 
 | Skript | Prüft |
 | --- | --- |
-| `ablauf_sim.py` | Start ohne Freigabe, Freigabe am Wächter vorbei scheitert, Freigabe über den Wächter, Fahrt nach „Bereit“, 0,85 kg Last, kurzer Busaussetzer und kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe, alle halten), Busausfall, Sollwert hinter der Grenze; Verzug durch den Wächter |
+| `ablauf_sim.py` | Start ohne Freigabe, Freigabe am Wächter vorbei scheitert, Freigabe über den Wächter mit bestätigten Momentgrenzen, Fahrt nach „Bereit“, 0,85 kg Last unter den Momentgrenzen, kurzer Busaussetzer und kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe, alle halten; die neue Freigabe lässt den Arm hängen statt zum alten Sollwinkel zu springen), Busausfall, Sollwert hinter der Grenze, zu schwere Last (3 kg: J4 gibt an seiner Momentgrenze nach), danach keine neue Freigabe bis zum Neustart der Steuerung; Verzug durch den Wächter |
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |

@@ -6,7 +6,8 @@ einfaches Armmodell mit Schwerkraft, Reibung und Anschlägen.
 
 Prüfstand, alles unter sim/:
   sim/joint_states   wahre Gelenkwinkel der Attrappe
-  sim/zustand        Betriebsart je Motor, gezählte Nachrichten und wie alt die Rahmen ankommen, als JSON
+  sim/zustand        Betriebsart und Momentgrenze je Motor, gezählte Nachrichten und wie alt die Rahmen
+                     ankommen, als JSON
   sim/strom          Dienst: Motorstrom ein oder aus (std_srvs/SetBool)
   sim/bus            Dienst: Busleitung verbunden oder getrennt (std_srvs/SetBool)
   sim/nutzlast       Thema: Masse am Greifpunkt in kg (std_msgs/Float64)
@@ -34,6 +35,7 @@ from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 
 from roboterarm_robstride import joints
+from roboterarm_robstride import protocol as p
 from roboterarm_robstride.can_topics import from_msg, to_msg
 
 from .arm import FakeArm
@@ -142,6 +144,8 @@ class FakeBusNode(Node):
                 'strom': all(m.powered for m in self.arm.motors),
                 'bus': self.arm.bus_connected,
                 'betriebsart': dict(zip([j.name for j in self.arm.joints], self.arm.modes())),
+                'momentgrenze': {j.name: round(float(m.params[p.PARAM_LIMIT_TORQUE]), 3)
+                                 for j, m in zip(self.arm.joints, self.arm.motors)},
                 'gezaehlt': self.arm.counts(),
                 'verzug_ms': delays,
             }

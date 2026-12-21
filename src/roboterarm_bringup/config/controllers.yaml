@@ -18,6 +18,9 @@ arm_controller:
     command_interfaces: [position]
     state_interfaces: [position, velocity]
     allow_partial_joints_goal: false
+    # Beim Einschalten die gemessene Stellung halten, nicht den letzten Sollwert: Nach einem Hardwarefehler steht
+    # dort noch der alte Sollwinkel, und der Arm spränge aus der Hängestellung dorthin (A4).
+    set_last_command_interface_value_as_state_on_activation: false
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 2.0

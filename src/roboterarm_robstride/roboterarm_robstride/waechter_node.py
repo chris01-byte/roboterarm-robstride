@@ -3,17 +3,29 @@
 Schnittstellen:
   arm_can/treiber   Thema can_msgs/Frame vom Treiber: was er senden will (sein can_tx_topic)
   to_can_bus        Thema can_msgs/Frame zum Bus oder zur Attrappe: was davon durchgeht
-  arm/freigeben     Dienst std_srvs/SetBool, nur durch eine Person. true: aktiviert die Hardware über den
-                    controller_manager und lässt dabei die Freigabebefehle durch. false: deaktiviert sie.
+  from_can_bus      Thema can_msgs/Frame vom Bus: nur während einer Freigabe gelesen, für die Antworten
+                    auf die Momentgrenze
+  arm/freigeben     Dienst std_srvs/SetBool, nur durch eine Person. Schaltet zuerst den Bahnregler ab, falls
+                    er noch läuft: Er gäbe sonst nach dem Aktivieren sofort seinen letzten Sollwert vor.
+                    true: schreibt jedem Motor seine Momentgrenze und liest sie zurück, aktiviert dann die
+                    Hardware über den controller_manager und lässt dabei die Freigabebefehle durch. Fehlt
+                    eine Bestätigung, bleibt alles aus. Ist die Hardware 0,3 s danach nicht mehr aktiv,
+                    meldet er einen Fehlschlag. false: deaktiviert die Hardware.
   arm/waechter      Thema std_msgs/String, JSON, gehalten: fenster_offen, durchgelassen, gesperrt,
-                    letzte_sperre_motor
+                    letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment, momentgrenzen, alter_ms
+
+Ab jeder Freigabe gehen die Sollwerte ohne Moment an die Motoren, bis der Bahnregler läuft: Nach einem
+Hardwarefehler hat der Treiber noch seinen alten Sollwinkel und schickte ihn sonst sofort. Ob der Bahnregler
+läuft, fragt der Wächter beim controller_manager nach. Seine eigenen Befehle schickt er mit der Absendernummer
+des Treibers, damit die Motoren ihre Antworten weiter an den Treiber richten.
 
 Läuft der Wächter nicht, erreicht kein Rahmen des Treibers den Bus, und der Treiber lässt sich nicht
 aktivieren. Eine Aktivierung am Wächter vorbei scheitert, weil ihre Freigabebefehle gesperrt werden.
 
 Durch den Wächter gehen alle Sollwerte, 600 Rahmen in der Sekunde. Er reicht sie deshalb in einem eigenen
-Thread mit eigenem Executor weiter und prüft nur die Kennung. Kommen sie zu spät, fallen die Motoren über
-ihre Überwachung (0,2 s) aus Run, und der Wächter löste selbst den Fehler aus, vor dem er schützen soll.
+Thread mit eigenem Executor weiter. Kommen sie zu spät, fallen die Motoren über ihre Überwachung (0,2 s) aus
+Run, und der Wächter löste selbst den Fehler aus, vor dem er schützen soll. Die Rückmeldungen der Motoren,
+noch einmal 600 in der Sekunde, liest er deshalb im Betrieb nicht mit.
 """
 import json
 import os
@@ -22,7 +34,9 @@ import time
 
 import rclpy
 from can_msgs.msg import Frame as CanFrame
-from controller_manager_msgs.srv import SetHardwareComponentState
+from builtin_interfaces.msg import Duration
+from controller_manager_msgs.srv import (ListControllers, ListHardwareComponents, SetHardwareComponentState,
+                                         SwitchController)
 from lifecycle_msgs.msg import State
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
@@ -32,10 +46,11 @@ from std_msgs.msg import String
 from std_srvs.srv import SetBool
 
 from . import joints, protocol as p
-from .can_topics import to_msg
-from .waechter import Waechter
+from .can_topics import from_msg, to_msg
+from .waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
 
 ENABLE = p.TYPE_ENABLE
+MOTION = p.TYPE_MOTION
 
 
 class Weiterleitung(Node):
@@ -61,7 +76,14 @@ class Weiterleitung(Node):
             if now >= self.alter_bis:
                 self.alter_zuletzt, self.alter_ms, self.alter_bis = self.alter_ms, 0.0, now + 1.0
             self.alter_ms = max(self.alter_ms, age)
-        if (msg.id >> 24) & 0x1F != ENABLE:
+        kind = (msg.id >> 24) & 0x1F
+        if kind == MOTION:
+            if self.w.ohne_moment_bis_regler:                # sonst ungelesen weiter, das kostet nichts
+                self.sollwert(msg)
+            else:
+                self.bus.publish(msg)
+            return
+        if kind != ENABLE:
             self.bus.publish(msg)
             return
         frame = p.Frame(int(msg.id) & 0x1FFFFFFF)            # jeder Rahmen mit Typ 3, gleich welcher Länge
@@ -77,29 +99,86 @@ class Weiterleitung(Node):
                                     'eine Person. Alle Motoren halt.')
         self.changed.set()
 
+    def sollwert(self, msg):
+        frame = from_msg(msg)
+        if frame is None:
+            self.bus.publish(msg)
+            return
+        with self.lock:
+            out = self.w.weiter(frame)[0]
+        if out == frame:
+            self.bus.publish(msg)
+            return
+        self.bus.publish(to_msg(out, msg.header.stamp))      # Zeitstempel des Treibers, für das Alter
+        self.get_logger().info(f'Sollwert für Motor {frame.destination} ohne Moment weitergegeben: Der Bahnregler '
+                               'läuft noch nicht', throttle_duration_sec=2.0)
+        self.changed.set()
+
 
 class WaechterNode(Node):
     """Der langsame Weg: Freigabe durch eine Person und Zustand."""
 
-    def __init__(self, w, lock, weg):
+    def __init__(self, w, lock, weg, cfg):
         super().__init__('arm_waechter')
         self.declare_parameter('hardware', 'RoboterarmRobstride')
+        self.declare_parameter('regler', 'arm_controller')
         self.declare_parameter('vorrang', 50)              # SCHED_FIFO für die Weiterleitung, wie ros2_control_node
-        self.w, self.lock, self.weg, self.changed = w, lock, weg, weg.changed
+        self.declare_parameter('zum_bus', 'to_can_bus')
+        self.declare_parameter('vom_bus', 'from_can_bus')
+        self.w, self.lock, self.weg, self.cfg, self.changed = w, lock, weg, cfg, weg.changed
+        self.antworten = {}                                  # (Motor, Index): (Wert, monotone Zeit)
+        self.neu = threading.Condition()
+        self.regler_seit = None
+        self.frage = None
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.status = self.create_publisher(String, 'arm/waechter', latched)
+        self.bus = self.create_publisher(CanFrame, self.get_parameter('zum_bus').value, 50)
+        self.lesen = MutuallyExclusiveCallbackGroup()
         self.cm = self.create_client(SetHardwareComponentState, 'controller_manager/set_hardware_component_state',
                                      callback_group=MutuallyExclusiveCallbackGroup())
+        self.cm_list = self.create_client(ListHardwareComponents, 'controller_manager/list_hardware_components',
+                                          callback_group=MutuallyExclusiveCallbackGroup())
+        self.cm_regler = self.create_client(ListControllers, 'controller_manager/list_controllers',
+                                            callback_group=MutuallyExclusiveCallbackGroup())
+        self.cm_switch = self.create_client(SwitchController, 'controller_manager/switch_controller',
+                                            callback_group=MutuallyExclusiveCallbackGroup())
         self.create_service(SetBool, 'arm/freigeben', self.on_release, callback_group=ReentrantCallbackGroup())
         self.create_timer(0.1, self.on_timer, callback_group=MutuallyExclusiveCallbackGroup())
         self.last_publish = 0.0
         self.publish()
         self.get_logger().info('Wächter bereit: Freigabebefehle an die Motoren nur während arm/freigeben.')
 
+    # ---- Zustand und Bahnregler -----------------------------------------------------------------
+
     def on_timer(self):
+        if self.w.ohne_moment_bis_regler and not self.w.fenster_offen:
+            self.frage_regler()
         if self.changed.is_set() or time.monotonic() - self.last_publish > 1.0:
             self.changed.clear()
             self.publish()
+
+    def frage_regler(self):
+        """Läuft der Bahnregler seit 0,1 s, gehen die Sollwerte wieder mit Moment durch."""
+        if self.frage is not None and not self.frage.done():
+            return
+        self.frage = self.cm_regler.call_async(ListControllers.Request())
+        self.frage.add_done_callback(self.regler_antwort)
+
+    def regler_antwort(self, future):
+        result = future.result()
+        name = self.get_parameter('regler').value
+        active = result is not None and any(c.name == name and c.state == 'active' for c in result.controller)
+        if not active:
+            self.regler_seit = None
+            return
+        if self.regler_seit is None:
+            self.regler_seit = time.monotonic()
+        elif time.monotonic() - self.regler_seit >= 0.1:
+            with self.lock:
+                self.w.regler_laeuft()
+            self.regler_seit = None
+            self.get_logger().info('Bahnregler läuft: Sollwerte gehen wieder mit Moment an die Motoren.')
+            self.changed.set()
 
     def publish(self):
         with self.lock:
@@ -108,10 +187,100 @@ class WaechterNode(Node):
         self.status.publish(String(data=json.dumps(z)))
         self.last_publish = time.monotonic()
 
+    # ---- Momentgrenzen ---------------------------------------------------------------------------
+
+    def on_bus(self, msg):
+        if (msg.id >> 24) & 0x1F != p.TYPE_READ_PARAM:
+            return
+        frame = from_msg(msg)
+        reply = p.decode_param_reply(frame) if frame else None
+        if reply:
+            motor, _host, index, value = reply
+            with self.neu:
+                self.antworten[(motor, index)] = (value, time.monotonic())
+                self.neu.notify_all()
+
+    def warte(self, motoren, index, seit, timeout):
+        """Antworten dieser Motoren auf den Parameter index, die nach seit kamen. Wartet höchstens timeout s."""
+        end = time.monotonic() + timeout
+        with self.neu:
+            while True:
+                found = {m: v for (m, i), (v, t) in self.antworten.items() if i == index and m in motoren and t >= seit}
+                left = end - time.monotonic()
+                if len(found) == len(motoren) or left <= 0:
+                    return found
+                self.neu.wait(left)
+
+    def momentgrenzen(self, versuche=3, warten_s=0.3, anmelden_s=0.3):
+        """Jedem Motor seine Momentgrenze schreiben und zurücklesen. Gibt (ok, Text) zurück. Die Antworten liest
+        er nur jetzt mit; im Betrieb kämen 600 Rückmeldungen in der Sekunde dazu."""
+        grenzen = {j.can_id: j.limit_torque for j in self.cfg.joints}
+        gelesen = {}
+        with self.lock:
+            self.w.momentgrenzen = None
+        sub = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, self.on_bus, 200,
+                                       callback_group=self.lesen)
+        try:
+            time.sleep(anmelden_s)                           # bis das Abo beim Bus angemeldet ist
+            for _ in range(versuche):
+                offen = {m: grenzen[m] for m in unbestaetigt(grenzen, gelesen)}
+                seit = time.monotonic()
+                stamp = self.get_clock().now().to_msg()
+                for f in momentgrenzen_rahmen(offen, self.cfg.host_id):
+                    self.bus.publish(to_msg(f, stamp))
+                gelesen.update(self.warte(set(offen), p.PARAM_LIMIT_TORQUE, seit, warten_s))
+                if not unbestaetigt(grenzen, gelesen):
+                    with self.lock:
+                        self.w.momentgrenzen = dict(gelesen)
+                    return True, ''
+        finally:
+            self.destroy_subscription(sub)
+        fehlen = ', '.join(self.cfg.by_can_id(m).name for m in unbestaetigt(grenzen, gelesen))
+        return False, f'Momentgrenze nicht bestätigt von {fehlen}, keine Freigabe'
+
+    # ---- Freigabe --------------------------------------------------------------------------------
+
+    def noch_aktiv(self, nach_s=0.3):
+        """Ist die Hardware kurz nach dem Aktivieren noch aktiv? Der Treiber kann im ersten Takt scheitern."""
+        time.sleep(nach_s)
+        if not self.cm_list.wait_for_service(timeout_sec=2.0):
+            return False
+        future = self.cm_list.call_async(ListHardwareComponents.Request())
+        end = time.monotonic() + 2.0
+        while not future.done() and time.monotonic() < end:
+            time.sleep(0.01)
+        result = future.result() if future.done() else None
+        name = self.get_parameter('hardware').value
+        return result is not None and any(c.name == name and c.state.label == 'active' for c in result.component)
+
+    def regler_aus(self):
+        """Den Bahnregler ausschalten, falls er läuft. Gibt zurück, ob das gelang."""
+        if not self.cm_switch.wait_for_service(timeout_sec=2.0):
+            return False
+        req = SwitchController.Request(deactivate_controllers=[self.get_parameter('regler').value],
+                                       strictness=SwitchController.Request.BEST_EFFORT, timeout=Duration(sec=2))
+        future = self.cm_switch.call_async(req)
+        end = time.monotonic() + 5.0
+        while not future.done() and time.monotonic() < end:
+            time.sleep(0.01)
+        result = future.result() if future.done() else None
+        return result is not None and result.ok
+
     def on_release(self, request, response):
         if not self.cm.wait_for_service(timeout_sec=2.0):
             response.success, response.message = False, 'controller_manager antwortet nicht'
             return response
+        if not self.regler_aus():
+            response.success, response.message = False, 'Bahnregler ließ sich nicht abschalten, keine Änderung'
+            self.get_logger().error(response.message)
+            return response
+        if request.data:
+            ok, text = self.momentgrenzen()
+            if not ok:
+                self.publish()
+                response.success, response.message = False, text
+                self.get_logger().error(text)
+                return response
         active = State(id=State.PRIMARY_STATE_ACTIVE, label='active')
         inactive = State(id=State.PRIMARY_STATE_INACTIVE, label='inactive')
         req = SetHardwareComponentState.Request(name=self.get_parameter('hardware').value,
@@ -132,7 +301,11 @@ class WaechterNode(Node):
                 self.w.schliessen()
             self.publish()
         ok = result is not None and result.ok
-        if request.data:
+        if request.data and ok and not self.noch_aktiv():
+            ok = False
+            response.message = ('Die Hardware fiel gleich nach dem Aktivieren in einen Fehler. Lehnt der Treiber einen '
+                                'alten Sollwert hinter der Grenze ab, hilft nur ein Neustart der Steuerung.')
+        elif request.data:
             response.message = 'Hardware freigegeben' if ok else 'Freigabe gescheitert, die Motoren bleiben in Reset'
         else:
             response.message = 'Hardware deaktiviert, die Motoren sind in Reset' if ok else 'Deaktivieren gescheitert'
@@ -149,13 +322,13 @@ class WaechterNode(Node):
 def main():
     rclpy.init()
     cfg = joints.load()
-    w = Waechter([j.can_id for j in cfg.joints])
+    w = Waechter([j.can_id for j in cfg.joints], profile={j.can_id: j.profile for j in cfg.joints})
     lock = threading.Lock()
     weg = Weiterleitung(w, lock)
-    dienst = WaechterNode(w, lock, weg)
+    dienst = WaechterNode(w, lock, weg, cfg)
     fast = SingleThreadedExecutor()
     fast.add_node(weg)
-    slow = MultiThreadedExecutor(num_threads=2)
+    slow = MultiThreadedExecutor(num_threads=3)
     slow.add_node(dienst)
     priority = dienst.get_parameter('vorrang').value
 

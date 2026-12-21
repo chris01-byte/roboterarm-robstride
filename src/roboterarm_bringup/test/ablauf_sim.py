@@ -9,16 +9,23 @@ Dann dieses Skript ausführen. Es prüft der Reihe nach:
 
   1. Der Start gibt keinen Motor frei.
   2. Eine Freigabe am Wächter vorbei, direkt beim controller_manager, scheitert (A4).
-  3. Erst die Freigabe über den Wächter gibt frei, der Arm bleibt dabei ruhig.
+  3. Erst die Freigabe über den Wächter gibt frei, der Arm bleibt dabei ruhig. Vorher hat jeder Motor seine
+     Momentgrenze bekommen und bestätigt (A4).
   4. Der Bahnregler hält die Stellung.
   5. Eine Fahrt in die Haltung Bereit kommt an.
-  6. Mit 0,85 kg am Greifpunkt bleibt die Abweichung klein.
+  6. Mit 0,85 kg am Greifpunkt bleibt die Abweichung klein, kein Motor steht an seiner Momentgrenze.
   7. Ein kurzer Aussetzer am Bus (0,3 s) im Betrieb: Die Motoren gehen über ihre Überwachung in Reset.
      Der Treiber will sie von selbst wieder freigeben, der Wächter sperrt das und hält alle an (A4).
-  8. Dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
+  8. Neue Freigabe nach dem Aussetzer: Der Treiber hat noch den alten Sollwinkel. Der Wächter gibt ihn ohne
+     Moment weiter, bis der Bahnregler läuft, und der hält die gemessene Stellung: Der Arm bleibt hängen (A4).
+     Dann dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
   9. Fällt der Bus länger aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
  10. Kommt der Bus zurück, gibt niemand von selbst wieder frei.
- 11. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand) endet im Halt.
+ 11. Eine zu schwere Last (3 kg) in Bereit: J4 gibt an seiner Momentgrenze nach, kein Motor gibt mehr als seine
+     Grenze (A4). Eine Person schaltet ab.
+ 12. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand) endet im Halt.
+ 13. Danach scheitert jede neue Freigabe, weil der Treiber den abgelehnten Sollwert behält. Erst ein Neustart
+     der Steuerung hilft. Der Arm bleibt dabei aus.
 
 Es ist kein echter Bus und kein echter Motor beteiligt.
 """
@@ -37,6 +44,8 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+
+from roboterarm_robstride import joints
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
@@ -144,9 +153,29 @@ def fmt(values):
     return ' '.join(f'{v:.1f}' for v in values)
 
 
+def drive_to_bereit(c):
+    """Fahrt nach Bereit in 8 s. Gibt die größte Drehzahl und das größte Alter der Sollwerte zurück."""
+    msg = JointTrajectory(joint_names=JOINTS)
+    msg.points.append(JointTrajectoryPoint(positions=[math.radians(v) for v in BEREIT], velocities=[0.0] * 6,
+                                           time_from_start=Duration(sec=8)))
+    c.trajectory.publish(msg)
+    fastest, late = 0.0, None
+    end = time.time() + 11
+    while time.time() < end:
+        c.wait(0.05)
+        fastest = max(fastest, max(abs(v) for v in c.truth.velocity))
+        age = c.zustand.get('verzug_ms')
+        if age and (late is None or age['max'] > late['max']):
+            late = age
+    return fastest, late
+
+
 def main():
     rclpy.init()
     c = Check()
+    cfg = joints.load()
+    limits = {j.name: j.limit_torque for j in cfg.joints}                    # Nm am Motor
+    at_joint = [j.limit_torque * j.gear_ratio for j in cfg.joints]           # Nm am Gelenk
     print('Warte auf Attrappe und Regler ...', flush=True)
     end = time.time() + 40
     while time.time() < end and (c.truth is None or c.zustand is None):
@@ -180,8 +209,14 @@ def main():
          f'{c.blocked()} gesperrt')
 
     print('3. Freigabe über den Wächter, wie durch eine Person')
+    c.ok(c.zustand['momentgrenze'] != limits, 'vorher stehen die Momentgrenzen der Motoren ab Werk',
+         str(c.zustand['momentgrenze']))
     result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
     c.wait(2.0)
+    c.ok(c.zustand['momentgrenze'] == limits, 'jeder Motor hat seine Momentgrenze aus motoren.yaml',
+         str(c.zustand['momentgrenze']))
+    c.ok(c.waechter['momentgrenzen'] is not None and len(c.waechter['momentgrenzen']) == 6,
+         'der Wächter hat sie von allen sechs Motoren bestätigt bekommen', str(c.waechter['momentgrenzen']))
     c.ok(result.success and c.hardware_state() == 'active', 'Hardware ist aktiv', f'{c.hardware_state()}, {result.message}')
     c.ok(c.modes() == [2] * 6, 'alle Motoren in Run', str(c.modes()))
     c.ok(c.waechter['fenster_offen'] is False and c.waechter['durchgelassen'] == 6, 'das Fenster ist wieder zu',
@@ -198,18 +233,7 @@ def main():
     c.ok(max(abs(v) for v in c.q_true()) < 1.0, 'der Arm hält die Ruhestellung', fmt(c.q_true()))
 
     print('5. Fahrt nach Bereit in 8 s')
-    msg = JointTrajectory(joint_names=JOINTS)
-    msg.points.append(JointTrajectoryPoint(positions=[math.radians(v) for v in BEREIT], velocities=[0.0] * 6,
-                                           time_from_start=Duration(sec=8)))
-    c.trajectory.publish(msg)
-    fastest, late = 0.0, None
-    end = time.time() + 11
-    while time.time() < end:
-        c.wait(0.05)
-        fastest = max(fastest, max(abs(v) for v in c.truth.velocity))
-        age = c.zustand.get('verzug_ms')
-        if age and (late is None or age['max'] > late['max']):
-            late = age
+    fastest, late = drive_to_bereit(c)
     error = max(abs(a - b) for a, b in zip(c.q_true(), BEREIT))
     c.ok(error < 1.0, 'Bereit erreicht', f'ist {fmt(c.q_true())}, größte Abweichung {error:.2f} Grad')
     c.ok(fastest < 0.5, 'kein Gelenk war schneller als 0,5 rad/s', f'{fastest:.2f} rad/s')
@@ -228,6 +252,8 @@ def main():
     error = max(abs(a - b) for a, b in zip(c.q_true(), BEREIT))
     efforts = [c.truth.effort[c.truth.name.index(n)] for n in JOINTS]
     c.ok(error < 2.0, 'Abweichung mit Last bleibt unter 2 Grad', f'{error:.2f} Grad')
+    c.ok(all(abs(e) < g - 0.3 for e, g in zip(efforts, at_joint)), 'kein Motor steht an seiner Momentgrenze',
+         f'Grenzen am Gelenk {fmt(at_joint)} Nm')
     print(f'         Haltemomente in Nm: {fmt(efforts)}')
     c.payload.publish(Float64(data=0.0))
     c.wait(1.0)
@@ -236,8 +262,15 @@ def main():
     interruption(c, 'sim/bus', 0.3, 'Aussetzer')
 
     print('8. Kurzer Ausfall des Motorstroms im Betrieb, 0,3 s')
+    hanging, jumps = c.q_true(), c.waechter['ohne_moment']
     hw, ctrl = c.release()
     c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    moved = max(abs(a - b) for a, b in zip(c.q_true(), hanging))
+    c.ok(moved < 2.0, 'der Arm bleibt dabei hängen und springt nicht zum alten Sollwinkel Bereit',
+         f'bewegt höchstens {moved:.1f} Grad')
+    c.ok(c.waechter['ohne_moment'] > jumps, 'der Wächter gab den alten Sollwinkel des Treibers ohne Moment weiter',
+         f"{c.waechter['ohne_moment'] - jumps} Sollwerte ohne Moment")
+    c.ok(c.waechter['ohne_moment_bis_regler'] is False, 'seit der Bahnregler läuft, gehen die Sollwerte wieder durch')
     interruption(c, 'sim/strom', 0.3, 'Stromausfall')
 
     print('9. Bus fällt länger aus')
@@ -258,7 +291,33 @@ def main():
     c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
     c.ok(c.counted(['enable']) == enables_before, 'niemand hat von selbst neu freigegeben')
 
-    print('11. Sollwert hinter der Grenze: J1 nach +20 Grad, der Treiber lässt höchstens +13 Grad zu')
+    print('11. Zu schwere Last: 3 kg am Greifpunkt in Bereit')
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    drive_to_bereit(c)
+    error = max(abs(a - b) for a, b in zip(c.q_true(), BEREIT))
+    c.ok(error < 1.0, 'Bereit erreicht', f'größte Abweichung {error:.2f} Grad')
+    for _ in range(5):
+        c.payload.publish(Float64(data=3.0))
+        c.wait(0.1)
+    strongest = [0.0] * 6
+    end = time.time() + 3.0
+    while time.time() < end:
+        c.wait(0.05)
+        strongest = [max(a, abs(c.truth.effort[c.truth.name.index(n)])) for a, n in zip(strongest, JOINTS)]
+    q = c.q_true()
+    c.ok(abs(q[3] - BEREIT[3]) > 45.0, 'J4 gibt an seiner Momentgrenze nach, statt die Last zu halten', fmt(q))
+    c.ok(all(e <= g + 0.05 for e, g in zip(strongest, at_joint)), 'kein Motor gab mehr als seine Momentgrenze',
+         f'höchstens {fmt(strongest)} Nm am Gelenk')
+    c.ok(c.modes() == [2] * 6, 'alle Motoren bleiben in Run', str(c.modes()))
+    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=False), timeout=30.0)
+    c.payload.publish(Float64(data=0.0))
+    c.wait(4.0)
+    c.ok(result.success and c.modes() == [0] * 6, 'eine Person schaltet ab, alle Motoren in Reset', result.message)
+    q = c.q_true()
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'ohne Last hängt der Arm', fmt(q))
+
+    print('12. Sollwert hinter der Grenze: J1 nach +20 Grad, der Treiber lässt höchstens +13 Grad zu')
     hw, ctrl = c.release()
     c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
     enables = c.counted(['enable'])
@@ -279,6 +338,16 @@ def main():
     c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset', str(c.modes()))
     c.wait(2.0)
     c.ok(c.counted(['enable']) == enables and c.modes() == [0] * 6, 'niemand hat von selbst neu freigegeben')
+
+    print('13. Neue Freigabe nach dem abgelehnten Sollwert')
+    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
+    c.wait(2.0)
+    c.ok(not result.success and c.hardware_state() != 'active',
+         'sie scheitert: der Treiber behält den abgelehnten Sollwert, erst ein Neustart der Steuerung hilft',
+         result.message)
+    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset', str(c.modes()))
+    q = c.q_true()
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm hängt weiter', fmt(q))
 
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
     c.destroy_node()

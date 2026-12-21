@@ -17,6 +17,7 @@
 
   <xacro:macro name="motor_joint" params="name">
     <xacro:property name="j" value="${cfg['joints'][name]}"/>
+    <xacro:property name="m" value="${radians(j['limit_margin_deg']) if 'limit_margin_deg' in j else margin}"/>
     <joint name="${name}">
       <param name="model">${j['model']}</param>
       <param name="can_id">${j['can_id']}</param>
@@ -26,8 +27,8 @@
       <param name="direction">${j['direction']}</param>
       <param name="gear_ratio">${j['gear_ratio']}</param>
       <param name="position_offset">${j['position_offset']}</param>
-      <param name="command_position_min">${radians(j['lower_deg']) - margin}</param>
-      <param name="command_position_max">${radians(j['upper_deg']) + margin}</param>
+      <param name="command_position_min">${radians(j['lower_deg']) - m}</param>
+      <param name="command_position_max">${radians(j['upper_deg']) + m}</param>
       <param name="command_velocity_min">${-j['velocity']}</param>
       <param name="command_velocity_max">${j['velocity']}</param>
       <param name="command_effort_min">${-j['effort']}</param>

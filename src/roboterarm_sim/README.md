@@ -35,7 +35,7 @@ Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der
 | Name | Art | Wirkung |
 | --- | --- | --- |
 | `sim/joint_states` | Thema | wahre Gelenkwinkel der Attrappe |
-| `sim/zustand` | Thema | Betriebsart je Motor, gezählte Nachrichten und `verzug_ms`: wie alt die Rahmen vom Bus in den letzten 5 s ankamen, gemessen am Zeitstempel des Treibers |
+| `sim/zustand` | Thema | Betriebsart und Momentgrenze je Motor, gezählte Nachrichten und `verzug_ms`: wie alt die Rahmen vom Bus in den letzten 5 s ankamen, gemessen am Zeitstempel des Treibers |
 | `sim/strom` | Dienst | Motorstrom ein oder aus |
 | `sim/bus` | Dienst | Busleitung verbunden oder getrennt |
 | `sim/nutzlast` | Thema | Masse am Greifpunkt in kg |
@@ -48,4 +48,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-24 Prüfungen ohne ROS, darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, und das Lesewerkzeug gibt nie frei.
+33 Prüfungen ohne ROS, darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, und das Lesewerkzeug gibt nie frei.

@@ -3,6 +3,7 @@ import math
 import struct
 
 import pytest
+import yaml
 
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
@@ -92,6 +93,28 @@ def test_motor_config_matches_the_contract():
     assert [j.model for j in cfg.joints] == ['RS02'] * 4 + ['RS00'] * 2
     assert [j.gear_ratio for j in cfg.joints] == [1, 5, 1, 1, 1, 1]
     assert cfg.host_id != cfg.reader_host_id and cfg.watchdog_ticks > 0
+
+
+def test_torque_limits():
+    """A4: Momentgrenze je Motor über null und höchstens beim Dauermoment."""
+    cfg = joints.load()
+    assert [j.limit_torque for j in cfg.joints] == [3.0, 4.0, 6.0, 6.0, 3.0, 3.0]
+    continuous = {'RS02': 6.0, 'RS00': 3.6}                     # Dauermoment laut Armprüfung
+    assert all(0 < j.limit_torque <= continuous[j.model] for j in cfg.joints)
+
+
+@pytest.mark.parametrize('change, problem', [
+    (('arm_j3', 'limit_torque', 0.0), 'limit_torque'),
+    (('arm_j5', 'limit_torque', 20.0), 'limit_torque'),           # mehr als der Bereich des RS00
+])
+def test_config_rejects_unsafe_limits(tmp_path, change, problem):
+    raw = yaml.safe_load(joints.default_path().read_text(encoding='utf-8'))
+    joint, key, value = change
+    (raw['joints'][joint] if joint else raw)[key] = value
+    path = tmp_path / 'motoren.yaml'
+    path.write_text(yaml.safe_dump(raw), encoding='utf-8')
+    with pytest.raises(ValueError, match=problem):
+        joints.load(path)
 
 
 def test_joint_transform_matches_the_driver():

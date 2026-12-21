@@ -2,7 +2,7 @@
 import pytest
 
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.waechter import Waechter
+from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
 
 HOST = 253
 MOTOREN = (1, 2, 3, 4, 5, 6)
@@ -32,7 +32,8 @@ def test_everything_but_enable_passes_unchanged(w):
               p.make_motion(1, p.PROFILES['RS02'], 0.1, 0.0, 0.0, 50.0, 1.0)]
     for f in frames:
         assert w.weiter(f) == [f]
-    assert w.zustand() == {'fenster_offen': False, 'durchgelassen': 0, 'gesperrt': 0, 'letzte_sperre_motor': None}
+    assert w.zustand() == {'fenster_offen': False, 'durchgelassen': 0, 'gesperrt': 0, 'letzte_sperre_motor': None,
+                           'ohne_moment_bis_regler': False, 'ohne_moment': 0, 'momentgrenzen': None}
 
 
 def test_enable_passes_only_while_a_person_releases(w):
@@ -84,3 +85,73 @@ def test_closing_ends_the_window_at_once(w):
 def test_a_wachter_needs_motors():
     with pytest.raises(ValueError):
         Waechter([])
+
+
+# ---- Momentgrenze ---------------------------------------------------------------------------
+
+def test_torque_limit_is_written_and_read_back_for_every_motor():
+    out = momentgrenzen_rahmen({2: 4.0, 1: 3.0}, HOST)
+    assert [(f.type, f.destination) for f in out] == [(p.TYPE_WRITE_PARAM, 1), (p.TYPE_READ_PARAM, 1),
+                                                      (p.TYPE_WRITE_PARAM, 2), (p.TYPE_READ_PARAM, 2)]
+    assert all(f.area & 0xFF == HOST for f in out), 'mit der Absendernummer des Treibers'
+    assert all(int.from_bytes(f.data[:2], 'little') == p.PARAM_LIMIT_TORQUE for f in out)
+    assert p.param_unpack(p.PARAM_LIMIT_TORQUE, out[2].data[4:8]) == pytest.approx(4.0)
+    assert not any(f.type == p.TYPE_ENABLE for f in out)
+
+
+def test_a_missing_or_different_answer_is_not_confirmed():
+    grenzen = {1: 3.0, 2: 4.0, 3: 6.0}
+    assert unbestaetigt(grenzen, {1: 3.0, 2: 4.0, 3: 6.0}) == []
+    assert unbestaetigt(grenzen, {1: 3.0, 2: 17.0}) == [2, 3]
+    assert unbestaetigt(grenzen, {}) == [1, 2, 3]
+
+
+# ---- Ohne Moment, bis der Bahnregler läuft -------------------------------------------------------
+
+RS02 = p.PROFILES['RS02']
+
+
+@pytest.fixture
+def sperre(uhr):
+    return Waechter(MOTOREN, clock=uhr, profile={m: RS02 for m in MOTOREN})
+
+
+def ziel(motor, winkel, kp=150.0, kd=2.0):
+    return p.make_motion(motor, RS02, winkel, 0.0, 0.0, kp, kd)
+
+
+def test_after_a_release_targets_go_on_without_torque_until_the_controller_runs(sperre):
+    """Wie nach einem Busaussetzer: Der Treiber schickt nach der neuen Freigabe noch den alten Sollwinkel 1,57."""
+    f = ziel(4, 1.57)
+    assert sperre.weiter(f) == [f], 'vor der ersten Freigabe ändert der Wächter nichts'
+    sperre.oeffnen()
+    out = sperre.weiter(f)
+    assert len(out) == 1 and out[0].destination == 4 and out[0].type == p.TYPE_MOTION
+    m = p.decode_motion(out[0], RS02)
+    assert m.kp == 0.0 and m.velocity == pytest.approx(0.0, abs=2e-3) and m.torque == pytest.approx(0.0, abs=1e-3)
+    assert m.kd == pytest.approx(2.0, abs=1e-3), 'die Dämpfung bleibt'
+    sperre.schliessen()
+    assert p.decode_motion(sperre.weiter(f)[0], RS02).kp == 0.0, 'auch nach dem Fenster, bis der Bahnregler läuft'
+    sperre.regler_laeuft()
+    assert sperre.weiter(f) == [f]
+    z = sperre.zustand()
+    assert z['ohne_moment'] == 2 and z['ohne_moment_bis_regler'] is False
+
+
+def test_targets_without_position_gain_pass_unchanged(sperre):
+    sperre.oeffnen()
+    neutral = ziel(1, 0.0, kp=0.0)                     # so schickt der Treiber ohne Bahnregler
+    assert sperre.weiter(neutral) == [neutral] and sperre.ohne_moment == 0
+
+
+def test_every_release_starts_without_torque_again(sperre):
+    sperre.oeffnen()
+    sperre.regler_laeuft()
+    sperre.oeffnen()                                   # nach einem Fehler gibt eine Person neu frei
+    assert p.decode_motion(sperre.weiter(ziel(2, 0.3))[0], RS02).kp == 0.0
+
+
+def test_without_profiles_targets_are_not_read(w):
+    w.oeffnen()
+    f = ziel(1, 3.0)
+    assert w.weiter(f) == [f]
