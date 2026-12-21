@@ -266,7 +266,7 @@ Darf `mujoco/m1-arm` nach `main`, als Vorspulen ohne Zusammenführungscommit? De
 
 ## M2: Greifer, Tisch und Gegenstände
 
-Stand: 21.12.2026, Zweig `mujoco/m2-greifer` von `main` mit Commit ce4cc44. T6 bis T11 bestehen. Damit ist M2 nach Abschnitt 6 fertig. Zwei Abweichungen vom Konzept warten auf die Zustimmung der Person (1 und 2 unten).
+Stand: 21.12.2026, Zweig `mujoco/m2-greifer` von `main` mit Commit ce4cc44. T6 bis T11 bestehen. Damit ist M2 nach Abschnitt 6 fertig. Zwei Abweichungen vom Konzept (1 und 2 unten) hat die Person am 21.12.2026 zugestimmt.
 
 ### Was gemacht ist
 
@@ -332,11 +332,11 @@ Genommen ist die letzte Zeile. Das Konzept erlaubt `noslip_iterations`, wenn das
 1. **T8: Dose 12 mm statt 15 mm neben der Mitte.**
    - 15 mm gehen geometrisch nicht. Die Dose hat 65 mm, ganz offen sind die Backen 91 mm auseinander. Neben der Dose bleiben höchstens 13 mm, bei der üblichen Öffnung von 85 mm nur 10 mm. Bei 15 mm stieße der Finger beim Anfahren auf die Dose.
    - Geprüft sind die Dose mit 12 mm nach beiden Seiten bei 91 mm Öffnung und die Schachtel mit 15 mm bei 85 mm.
-   - Zustimmung der Person offen.
+   - Die Person hat am 21.12.2026 zugestimmt.
 2. **Verlieren: die Pads ohne Reibung und dazu ein leichter Zug nach vorn.**
    - Das Konzept schlägt vor, nur die Reibung für 0,2 s auf null zu setzen. `ablauf_greifen.py` hebt aber nur 30 mm. Die 115 mm hohe Dose rutscht dann auf den Tisch und klemmt dort weiter zwischen den Backen. Der Treiber meldet zu Recht keinen Verlust.
    - Jetzt zieht `lose()` den Gegenstand zusätzlich mit 0,25 m/s aus den Backen, höchstens 0,5 s lang. Danach steht er vor den Fingern, sie schließen weiter, und der Treiber meldet nach 0,3 s selbst „verloren“.
-   - Zustimmung der Person offen.
+   - Die Person hat am 21.12.2026 zugestimmt.
 3. **Hub in T6:** Kommandiert sind 40 mm, damit es wirklich über 30 mm werden. Der Arm gibt unter 0,4 kg etwa 6 mm nach.
 4. **Vorführung vorgezogen.** Das Fenster mit Greifer sieht das Konzept für M3 vor. Die Person wollte sehen, was passiert. `vorfuehrung` braucht kein ROS und schreibt mit `--video` auch eine Datei.
 
@@ -359,9 +359,9 @@ Genommen ist die letzte Zeile. Das Konzept erlaubt `noslip_iterations`, wenn das
 
 ### Offene Punkte
 
-- Zustimmung zu den Abweichungen 1 und 2. Aus M1 sind T4 und `grasp_point` noch offen.
+- Aus M1 sind die Zustimmung zu T4 und der Vorschlag zu `grasp_point` noch offen.
 - Nächste Stufe: M3 mit dem gemeinsamen Knoten `welt_node`, `physik:=mujoco` in den Startdateien und `ablauf_greifen.py`.
 
 ### Frage an die Person
 
-Darf `mujoco/m2-greifer` nach `main`, als Vorspulen ohne Zusammenführungscommit?
+Darf `mujoco/m2-greifer` nach `main`, als Vorspulen ohne Zusammenführungscommit? Antwort vom 21.12.2026: ja.

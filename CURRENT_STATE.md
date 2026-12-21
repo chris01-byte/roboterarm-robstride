@@ -48,7 +48,6 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Gleichtakt auf dem Linux-PC (Ubuntu 26.04, ROS 2 Jazzy aus RoboStack, Treiber aus der Quelle): Die Freigabe scheitert, der Treiber meldet „Motor enable confirmation failed“. Das zeigt sich auch auf `main` ohne MuJoCo. Nach der Wanduhr (`gleichtakt:=false`) bestehen alle Ablaufprüfungen. Siehe [`docs/mujoco_bericht.md`](docs/mujoco_bericht.md), M1.
 - MuJoCo, Stufe M1: Zustimmung zu zwei Abweichungen vom Konzept, der Grenze von T4 und dem Greifpunkt der Attrappe (0,6 mm neben dem URDF). Siehe [`docs/mujoco_bericht.md`](docs/mujoco_bericht.md).
-- MuJoCo, Stufe M2: Zustimmung zu zwei Abweichungen vom Konzept, der Dose 12 statt 15 mm neben der Mitte (T8) und dem Zug beim Verlieren. Siehe [`docs/mujoco_bericht.md`](docs/mujoco_bericht.md), M2.
 - Der Greifer-Treiber merkt nicht, wenn ein Gegenstand beim Anheben abrutscht und wieder zwischen den Backen auf dem Tisch steht. Er meldet dann weiter „gegriffen“, weil sich die Finger nicht bewegen (MuJoCo, M2). Erst wenn die Pads oben über ihn hinausfahren, meldet er „verloren“. Zu klären in A7 und C6: höher heben oder mit der Handkamera nachsehen.
 - Lizenz dieses Repos.
 - Die Drehbereiche am gebauten Arm nachmessen: Fertigungstoleranzen und Kabel fehlen im CAD. Besonders J4 und J6, deren Glieder sich bei −122°/+123° und −124° berühren.
