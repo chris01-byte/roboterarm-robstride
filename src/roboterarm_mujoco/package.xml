@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>roboterarm_mujoco</name>
+  <version>0.1.0</version>
+  <description>MuJoCo als zweite, freiwillige Physik hinter den Motor-Attrappen (physik:=mujoco). Nur für Simulation.
+    MuJoCo selbst hat keinen rosdep-Schlüssel und kommt mit pip, siehe README.</description>
+  <maintainer email="chris01-byte@users.noreply.github.com">chris01-byte</maintainer>
+  <license>Nicht festgelegt</license>
+
+  <exec_depend>roboterarm_sim</exec_depend>
+  <exec_depend>roboterarm_robstride</exec_depend>
+  <exec_depend>roboterarm_greifer</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+
+  <test_depend>python3-pytest</test_depend>
+  <test_depend>roboterarm_description</test_depend>
+  <test_depend>roboterarm_moveit_config</test_depend>
+  <test_depend>xacro</test_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

@@ -1,0 +1,26 @@
+# Werte nur für MuJoCo (docs/mujoco_konzept.md). Hier steht nur Neues.
+# Massen, Schwerpunkte, Reibung, Rotorträgheit, Anschlagsabstand, Takt und Schwerkraft stehen in
+# roboterarm_sim/config/sim.yaml, Grenzen und Übersetzungen in roboterarm_robstride/config/motoren.yaml,
+# die Geometrie im URDF. Jeder Wert trägt den Vermerk "gemessen" oder "Annahme".
+
+# Trägheitstensor je kg Gliedmasse, um den Schwerpunkt aus sim.yaml, in den Achsen des Glieds:
+# [ixx, iyy, izz, ixy, ixz, iyz] in m². MuJoCo nimmt ihn mal der Masse aus sim.yaml.
+# Annahme: gerechnet mit roboterarm_mujoco/traegheit.py aus den Kollisionskörpern des URDF,
+# gleichmäßige Dichte, um den Schwerpunkt dieser Körper. Gemessen ist keine Trägheit.
+traegheit_je_kg:
+  arm_link1: {wert: [1.0558e-03, 1.2135e-03, 8.5592e-04, 2.2815e-08, 6.4662e-07, -1.4577e-05], vermerk: Annahme}
+  arm_link2: {wert: [1.9183e-03, 1.8420e-03, 1.1949e-03, 9.1739e-09, -1.5330e-07, 4.5273e-05], vermerk: Annahme}
+  arm_link3: {wert: [4.6082e-03, 4.8664e-03, 6.0219e-04, 3.1414e-09, 8.8673e-08, 7.5221e-05], vermerk: Annahme}
+  arm_link4: {wert: [1.6329e-03, 1.6634e-03, 4.9565e-04, -2.5533e-09, -6.0144e-08, -4.1349e-05], vermerk: Annahme}
+  arm_link5: {wert: [6.8739e-04, 6.6203e-04, 4.9331e-04, 5.5732e-09, -1.4143e-05, 9.5855e-09], vermerk: Annahme}
+  arm_link6: {wert: [3.8829e-03, 4.5170e-03, 1.2509e-03, 5.0882e-06, -4.1737e-05, -1.1277e-04], vermerk: Annahme}
+
+# Härte der Gelenk-Nebenbedingungen: MuJoCo solref [Zeitkonstante s, Dämpfungsverhältnis] und
+# solimp [dmin, dmax, Breite, Mitte, Potenz]. Annahme: so hart, wie es der Zeitschritt erlaubt
+# (Zeitkonstante zweimal 1 ms), weil der echte Arm an Anschlag und Haftreibung nicht nachgibt.
+# Gemessen am 21.12.2026 mit den Vorgaben von MuJoCo (0,02 s; 0,9/0,95): In der Hängestellung kroch
+# J6 unter 0,023 Nm Schwerkraft gegen 0,06 Nm Haftreibung 2,0° in 10 s, und J4 ging bei 6 Nm 0,39°
+# über den Anschlag. Mit diesen Werten: 0,003° in 10 s und 0,0001° über den Anschlag.
+gelenke:
+  anschlag: {solref: [0.002, 1.0], solimp: [0.999, 0.9999, 0.001, 0.5, 2.0], vermerk: Annahme}
+  haftreibung: {solref: [0.002, 1.0], solimp: [0.999, 0.9999, 0.001, 0.5, 2.0], vermerk: Annahme}
