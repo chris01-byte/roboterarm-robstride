@@ -164,7 +164,9 @@ class FakeBusNode(Node):
         with self.lock:
             if stamp.sec or stamp.nanosec:              # wie alt der Rahmen ankommt: Weg über Wächter und DDS
                 now = self.jetzt_ns()
-                self.delays.append((now, (now - stamp.sec * 1_000_000_000 - stamp.nanosec) / 1e6))
+                age = (now - stamp.sec * 1_000_000_000 - stamp.nanosec) / 1e6
+                if abs(age) < 60_000.0:                 # der Wächter stempelt eigene Rahmen auch im Gleichtakt nach Wanduhr
+                    self.delays.append((now, age))
             out = self.arm.handle(frame) if frame is not None else []
         self.send(out)
 

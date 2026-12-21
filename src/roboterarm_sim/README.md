@@ -16,7 +16,7 @@ Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der
 
 ## Gleichtakt
 
-Mit dem Parameter `gleichtakt` gibt die Attrappe die Uhr vor (`/clock`). Die Startdateien schalten ihn ein, alle anderen Knoten laufen dann mit `use_sim_time`. So läuft der Takt:
+Mit dem Parameter `gleichtakt` gibt die Attrappe die Uhr vor (`/clock`). Die Startdateien schalten ihn ein, die anderen Knoten laufen dann mit `use_sim_time`. Zwei bleiben bei der Wanduhr: der Wächter, weil er zur Sicherheitskette gehört und seine Fristen echte Zeit sind, und der Greifer mit seiner Attrappe. So läuft der Takt:
 
 1. Die Attrappe rechnet einen Reglertakt (`takt_s`, 10 ms wie `update_rate` 100 in `controllers.yaml`) in Schritten zu 1 ms.
 2. Sie gibt die neue Zeit heraus. ros2_control wacht darauf auf, liest, regelt und schickt die Sollwerte.
@@ -28,7 +28,10 @@ Ist der Rechner überlastet, läuft so alles gemeinsam langsamer, statt dass Sol
 - die Zahl der Takte
 - die Takte ohne alle Sollwerte
 - die Antwortzeit des Treibers je Takt in Wanduhr
+- die längste Lücke zwischen zwei Sollwerten für einen Motor in Run, `luecke_ms`
 - den Echtzeitfaktor
+
+Der Treiber misst seine eigenen Fristen immer nach der Wanduhr. Antwortet ein Motor 0,5 s lang nicht (`feedback_timeout_ms`), hält er an. `luecke_ms` zeigt, wie nah die Kette dem kommt; `ablauf_sim.py` lässt höchstens 250 ms zu.
 
 `verzug_ms` und alle Zeitstempel sind dann Simulationszeit.
 
@@ -70,4 +73,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-43 Prüfungen ohne ROS: 33 der Attrappe in `test_sim.py`, 10 des Gleichtakts in `test_takt.py`. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.
+44 Prüfungen ohne ROS: 33 der Attrappe in `test_sim.py`, 11 des Gleichtakts in `test_takt.py`. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.

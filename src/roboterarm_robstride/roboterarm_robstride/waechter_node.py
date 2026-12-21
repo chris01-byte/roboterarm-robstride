@@ -41,6 +41,7 @@ from lifecycle_msgs.msg import State
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 from std_srvs.srv import SetBool
@@ -48,6 +49,11 @@ from std_srvs.srv import SetBool
 from . import joints, protocol as p
 from .can_topics import from_msg, to_msg
 from .waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
+
+# Der Wächter läuft immer nach der Wanduhr, auch im Gleichtakt der Simulation und egal, was die Startdatei sagt.
+# Seine Fristen sind echte Zeit wie am Roboter. Mit use_sim_time rechnete sein Executor nach jeder Nachricht auf
+# /clock, ein Faden lief dauernd, und die Sollwerte hingen bis 90 ms bei ihm (gefunden am 21.12.2026).
+WANDUHR = [Parameter('use_sim_time', Parameter.Type.BOOL, False)]
 
 ENABLE = p.TYPE_ENABLE
 MOTION = p.TYPE_MOTION
@@ -57,7 +63,7 @@ class Weiterleitung(Node):
     """Der schnelle Weg: jeder Rahmen des Treibers auf den Bus, Freigabebefehle nur über den Wächter."""
 
     def __init__(self, w, lock):
-        super().__init__('arm_waechter_weiterleitung')
+        super().__init__('arm_waechter_weiterleitung', parameter_overrides=WANDUHR)
         self.declare_parameter('von_treiber', 'arm_can/treiber')
         self.declare_parameter('zum_bus', 'to_can_bus')
         self.w, self.lock = w, lock
@@ -75,7 +81,8 @@ class Weiterleitung(Node):
             age = (now - stamp.sec - stamp.nanosec * 1e-9) * 1000.0
             if now >= self.alter_bis:
                 self.alter_zuletzt, self.alter_ms, self.alter_bis = self.alter_ms, 0.0, now + 1.0
-            self.alter_ms = max(self.alter_ms, age)
+            if age < 60_000.0:                               # sonst Simulationszeit im Gleichtakt, das ist kein Alter
+                self.alter_ms = max(self.alter_ms, age)
         kind = (msg.id >> 24) & 0x1F
         if kind == MOTION:
             if self.w.ohne_moment_bis_regler:                # sonst ungelesen weiter, das kostet nichts
@@ -119,7 +126,7 @@ class WaechterNode(Node):
     """Der langsame Weg: Freigabe durch eine Person und Zustand."""
 
     def __init__(self, w, lock, weg, cfg):
-        super().__init__('arm_waechter')
+        super().__init__('arm_waechter', parameter_overrides=WANDUHR)
         self.declare_parameter('hardware', 'RoboterarmRobstride')
         self.declare_parameter('regler', 'arm_controller')
         self.declare_parameter('vorrang', 50)              # SCHED_FIFO für die Weiterleitung, wie ros2_control_node

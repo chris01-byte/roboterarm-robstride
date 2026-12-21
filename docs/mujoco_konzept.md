@@ -591,7 +591,7 @@ Seit dem 21.12.2026 läuft die Simulation im Gleichtakt (`roboterarm_sim/takt.py
 - Die Motor-Attrappe gibt die Uhr vor (`/clock`).
 - Je Reglertakt rechnet sie zehn Schritte zu 1 ms mit `arm.step(dt)`.
 - Danach wartet sie, bis jeder Motor in Run seinen nächsten Sollwert hat.
-- Alle Knoten laufen mit `use_sim_time`. Ausnahme sind Greifer-Treiber und Greifer-Attrappe, sie laufen nach der Wanduhr. Einzelheiten stehen in `src/roboterarm_sim/README.md`.
+- Alle Knoten laufen mit `use_sim_time`. Ausnahmen sind der Wächter, der Greifer-Treiber und die Greifer-Attrappe, sie laufen nach der Wanduhr. Einzelheiten stehen in `src/roboterarm_sim/README.md`.
 
 Für dich heißt das:
 

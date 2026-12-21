@@ -155,3 +155,20 @@ def test_without_profiles_targets_are_not_read(w):
     w.oeffnen()
     f = ziel(1, 3.0)
     assert w.weiter(f) == [f]
+
+
+def test_the_watchdog_runs_on_the_wall_clock_even_in_lockstep():
+    """Eine Startdatei darf ihn nicht auf Simulationszeit stellen, das bremste die Sollwerte (21.12.2026)."""
+    rclpy = pytest.importorskip('rclpy')
+    import threading
+    from types import SimpleNamespace
+    from roboterarm_robstride import waechter_node as wn
+    rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true'])
+    try:
+        weg = wn.Weiterleitung(Waechter(MOTOREN), threading.Lock())
+        dienst = wn.WaechterNode(weg.w, weg.lock, weg, SimpleNamespace(joints=()))
+        for node in (weg, dienst):
+            assert node.get_parameter('use_sim_time').value is False, node.get_name()
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()

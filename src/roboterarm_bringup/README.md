@@ -8,7 +8,7 @@ Startdateien und Reglereinstellung für den Arm, zuerst in der Simulation.
 ros2 launch roboterarm_bringup sim.launch.py rviz:=true
 ```
 
-Das startet die Motor-Attrappe, den Wächter `arm_waechter`, den Treiber `robstride_ros2` und die Regler. Die Attrappe gibt dabei die Uhr vor (Gleichtakt, siehe `roboterarm_sim`), alle Knoten laufen in Simulationszeit. Mit `gleichtakt:=false` läuft alles nach der Wanduhr wie früher; das gilt für alle Startdateien hier.
+Das startet die Motor-Attrappe, den Wächter `arm_waechter`, den Treiber `robstride_ros2` und die Regler. Die Attrappe gibt dabei die Uhr vor (Gleichtakt, siehe `roboterarm_sim`), alle Knoten außer Wächter und Greifer laufen in Simulationszeit. Mit `gleichtakt:=false` läuft alles nach der Wanduhr wie früher; das gilt für alle Startdateien hier.
 
 Beim Start wird nichts freigegeben. Die beiden Schritte dazu löst eine Person aus. Die Hardware gibt nur der Wächter frei; der direkte Weg über den controller_manager scheitert an ihm (A4):
 
@@ -87,10 +87,10 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 
 Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.12 und `dynamixel_sdk` 4.1.0: alle sechs ohne Fehler.
 
-Am 21.12.2026 im Gleichtakt, auf einem ausgelasteten Rechner mit 4 Kernen: alle sechs ohne Fehler, Greifen 10 von 10.
-- **Dauer:** `ablauf_sim.py` 2 min, `ablauf_planung.py` 5, `ablauf_kalibrierung.py` 5, `ablauf_nachmessen.py` 8, `ablauf_greifen.py` 17, `ablauf_lesen.py` unter 1 min.
+Am 21.12.2026 im Gleichtakt, auf einem Rechner mit 4 Kernen: alle sechs ohne Fehler, Greifen 10 von 10. Vier davon liefen dabei in zwei Simulationen nebeneinander, das Greifen zuletzt noch neben `colcon test`.
+- **Dauer:** `ablauf_sim.py` und `ablauf_planung.py` allein 2 und 4 min; nebeneinander `ablauf_kalibrierung.py` 5, `ablauf_nachmessen.py` 8, `ablauf_greifen.py` 17 und `ablauf_lesen.py` unter 1 min.
 - **Vorher:** Ohne Gleichtakt schaffte derselbe Rechner beim Greifen am selben Tag nur 8 von 10, weil die Sollwerte unter Last zu spät kamen.
-- **Greifen im Gleichtakt:** Lage nach dem Nachmessen im Mittel 0,20 mm daneben, die Dose nach dem Absetzen höchstens 1,15 mm vom Platz davor.
+- **Greifen im Gleichtakt:** Lage nach dem Nachmessen im Mittel 0,23 mm daneben, die Dose nach dem Absetzen höchstens 1,15 mm vom Platz davor.
 
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |
@@ -101,7 +101,8 @@ Am 21.12.2026 im Gleichtakt, auf einem ausgelasteten Rechner mit 4 Kernen: alle 
 | Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
 | Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
 | Alter der Sollwerte bei der Attrappe, durch den Wächter, 20.12.2026 | Median 1,8 ms, 99 % unter 12,5 ms, höchstens 27 ms |
-| Im Gleichtakt, 21.12.2026: Antwort des Treibers je Takt in Wanduhr | Median 3,8 ms, 99 % unter 44 ms, 1 von 2900 Takten ohne alle Sollwerte, 0,81-fache Echtzeit |
+| Im Gleichtakt, 21.12.2026: Antwort des Treibers je Takt in Wanduhr | Median 2,6 ms, 99 % unter 4,4 ms, keiner von 2800 Takten ohne alle Sollwerte, 1,0-fache Echtzeit |
+| Längste Lücke zwischen zwei Sollwerten für einen Motor in Run | 15 ms Wanduhr; der Treiber hält nach 500 ms an |
 | Gesperrte Freigabebefehle: am Wächter vorbei, Busaussetzer, Stromausfall | 18, 6, 6 |
 
 | Messwert aus `ablauf_planung.py` | Wert |

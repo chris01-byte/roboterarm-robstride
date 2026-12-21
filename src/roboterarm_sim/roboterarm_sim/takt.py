@@ -10,6 +10,9 @@ Zwei Grenzen:
   und der Greifer-Treiber laufen nach der Wanduhr und sollen mitkommen.
 - Länger als warte_max_s Wanduhr wartet sie nicht. Schweigt der Treiber, läuft die Zeit
   weiter, und die Motoren fallen wie echte nach ihrer Überwachungszeit aus Run.
+
+Der Treiber misst seine Fristen nach der Wanduhr: Nach 0,5 s ohne Antwort eines Motors hält er an
+(feedback_timeout_ms). luecke_ms zeigt, wie nah die Kette dem kommt.
 """
 import threading
 import time
@@ -29,6 +32,8 @@ class Takt:
         self._bekommen = set()
         self._tick_wand = None
         self._naechster = None
+        self._zuletzt = {}                      # je Motor in Run: Wanduhr seines letzten Sollwerts
+        self.luecke_ms = 0.0                    # längste Wanduhr zwischen zwei Sollwerten für einen Motor in Run
         self.latenz_ms = deque(maxlen=500)      # Wanduhr vom Takt bis zum letzten erwarteten Sollwert
         self.unvollstaendig = 0                 # Takte, in denen nicht alle Sollwerte kamen
         self.takte = 0
@@ -38,12 +43,17 @@ class Takt:
         with self._cond:
             self._erwartet = frozenset(laufend)
             self._bekommen = set()
+            self._zuletzt = {m: t for m, t in self._zuletzt.items() if m in self._erwartet}
             self._tick_wand = self.uhr()
             self.takte += 1
 
     def sollwert(self, motor):
         """Ein Sollwert für diesen Motor kam an, ob der Bus ihn weitergibt oder nicht."""
         with self._cond:
+            jetzt = self.uhr()
+            if motor in self._erwartet:
+                self.luecke_ms = max(self.luecke_ms, (jetzt - self._zuletzt.get(motor, jetzt)) * 1000.0)
+                self._zuletzt[motor] = jetzt
             self._bekommen.add(motor)
             if self._erwartet <= self._bekommen:
                 self._cond.notify_all()
@@ -75,7 +85,7 @@ class Takt:
 
     def statistik(self):
         d = sorted(self.latenz_ms)
-        out = {'takte': self.takte, 'unvollstaendig': self.unvollstaendig}
+        out = {'takte': self.takte, 'unvollstaendig': self.unvollstaendig, 'luecke_ms': round(self.luecke_ms, 1)}
         if d:
             out['latenz_ms'] = {'median': round(d[len(d) // 2], 2), 'p99': round(d[int(0.99 * (len(d) - 1))], 2),
                                 'max': round(d[-1], 2)}

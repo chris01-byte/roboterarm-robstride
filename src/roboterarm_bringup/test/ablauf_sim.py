@@ -249,6 +249,8 @@ def main():
         print(f"         Hinweis: Gleichtakt mit {takt.get('echtzeit', '?')}-facher Echtzeit. Antwort des Treibers je "
               f"Takt in Wanduhr: Median {lat.get('median', '?')} ms, 99 % unter {lat.get('p99', '?')} ms. "
               f"{takt.get('unvollstaendig', 0)} von {takt.get('takte', 0)} Takten ohne alle Sollwerte.")
+        c.ok(takt.get('luecke_ms', 1e9) < 250.0, 'kein Motor wartet länger als 0,25 s Wanduhr auf einen Sollwert',
+             f"längste Lücke {takt.get('luecke_ms', '?')} ms, der Treiber hält nach 500 ms an")
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
     efforts = [c.truth.effort[c.truth.name.index(n)] for n in JOINTS]
     print(f'         Haltemomente in Nm: {fmt(efforts)}')

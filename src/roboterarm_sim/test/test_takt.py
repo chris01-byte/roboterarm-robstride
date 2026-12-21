@@ -58,6 +58,21 @@ def test_set_points_of_the_last_step_do_not_count_for_the_next():
     assert not takt.warten()
 
 
+def test_the_longest_gap_counts_only_while_a_motor_runs():
+    uhr = Uhr()
+    takt = Takt(uhr=uhr)
+    for pause in (0.01, 0.12, 0.01):
+        takt.tick([1])
+        uhr.t += pause
+        takt.sollwert(1)
+    assert takt.statistik()['luecke_ms'] == pytest.approx(120.0)
+    takt.tick([])                                      # Motor 1 ist aus Run: die Pause danach zählt nicht
+    uhr.t += 5.0
+    takt.tick([1])
+    takt.sollwert(1)
+    assert takt.statistik()['luecke_ms'] == pytest.approx(120.0)
+
+
 def test_the_simulation_never_runs_ahead_of_the_wall_clock():
     uhr = Uhr()
     takt = Takt(takt_s=0.01, echtzeit_max=1.0, uhr=uhr)
