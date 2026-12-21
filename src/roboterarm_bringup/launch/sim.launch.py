@@ -4,13 +4,16 @@ Beim Start wird kein Motor freigegeben. Die Hardware bleibt inaktiv und der
 Bahnregler bleibt aus, bis jemand beides ausdrücklich einschaltet: die Hardware über
 den Dienst arm/freigeben des Wächters, den Bahnregler über den controller_manager.
 Es ist kein echter Bus beteiligt.
+
+Mit gleichtakt:=true (Vorgabe) gibt die Motor-Attrappe die Uhr vor (/clock), und alle Knoten laufen mit
+use_sim_time. Ist der Rechner überlastet, läuft alles gemeinsam langsamer. gleichtakt:=false: Wanduhr wie früher.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
@@ -26,11 +29,16 @@ def generate_launch_description():
         Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
+        DeclareLaunchArgument('gleichtakt', default_value='true',
+                              description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),
+        SetParameter(name='use_sim_time', value=LaunchConfiguration('gleichtakt')),
         DeclareLaunchArgument('nullpunktfehler_deg', default_value='[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]',
                               description='Eingebaute Nullpunktfehler der Motor-Attrappe in Grad'),
         Node(package='roboterarm_sim', executable='attrappe', output='screen',
              parameters=[description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
-                                                                        value_type=None)}]),
+                                                                        value_type=None),
+                                       'gleichtakt': ParameterValue(LaunchConfiguration('gleichtakt'), value_type=bool),
+                                       'use_sim_time': False}]),        # sie ist die Uhr
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
         Node(package='roboterarm_robstride', executable='waechter', output='screen'),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),

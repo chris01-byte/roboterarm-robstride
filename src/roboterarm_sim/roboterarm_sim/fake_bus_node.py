@@ -14,11 +14,17 @@ Prüfstand, alles unter sim/:
 
 Mit dem Parameter zero_error_deg melden die Motoren den wahren Winkel minus
 einen eingebauten Nullpunktfehler. sim/joint_states zeigt immer die wahren Winkel.
+
+Mit gleichtakt:=true gibt die Attrappe die Uhr vor (/clock, siehe takt.py): Sie rechnet einen
+Reglertakt (takt_s), gibt die neue Zeit heraus und wartet, bis jeder Motor in Run seinen nächsten
+Sollwert hat. Alle anderen Knoten laufen dann mit use_sim_time. Ohne gleichtakt läuft die Physik
+wie bisher nach der Wanduhr.
 """
 import json
 import math
 import os
 import threading
+import time
 from collections import deque
 from pathlib import Path
 
@@ -27,9 +33,11 @@ from rclpy._rclpy_pybind11 import RCLError
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 import yaml
 from ament_index_python.packages import get_package_share_directory
+from builtin_interfaces.msg import Time
 from can_msgs.msg import Frame as CanFrame
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
@@ -39,6 +47,7 @@ from roboterarm_robstride import protocol as p
 from roboterarm_robstride.can_topics import from_msg, to_msg
 
 from .arm import FakeArm
+from .takt import Takt
 
 
 class FakeBusNode(Node):
@@ -51,6 +60,10 @@ class FakeBusNode(Node):
         self.declare_parameter('zero_error_deg', [0.0] * 6)
         self.declare_parameter('can_tx_topic', 'to_can_bus')
         self.declare_parameter('can_rx_topic', 'from_can_bus')
+        self.declare_parameter('gleichtakt', False)
+        self.declare_parameter('takt_s', 0.01)              # Reglertakt, 1 / update_rate in controllers.yaml
+        self.declare_parameter('echtzeit_max', 1.0)         # nie schneller als die Wanduhr
+        self.declare_parameter('warte_max_s', 0.1)          # so lange höchstens auf die Sollwerte warten
         config = joints.load(self.get_parameter('motors_file').value or None)
         sim_file = self.get_parameter('sim_file').value or \
             str(Path(get_package_share_directory('roboterarm_sim')) / 'config' / 'sim.yaml')
@@ -78,30 +91,84 @@ class FakeBusNode(Node):
         self.create_service(SetBool, 'sim/strom', self.on_power)
         self.create_service(SetBool, 'sim/bus', self.on_bus)
         self.create_subscription(Float64, 'sim/nutzlast', self.on_payload, 10)
-        self.started = self.get_clock().now().nanoseconds * 1e-9
-        self.create_timer(0.005, self.on_physics)
-        self.create_timer(0.05, self.on_truth)
-        self.create_timer(0.5, self.on_state)
-        self.get_logger().info('Motor-Attrappe läuft. Es ist kein echter Bus und kein echter Motor beteiligt.')
+        self.gleichtakt = bool(self.get_parameter('gleichtakt').value)
+        self.takt = None
+        if self.gleichtakt:
+            self.takt = Takt(self.get_parameter('takt_s').value, self.get_parameter('echtzeit_max').value,
+                             self.get_parameter('warte_max_s').value)
+            self.clock = self.create_publisher(Clock, '/clock', 10)
+            self.echtzeit = deque(maxlen=12)            # (Wanduhr, Simulationszeit) alle 0,5 s Simulationszeit
+            self.laeuft = True
+        else:
+            self.started = self.get_clock().now().nanoseconds * 1e-9
+            self.create_timer(0.005, self.on_physics)
+            self.create_timer(0.05, self.on_truth)
+            self.create_timer(0.5, self.on_state)
+        self.get_logger().info('Motor-Attrappe läuft' + (' und gibt den Takt vor (/clock)' if self.gleichtakt else '')
+                               + '. Es ist kein echter Bus und kein echter Motor beteiligt.')
+
+    def jetzt_ns(self):
+        """Simulationszeit im Gleichtakt, sonst die Uhr des Knotens, in ns."""
+        if self.gleichtakt:
+            return int(round(self.sim_time * 1e9))
+        return self.get_clock().now().nanoseconds
+
+    def stempel(self):
+        ns = self.jetzt_ns()
+        return Time(sec=ns // 1_000_000_000, nanosec=ns % 1_000_000_000)
+
+    def starte_gleichtakt(self):
+        if self.gleichtakt:
+            threading.Thread(target=self.gleichtakt_schleife, daemon=True, name='gleichtakt').start()
+
+    def gleichtakt_schleife(self):
+        """Ein Reglertakt nach dem anderen: rechnen, Zeit herausgeben, auf die Sollwerte warten."""
+        schritte = max(1, round(self.takt.takt_s / self.dt))
+        naechste_wahrheit = naechster_zustand = 0.0
+        try:
+            while self.laeuft and rclpy.ok():
+                time.sleep(self.takt.bremse())
+                out = []
+                with self.lock:
+                    for _ in range(schritte):
+                        out += self.arm.step(self.dt)
+                    self.sim_time += schritte * self.dt
+                    laufend = [m.can_id for m in self.arm.motors if m.powered and m.mode == p.MODE_RUN]
+                self.takt.tick(laufend)                 # vor der Uhr: Antworten auf diesen Takt zählen
+                self.clock.publish(Clock(clock=self.stempel()))
+                self.send(out)
+                if self.sim_time >= naechste_wahrheit - 1e-9:
+                    self.on_truth()
+                    naechste_wahrheit += 0.05
+                if self.sim_time >= naechster_zustand - 1e-9:
+                    self.echtzeit.append((time.monotonic(), self.sim_time))
+                    self.on_state()
+                    naechster_zustand += 0.5
+                self.takt.warten()
+        except Exception as e:                         # Herunterfahren: Kontext weg, nichts mehr zu tun
+            if rclpy.ok():
+                self.get_logger().error(f'Gleichtakt angehalten: {e}')
 
     def send(self, frames):
-        stamp = self.get_clock().now().to_msg()
+        stamp = self.stempel()
         for frame in frames:
             self.to_host.publish(to_msg(frame, stamp))
 
     def on_can(self, msg):
         stamp = msg.header.stamp
         frame = from_msg(msg)
+        if self.takt is not None and frame is not None and frame.type == p.TYPE_MOTION:
+            self.takt.sollwert(frame.destination)       # zählt auch, wenn der Bus gerade getrennt ist
         with self.lock:
             if stamp.sec or stamp.nanosec:              # wie alt der Rahmen ankommt: Weg über Wächter und DDS
-                now = self.get_clock().now().nanoseconds
+                now = self.jetzt_ns()
                 self.delays.append((now, (now - stamp.sec * 1_000_000_000 - stamp.nanosec) / 1e6))
             out = self.arm.handle(frame) if frame is not None else []
         self.send(out)
 
     def delay_stats(self):
         """Alter der Rahmen beim Eintreffen in den letzten 5 s, in ms."""
-        cutoff = self.get_clock().now().nanoseconds - 5_000_000_000
+        cutoff = self.jetzt_ns() - 5_000_000_000
         with self.lock:
             while self.delays and self.delays[0][0] < cutoff:
                 self.delays.popleft()
@@ -129,7 +196,7 @@ class FakeBusNode(Node):
 
     def on_truth(self):
         msg = JointState()
-        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = self.stempel()
         msg.name = [j.name for j in self.arm.joints]
         with self.lock:
             msg.position = [float(v) for v in self.arm.q]
@@ -149,6 +216,11 @@ class FakeBusNode(Node):
                 'gezaehlt': self.arm.counts(),
                 'verzug_ms': delays,
             }
+            if self.takt is not None:
+                state['takt'] = self.takt.statistik()
+                if len(self.echtzeit) >= 2:
+                    (w0, s0), (w1, s1) = self.echtzeit[0], self.echtzeit[-1]
+                    state['takt']['echtzeit'] = round((s1 - s0) / max(w1 - w0, 1e-6), 3)
         self.state.publish(String(data=json.dumps(state)))
 
     def on_power(self, request, response):
@@ -194,6 +266,7 @@ def main():
         bus_executor.spin()
 
     threading.Thread(target=receive, daemon=True, name='bus').start()
+    node.starte_gleichtakt()
     executor = SingleThreadedExecutor()
     executor.add_node(node)
     try:
@@ -201,6 +274,7 @@ def main():
     except (KeyboardInterrupt, ExternalShutdownException, RCLError):
         pass                    # beendet durch Strg+C oder durch die Startdatei
     finally:
+        node.laeuft = False
         node.destroy_node()
         rclpy.try_shutdown()
 

@@ -44,6 +44,7 @@ from moveit_msgs.msg import MoveItErrorCodes
 
 from roboterarm_planning.planer import JOINTS, OMPL, Planer, error_name
 from roboterarm_planning.pruefung import ArmGeometry, check_path
+from roboterarm_sim import uhr
 
 HARDWARE = 'RoboterarmRobstride'
 RUHE = [0.0] * 6
@@ -65,6 +66,7 @@ class Check(Node):
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.planer = Planer(self)
         self.clients_ = {}
+        self.gleichtakt = uhr.folge_simulationsuhr(self)      # im Gleichtakt in Simulationszeit warten
 
     def reset_speed(self):
         self.fastest_raw = self.fastest_mean = self.fastest_cmd = 0.0
@@ -92,9 +94,7 @@ class Check(Node):
                 'spitze': round(self.fastest_raw, 3)}
 
     def wait(self, seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            rclpy.spin_once(self, timeout_sec=0.05)
+        uhr.warte(self, seconds)
 
     def call(self, srv_type, name, request, timeout=20.0):
         client = self.clients_.setdefault(name, self.create_client(srv_type, name))

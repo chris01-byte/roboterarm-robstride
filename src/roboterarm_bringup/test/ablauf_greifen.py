@@ -40,6 +40,7 @@ from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_o
 from roboterarm_planning import griffablauf
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import held_surface
+from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 RUHE = [0.0] * 6
@@ -72,6 +73,7 @@ class Check(Node):
         self.place_pub = self.create_publisher(String, 'sim/gegenstaende_setzen', LATCHED)
         self.gripper = ActionClient(self, GripperCommand, 'greifer/greifen')
         self.clients_ = {}
+        self.gleichtakt = uhr.folge_simulationsuhr(self)      # Arm im Gleichtakt; der Greifer läuft nach der Wanduhr
 
     def _on_objects(self, msg):
         self.objects = {o[1]: o for o in json.loads(msg.data)}
@@ -91,7 +93,7 @@ class Check(Node):
 
     def release_arm(self):
         a = self.call(SetBool, 'arm/freigeben', SetBool.Request(data=True)).success      # über den Wächter (A4)
-        time.sleep(1.0)
+        self.spin(1.0)
         request = SwitchController.Request(activate_controllers=['arm_controller'],
                                            strictness=SwitchController.Request.STRICT, timeout=Duration(sec=5))
         return a and self.call(SwitchController, 'controller_manager/switch_controller', request).ok
@@ -121,9 +123,7 @@ class Check(Node):
         self.place_pub.publish(String(data=json.dumps([['dose', 'ziel', x, y, 0.0]])))
 
     def spin(self, seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            rclpy.spin_once(self, timeout_sec=0.02)
+        uhr.warte(self, seconds)
 
 
 def across(world, q, xy):

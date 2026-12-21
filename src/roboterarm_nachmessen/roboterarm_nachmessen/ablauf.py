@@ -44,8 +44,11 @@ class Looker:
             self.joints = np.array([msg.position[msg.name.index(n)] for n in JOINTS])
 
     def spin(self, seconds):
-        end = time.time() + seconds
-        while time.time() < end:
+        """Wait seconds in the node's clock (simulation time in lockstep), at most 10 x seconds + 10 s wall clock."""
+        clock = self.node.get_clock()
+        end = clock.now().nanoseconds + int(seconds * 1e9)
+        wall_end = time.monotonic() + 10.0 * seconds + 10.0
+        while clock.now().nanoseconds < end and time.monotonic() < wall_end:
             rclpy.spin_once(self.node, timeout_sec=0.02)
 
     def view_pose(self, target, looks, extra=()):

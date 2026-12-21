@@ -12,7 +12,29 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 - Sie rechnet je Gelenk Schwerkraft, Reibung, Trägheit und Anschläge. Ohne Freigabe sackt der Arm in die Hängestellung.
 - Am Prüfstand lassen sich Motorstrom und Busleitung trennen, Fehler setzen und eine Nutzlast anhängen.
 
-Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der Physik. Unter Last ließ die Attrappe sonst Sollwerte bis 343 ms liegen, während ihre Physik weiterlief; dann schlug die Überwachung der simulierten Motoren an, obwohl die Sollwerte rechtzeitig gesendet waren. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht, deshalb zwei Einzelthread-Executoren. Der Bus-Thread läuft mit Echtzeit-Vorrang 40, wenn der Prozess das Recht dazu hat.
+Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der Physik. Das gilt in beiden Betriebsarten. Unter Last ließ die Attrappe sonst Sollwerte bis 343 ms liegen, während ihre Physik weiterlief; dann schlug die Überwachung der simulierten Motoren an, obwohl die Sollwerte rechtzeitig gesendet waren. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht, deshalb zwei Einzelthread-Executoren. Der Bus-Thread läuft mit Echtzeit-Vorrang 40, wenn der Prozess das Recht dazu hat.
+
+## Gleichtakt
+
+Mit dem Parameter `gleichtakt` gibt die Attrappe die Uhr vor (`/clock`). Die Startdateien schalten ihn ein, alle anderen Knoten laufen dann mit `use_sim_time`. So läuft der Takt:
+
+1. Die Attrappe rechnet einen Reglertakt (`takt_s`, 10 ms wie `update_rate` 100 in `controllers.yaml`) in Schritten zu 1 ms.
+2. Sie gibt die neue Zeit heraus. ros2_control wacht darauf auf, liest, regelt und schickt die Sollwerte.
+3. Die Attrappe wartet, bis jeder Motor in Run seinen nächsten Sollwert hat, höchstens `warte_max_s` (0,1 s) Wanduhr. Erst dann rechnet sie den nächsten Takt.
+
+Ist der Rechner überlastet, läuft so alles gemeinsam langsamer, statt dass Sollwerte zu spät kommen. Schneller als die Wanduhr läuft die Simulation nie (`echtzeit_max` 1,0). Schweigt der Treiber, läuft die Zeit nach `warte_max_s` weiter, und die Motoren fallen wie echte nach ihrer Überwachungszeit aus Run.
+
+`sim/zustand` meldet dann unter `takt`:
+- die Zahl der Takte
+- die Takte ohne alle Sollwerte
+- die Antwortzeit des Treibers je Takt in Wanduhr
+- den Echtzeitfaktor
+
+`verzug_ms` und alle Zeitstempel sind dann Simulationszeit.
+
+Prüfskripte warten im Gleichtakt in Simulationszeit, über `roboterarm_sim.uhr`: `folge_simulationsuhr(node)` schaltet `use_sim_time` ein, sobald `/clock` gesendet wird, `warte(node, s)` und `Frist(node, s)` zählen in der Uhr des Knotens. Greifer-Treiber und Greifer-Attrappe rechnen intern nach der Wanduhr und laufen deshalb auch im Gleichtakt ohne `use_sim_time`.
+
+Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: `gleichtakt:=false` an der Startdatei).
 
 ## Was sie nicht kann
 
@@ -48,4 +70,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-33 Prüfungen ohne ROS, darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, und das Lesewerkzeug gibt nie frei.
+43 Prüfungen ohne ROS: 33 der Attrappe in `test_sim.py`, 10 des Gleichtakts in `test_takt.py`. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.

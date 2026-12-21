@@ -43,6 +43,7 @@ from roboterarm_kalibrierung.lagen import SEEDS_DEG
 from roboterarm_kalibrierung.modell import JOINTS
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import check_path
+from roboterarm_sim import uhr
 
 # eingebaute Fehler, wie in kalibrierung_sim.launch.py
 NULLPUNKTE = np.radians([0.3, 0.6, -0.4, 0.5, -0.5, 0.2])
@@ -59,14 +60,13 @@ class Check(Node):
         self.truth = None
         self.create_subscription(JointState, 'sim/joint_states', self.on_truth, 10)
         self.clients_ = {}
+        self.gleichtakt = uhr.folge_simulationsuhr(self)      # im Gleichtakt in Simulationszeit warten
 
     def on_truth(self, msg):
         self.truth = np.array([msg.position[msg.name.index(n)] for n in JOINTS])
 
     def wait(self, seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            rclpy.spin_once(self, timeout_sec=0.05)
+        uhr.warte(self, seconds)
 
     def call(self, srv_type, name, request, timeout=20.0):
         client = self.clients_.setdefault(name, self.create_client(srv_type, name))

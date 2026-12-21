@@ -8,17 +8,19 @@ Startdateien und Reglereinstellung für den Arm, zuerst in der Simulation.
 ros2 launch roboterarm_bringup sim.launch.py rviz:=true
 ```
 
-Das startet die Motor-Attrappe, den Treiber `robstride_ros2` und die Regler. Beim Start wird nichts freigegeben. Die beiden Schritte dazu löst eine Person aus:
+Das startet die Motor-Attrappe, den Wächter `arm_waechter`, den Treiber `robstride_ros2` und die Regler. Die Attrappe gibt dabei die Uhr vor (Gleichtakt, siehe `roboterarm_sim`), alle Knoten laufen in Simulationszeit. Mit `gleichtakt:=false` läuft alles nach der Wanduhr wie früher; das gilt für alle Startdateien hier.
+
+Beim Start wird nichts freigegeben. Die beiden Schritte dazu löst eine Person aus. Die Hardware gibt nur der Wächter frei; der direkte Weg über den controller_manager scheitert an ihm (A4):
 
 ```bash
-ros2 control set_hardware_component_state RoboterarmRobstride active
+ros2 service call /arm/freigeben std_srvs/srv/SetBool "{data: true}"
 ```
 
 ```bash
 ros2 control switch_controllers --activate arm_controller
 ```
 
-Nach dem ersten Befehl sind die Motoren in Run, halten aber noch nicht. Nach dem zweiten hält der Bahnregler die aktuelle Stellung und nimmt Bahnen an.
+Nach dem ersten Befehl hat jeder Motor seine Momentgrenze bestätigt und ist in Run, hält aber noch nicht. Nach dem zweiten hält der Bahnregler die aktuelle Stellung und nimmt Bahnen an.
 
 ## Bahnplanung in der Simulation
 
@@ -72,7 +74,7 @@ Zeigt die Gelenkwinkel, ohne einen Motor freizugeben. Mit `sim:=false` antwortet
 
 ## Ablaufprüfungen
 
-Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen in `test/` und beschreiben oben, wie sie gestartet werden.
+Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen in `test/` und beschreiben oben, wie sie gestartet werden. Im Gleichtakt warten sie in Simulationszeit; eine Fahrt von 8 s dauert dann in der Simulation 8 s, wie ausgelastet der Rechner auch ist.
 
 | Skript | Prüft |
 | --- | --- |
@@ -85,6 +87,11 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 
 Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.12 und `dynamixel_sdk` 4.1.0: alle sechs ohne Fehler.
 
+Am 21.12.2026 im Gleichtakt, auf einem ausgelasteten Rechner mit 4 Kernen: alle sechs ohne Fehler, Greifen 10 von 10.
+- **Dauer:** `ablauf_sim.py` 2 min, `ablauf_planung.py` 5, `ablauf_kalibrierung.py` 5, `ablauf_nachmessen.py` 8, `ablauf_greifen.py` 17, `ablauf_lesen.py` unter 1 min.
+- **Vorher:** Ohne Gleichtakt schaffte derselbe Rechner beim Greifen am selben Tag nur 8 von 10, weil die Sollwerte unter Last zu spät kamen.
+- **Greifen im Gleichtakt:** Lage nach dem Nachmessen im Mittel 0,20 mm daneben, die Dose nach dem Absetzen höchstens 1,15 mm vom Platz davor.
+
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |
 | Größte Abweichung in „Bereit“ | 0,6° |
@@ -94,6 +101,7 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.1
 | Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
 | Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
 | Alter der Sollwerte bei der Attrappe, durch den Wächter, 20.12.2026 | Median 1,8 ms, 99 % unter 12,5 ms, höchstens 27 ms |
+| Im Gleichtakt, 21.12.2026: Antwort des Treibers je Takt in Wanduhr | Median 3,8 ms, 99 % unter 44 ms, 1 von 2900 Takten ohne alle Sollwerte, 0,81-fache Echtzeit |
 | Gesperrte Freigabebefehle: am Wächter vorbei, Busaussetzer, Stromausfall | 18, 6, 6 |
 
 | Messwert aus `ablauf_planung.py` | Wert |
@@ -102,8 +110,8 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.1
 | Greifbare Stellen | 21 bis 22 von 30 je nach Lauf, siehe Griffkarte in `roboterarm_planning` |
 | Ganzer Griff | Vorgriff, Anfahrt, Anheben, Absetzen, Zurückziehen, Ruhe: alle Bahnen geprüft und gefahren |
 | Abweichung am Ende jeder Bahn | höchstens 0,6° |
-| Geschwindigkeit beim Fahren | Sollwert höchstens 0,40 rad/s, wahre Geschwindigkeit über 0,2 s gemittelt höchstens 0,47 rad/s |
-| Einzelne Spitzen | bis 0,59 rad/s. Der Treiber gibt 100-mal je Sekunde eine Sollstellung ohne Geschwindigkeit vor, ein leichtes Gelenk springt jede Stufe nach. |
+| Geschwindigkeit beim Fahren | Sollwert höchstens 0,41 rad/s, wahre Geschwindigkeit über 0,2 s gemittelt höchstens 0,39 rad/s im Gleichtakt (ohne Gleichtakt 0,47 rad/s) |
+| Einzelne Spitzen | im Gleichtakt keine, höchstens 0,39 rad/s. Ohne Gleichtakt bis 0,59 rad/s: Sie kamen vom ungleichmäßigen Takt nach der Wanduhr. |
 
 | Messwert aus `ablauf_kalibrierung.py` | Wert |
 | --- | --- |

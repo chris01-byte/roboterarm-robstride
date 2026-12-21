@@ -507,8 +507,8 @@ Jeder Gegenstand hat ein freies Gelenk. Maße aus `pruefszene.yaml`, Massen aus 
 - **T13:** `ablauf_greifen.py` schafft 10 von 10 Griffen und beide Fehlerfälle mit `physik:=mujoco`. Die Regel-Attrappe schafft 10 von 10.
 - **T14:** `ablauf_planung.py` und `ablauf_nachmessen.py` bestehen mit `physik:=mujoco`.
 - **T15 Echtzeit:**
-  - Mit Arm, Greifer, Tisch und drei Gegenständen rechnet die Physik auf deinem Rechner mindestens dreimal so schnell wie die Echtzeit.
-  - Sonst altern die Rahmen. Die Ablaufprüfungen verlangen höchstens 50 ms.
+  - Mit Arm, Greifer, Tisch und drei Gegenständen rechnet die Physik allein auf deinem Rechner mindestens dreimal so schnell wie die Echtzeit, also unter 3,3 ms je Reglertakt.
+  - Sonst hängt der Gleichtakt an der Physik, und die ganze Simulation läuft langsamer als Echtzeit.
 - **T16 Vorgabe:** Alle Ablaufprüfungen ohne `physik` bestehen wie vorher.
 
 ### M4: Auswertung (1 bis 2 Tage)
@@ -587,20 +587,22 @@ Bericht in `docs/mujoco_bericht.md`:
 
 ## 9. Abstimmung mit dem Gleichtakt
 
-Parallel macht ein anderer Agent die Simulation gleichtaktig: eine Simulationsuhr (`/clock`), und die Physik rückt in festen Schritten vor, unabhängig von der Last des Rechners. Das berührt:
+Seit dem 21.12.2026 läuft die Simulation im Gleichtakt (`roboterarm_sim/takt.py`, Startargument `gleichtakt`, Vorgabe an). So läuft er:
+- Die Motor-Attrappe gibt die Uhr vor (`/clock`).
+- Je Reglertakt rechnet sie zehn Schritte zu 1 ms mit `arm.step(dt)`.
+- Danach wartet sie, bis jeder Motor in Run seinen nächsten Sollwert hat.
+- Alle Knoten laufen mit `use_sim_time`. Ausnahme sind Greifer-Treiber und Greifer-Attrappe, sie laufen nach der Wanduhr. Einzelheiten stehen in `src/roboterarm_sim/README.md`.
 
-- die Taktschleifen in `fake_bus_node.py` (`on_physics`)
-- die Taktschleife in `attrappe.py` (`Attrappe._physics`)
-- die Startdateien (`use_sim_time`)
+Für dich heißt das:
 
-Abmachung:
-
+- **M1 passt ohne Änderung:** `MujocoArm` passt in die Gleichtakt-Schleife. Sie ruft nur `step(dt)` und liest `motors`, `q` und `qd`.
 - **Keine eigene Uhr:** Deine Physik steckt in Klassen mit `step(dt)`. Nichts darin schläft oder liest die Wanduhr.
-- **`fake_bus_node.py`:** nur der Haken aus Abschnitt 5. Taktgeber, Fäden und `on_physics` fasst du nicht an. Der Gleichtakt behält den Haken bei.
-- **`welt_node`** baut auf dem Gleichtakt auf, sobald er in `main` ist. Bist du früher dort, baust du gegen den heutigen Takt und rechnest mit einem Rebase.
-- **Startargumente:** `physik` gehört dir. Der Gleichtakt bringt eigene Argumente.
-
-Fragen zum Gleichtakt stellst du der Person. Sie gibt sie weiter.
+- **`fake_bus_node.py`:** Dort kommt nur der Haken aus Abschnitt 5 dazu. Gleichtakt-Schleife, Taktgeber und Fäden fasst du nicht an.
+- **`welt_node` (M3):**
+  - Der Greifer kommt in denselben Takt. Die Servo-Attrappe am Pseudo-Terminal antwortet weiter sofort. Nur ihre Mechanik (`Greifer.step`) rechnet dann im Takt der Attrappe statt im eigenen Faden nach der Wanduhr.
+  - Der Greifer-Treiber bleibt bei der Wanduhr. Läuft die Simulation langsamer als Echtzeit, schließt er im Verhältnis schneller. Halte im Bericht fest, ob das die Abläufe stört.
+- **Prüfskripte:** Sie warten über `roboterarm_sim.uhr` in Simulationszeit. Neue Skripte machen es genauso.
+- **Startargumente:** `physik` gehört dir. `gleichtakt` gibt es schon.
 
 ## 10. Fallstricke
 
@@ -628,9 +630,9 @@ Gefunden im Rauchtest oder sicher zu erwarten:
 11. **Viewer:** Er braucht einen Bildschirm. Prüfungen laufen immer ohne Bild.
 12. **Ein Modell, ein Prozess:** Arm und Gegenstände gehören in einen Prozess (M3).
 13. **Gegenstände kippen:** Die Regel-Welt schiebt Gegenstände nur. MuJoCo lässt sie kippen, und Tiefen-Attrappe und Abläufe nehmen stehende Gegenstände an. Kippen meldest du als Befund. Du versteckst es nicht.
-14. **Takt heute:**
-    - Die Physik holt höchstens 20 ms auf einmal nach. Ist MuJoCo langsamer als Echtzeit, hinkt die Physik nach, und die Prüfung auf das Alter der Rahmen schlägt an.
-    - Miss den Echtzeitfaktor früh.
+14. **Takt:**
+    - Im Gleichtakt wartet die Physik auf die Sollwerte. Ist MuJoCo langsamer als Echtzeit, läuft alles gemeinsam langsamer statt falsch.
+    - Miss den Echtzeitfaktor trotzdem früh (`sim/zustand`, `takt.echtzeit`). Unter etwa 0,3 werden die Abläufe zäh.
 15. **MIT-Gesetz außerhalb von MuJoCo:** Es wird explizit gerechnet und ist bei 1 ms mit kp und kd aus `motoren.yaml` stabil. Bei 500 Hz wurde J5 in der Attrappe instabil. Den Zeitschritt nicht vergrößern.
 16. **Reibwerte mischen:** MuJoCo nimmt den größeren der beiden Reibwerte, der Vorgabewert ist 1,0. Siehe M2.
 17. **Version:** MuJoCo 4.2.0 erschien am 16.12.2026. Klemmt etwas, die Vorgängerin 4.1.0 vom 01.12.2026 probieren. Die gewählte Fassung steht in der README des Pakets.

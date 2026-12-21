@@ -7,7 +7,7 @@ Die eingebauten Fehler sind Startargumente, damit eine Prüfung sie kennt und ve
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
@@ -30,8 +30,11 @@ def generate_launch_description():
         DeclareLaunchArgument('kamerasitz_fehler_mm', default_value=SITZ_MM),
         DeclareLaunchArgument('kamerasitz_fehler_deg', default_value=SITZ_GRAD),
         DeclareLaunchArgument('wand', default_value='0.6', description='Wand so weit vor der Schulter, in m'),
+        DeclareLaunchArgument('gleichtakt', default_value='true',
+                              description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),
+        SetParameter(name='use_sim_time', value=LaunchConfiguration('gleichtakt')),
         include('roboterarm_bringup', 'sim.launch.py', rviz=LaunchConfiguration('rviz'),
-                nullpunktfehler_deg=LaunchConfiguration('nullpunktfehler_deg')),
+                nullpunktfehler_deg=LaunchConfiguration('nullpunktfehler_deg'), gleichtakt=LaunchConfiguration('gleichtakt')),
         include('roboterarm_moveit_config', 'move_group.launch.py'),
         Node(package='roboterarm_planning', executable='pruefszene', output='screen',
              parameters=[{'tisch': False, 'wand': value('wand')}]),

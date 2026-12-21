@@ -122,9 +122,13 @@ class Planer:
         node.create_subscription(JointTrajectoryControllerState, 'arm_controller/controller_state',
                                  self._on_controller, 10)
 
+    def _now(self):
+        """Time of the node in s: simulation time in lockstep, else wall clock."""
+        return self.node.get_clock().now().nanoseconds * 1e-9
+
     def _on_controller(self, msg):
         if all(n in msg.joint_names for n in JOINTS) and len(msg.reference.positions) == len(msg.joint_names):
-            self._reference = (time.time(), [msg.reference.positions[msg.joint_names.index(n)] for n in JOINTS])
+            self._reference = (self._now(), [msg.reference.positions[msg.joint_names.index(n)] for n in JOINTS])
 
     def reference(self, max_age=0.5):
         """Where the trajectory controller is pointing right now, or None if it is not running.
@@ -133,7 +137,7 @@ class Planer:
         not at the measured angles: otherwise the set point jumps down to where the arm
         hangs, the motors let go for a moment and the arm sags with a jerk.
         """
-        if self._reference is None or time.time() - self._reference[0] > max_age:
+        if self._reference is None or self._now() - self._reference[0] > max_age:
             return None
         return list(self._reference[1])
 

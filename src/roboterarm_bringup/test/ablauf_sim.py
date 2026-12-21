@@ -27,6 +27,9 @@ Dann dieses Skript ausführen. Es prüft der Reihe nach:
  13. Danach scheitert jede neue Freigabe, weil der Treiber den abgelehnten Sollwert behält. Erst ein Neustart
      der Steuerung hilft. Der Arm bleibt dabei aus.
 
+Im Gleichtakt (Vorgabe der Startdatei) wartet das Skript in Simulationszeit, Fahrten und Aussetzer
+dauern dann in der Simulation immer gleich lang, auch auf einem ausgelasteten Rechner.
+
 Es ist kein echter Bus und kein echter Motor beteiligt.
 """
 import json
@@ -46,6 +49,7 @@ from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from roboterarm_robstride import joints
+from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
@@ -68,11 +72,10 @@ class Check(Node):
         self.trajectory = self.create_publisher(JointTrajectory, 'arm_controller/joint_trajectory', 1)
         self.payload = self.create_publisher(Float64, 'sim/nutzlast', 1)
         self.clients_ = {}
+        self.gleichtakt = uhr.folge_simulationsuhr(self)      # im Gleichtakt in Simulationszeit warten
 
     def wait(self, seconds):
-        end = time.time() + seconds
-        while time.time() < end:
-            rclpy.spin_once(self, timeout_sec=0.05)
+        uhr.warte(self, seconds)
 
     def call(self, srv_type, name, request, timeout=10.0):
         client = self.clients_.setdefault(name, self.create_client(srv_type, name))
@@ -134,7 +137,7 @@ def interruption(c, service, seconds, what):
     blocked = c.blocked()
     c.ok(c.hardware_state() == 'active' and c.modes() == [2] * 6, 'vorher: Hardware aktiv, alle Motoren in Run')
     c.call(SetBool, service, SetBool.Request(data=False))
-    time.sleep(seconds)
+    c.wait(seconds)
     c.call(SetBool, service, SetBool.Request(data=True))
     c.wait(2.0)
     c.ok(c.modes() == [0] * 6, f'nach dem {what} sind alle Motoren in Reset', str(c.modes()))
@@ -160,8 +163,8 @@ def drive_to_bereit(c):
                                            time_from_start=Duration(sec=8)))
     c.trajectory.publish(msg)
     fastest, late = 0.0, None
-    end = time.time() + 11
-    while time.time() < end:
+    frist = uhr.Frist(c, 11)
+    while frist.laeuft():
         c.wait(0.05)
         fastest = max(fastest, max(abs(v) for v in c.truth.velocity))
         age = c.zustand.get('verzug_ms')
@@ -240,6 +243,12 @@ def main():
     c.ok(late is not None and late['max'] < 50.0, 'die Sollwerte kommen durch den Wächter rasch an (unter 50 ms)',
          f"Alter Median {late['median']} ms, 99 % unter {late['p99']} ms, höchstens {late['max']} ms" if late
          else 'keine Messung')
+    takt = (c.zustand or {}).get('takt')
+    if takt:                                             # Gleichtakt: das Alter oben ist Simulationszeit
+        lat = takt.get('latenz_ms') or {}
+        print(f"         Hinweis: Gleichtakt mit {takt.get('echtzeit', '?')}-facher Echtzeit. Antwort des Treibers je "
+              f"Takt in Wanduhr: Median {lat.get('median', '?')} ms, 99 % unter {lat.get('p99', '?')} ms. "
+              f"{takt.get('unvollstaendig', 0)} von {takt.get('takte', 0)} Takten ohne alle Sollwerte.")
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
     efforts = [c.truth.effort[c.truth.name.index(n)] for n in JOINTS]
     print(f'         Haltemomente in Nm: {fmt(efforts)}')
@@ -301,8 +310,8 @@ def main():
         c.payload.publish(Float64(data=3.0))
         c.wait(0.1)
     strongest = [0.0] * 6
-    end = time.time() + 3.0
-    while time.time() < end:
+    frist = uhr.Frist(c, 3.0)
+    while frist.laeuft():
         c.wait(0.05)
         strongest = [max(a, abs(c.truth.effort[c.truth.name.index(n)])) for a, n in zip(strongest, JOINTS)]
     q = c.q_true()
@@ -328,8 +337,8 @@ def main():
     msg.points.append(JointTrajectoryPoint(positions=goal, velocities=[0.0] * 6, time_from_start=Duration(sec=10)))
     c.trajectory.publish(msg)
     highest = -90.0
-    end = time.time() + 12
-    while time.time() < end:
+    frist = uhr.Frist(c, 12)
+    while frist.laeuft():
         c.wait(0.05)
         highest = max(highest, c.q_true()[0])
     c.ok(highest < 13.5, 'J1 kam nicht über die Grenze des Treibers', f'höchstens {highest:.1f} Grad')

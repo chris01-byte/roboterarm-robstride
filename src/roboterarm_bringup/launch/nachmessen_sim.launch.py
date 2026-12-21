@@ -4,15 +4,19 @@ Die Gegenstände auf dem Tisch setzt das Prüfskript über das Thema sim/gegenst
 Es ist kein echter Bus und keine echte Kamera beteiligt.
 """
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
-from launch.substitutions import PathJoinSubstitution
-from launch_ros.actions import Node
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node, SetParameter
 from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
     return LaunchDescription([
+        DeclareLaunchArgument('gleichtakt', default_value='true',
+                              description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),
+        SetParameter(name='use_sim_time', value=LaunchConfiguration('gleichtakt')),
         IncludeLaunchDescription(PathJoinSubstitution([FindPackageShare('roboterarm_bringup'), 'launch',
-                                                       'planung_sim.launch.py'])),
+                                                       'planung_sim.launch.py']),
+                                 launch_arguments={'gleichtakt': LaunchConfiguration('gleichtakt')}.items()),
         Node(package='roboterarm_nachmessen', executable='tiefe_attrappe', output='screen'),
     ])

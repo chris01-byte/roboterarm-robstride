@@ -7,7 +7,7 @@ Es ist kein echter Bus beteiligt.
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import Node, SetParameter
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -18,7 +18,11 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
         DeclareLaunchArgument('hub', default_value='0.0', description='So weit ist der Hub abgesenkt, in m'),
-        include('roboterarm_bringup', 'sim.launch.py', rviz=LaunchConfiguration('rviz')),
+        DeclareLaunchArgument('gleichtakt', default_value='true',
+                              description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),
+        SetParameter(name='use_sim_time', value=LaunchConfiguration('gleichtakt')),
+        include('roboterarm_bringup', 'sim.launch.py', rviz=LaunchConfiguration('rviz'),
+                gleichtakt=LaunchConfiguration('gleichtakt')),
         include('roboterarm_moveit_config', 'move_group.launch.py'),
         Node(package='roboterarm_planning', executable='pruefszene', output='screen',
              parameters=[{'hub': LaunchConfiguration('hub')}]),

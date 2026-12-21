@@ -35,6 +35,7 @@ from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
 from roboterarm_planning import griff, griffablauf
 from roboterarm_planning.planer import Planer
+from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 PLACES = 8
@@ -52,6 +53,7 @@ class Check(Node):
         self.objects = self.create_publisher(String, 'sim/gegenstaende',
                                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.clients_ = {}
+        self.gleichtakt = uhr.folge_simulationsuhr(self)      # im Gleichtakt in Simulationszeit warten
 
     def call(self, srv_type, name, request, timeout=20.0):
         client = self.clients_.setdefault(name, self.create_client(srv_type, name))
@@ -68,7 +70,7 @@ class Check(Node):
 
     def release(self):
         a = self.call(SetBool, 'arm/freigeben', SetBool.Request(data=True)).success      # über den Wächter (A4)
-        time.sleep(1.0)
+        uhr.warte(self, 1.0)
         request = SwitchController.Request(activate_controllers=['arm_controller'],
                                            strictness=SwitchController.Request.STRICT, timeout=Duration(sec=5))
         return a and self.call(SwitchController, 'controller_manager/switch_controller', request).ok
