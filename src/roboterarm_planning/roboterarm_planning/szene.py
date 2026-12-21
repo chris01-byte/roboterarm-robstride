@@ -2,12 +2,21 @@
 
 The arm frame: x forward, y left, z up, origin on the J1 axis. For the right
 arm the robot centre lies at +y. Heights in the scene file are above the floor.
+
+The robot body comes from a body model in format 1 (contracts/koerpermodell.md):
+the file given to load(), else the one in ROBOTERARM_KOERPER, else the example
+named in the scene file. Table, floor and test objects belong to the scene.
 """
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import yaml
+
+from . import koerper as koerpermodell
+
+KOERPER_ENV = 'ROBOTERARM_KOERPER'
 
 
 @dataclass(frozen=True)
@@ -65,23 +74,21 @@ def default_path():
     return Path(get_package_share_directory('roboterarm_planning')) / 'config' / 'pruefszene.yaml'
 
 
-def load(path=None, hub=None):
-    raw = yaml.safe_load(Path(path or default_path()).read_text(encoding='utf-8'))
-    base = raw['fuss_ueber_boden'] - (raw['hub'] if hub is None else hub)
-    centre = raw['schulter_zur_mitte']
-    obstacles = []
-    for part in raw['rumpf']:
-        height = part['bis'] - part['von']
-        obstacles.append(Box('rumpf_' + part['name'],
-                             (0.0, centre, (part['von'] + part['bis']) / 2 - base),
-                             (2 * part['halbe_tiefe'], 2 * part['halbe_breite'], height)))
-    for part in raw.get('anbauten', []):
-        # vorn: vor der Robotermitte; seitlich: nach links positiv, die Robotermitte liegt bei y = centre
-        size = (part['vorn_bis'] - part['vorn_von'], part['seitlich_bis'] - part['seitlich_von'], part['bis'] - part['von'])
-        obstacles.append(Box('anbau_' + part['name'],
-                             ((part['vorn_von'] + part['vorn_bis']) / 2,
-                              centre + (part['seitlich_von'] + part['seitlich_bis']) / 2,
-                              (part['von'] + part['bis']) / 2 - base), size))
+def model_path(scene_path, raw, koerper=None):
+    """The body model to use: given, else ROBOTERARM_KOERPER, else the one the scene file names."""
+    return Path(koerper or os.environ.get(KOERPER_ENV) or Path(scene_path).parent / raw['koerpermodell'])
+
+
+def load(path=None, hub=None, koerper=None, arm=None):
+    """The scene in the frame of the planning arm. hub: how far the lift is lowered, m.
+    koerper: path of a body model. arm: which arm of the body model plans."""
+    scene_path = Path(path or default_path())
+    raw = yaml.safe_load(scene_path.read_text(encoding='utf-8'))
+    model = koerpermodell.load(model_path(scene_path, raw, koerper))
+    arm = arm or raw.get('arm', 'rechts')
+    hub = raw.get('hub', 0.0) if hub is None else hub
+    obstacles = [Box(name, center, size) for name, center, size in model.hindernisse(arm, hub)]
+    base = float(model.fuss(arm, hub)[2])           # J1 foot above the floor
     t = raw['tisch']
     top = t['hoehe'] - base
     width = t['bis_innen'] + t['bis_aussen']

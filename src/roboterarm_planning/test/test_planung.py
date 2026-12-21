@@ -1,13 +1,14 @@
 """Prüft Prüfszene, Griffe und die unabhängige Kollisionsprüfung. Braucht xacro und numpy, kein ROS."""
 import dataclasses
 import math
+import os
 from pathlib import Path
 
 import numpy as np
 import pytest
 import xacro
 
-from roboterarm_planning import griff, szene
+from roboterarm_planning import griff, koerper, szene
 from roboterarm_planning.griffablauf import LIMIT_MARGIN, clear_of_limits
 from roboterarm_planning.pruefung import ArmGeometry, check_path, held_surface
 
@@ -35,32 +36,32 @@ def deg(*v):
 
 def test_scene_layout(scene):
     names = [b.name for b in scene.obstacles]
-    assert names[-2:] == ['tisch', 'boden'] and 'rumpf_saeule' in names
+    assert names[-2:] == ['tisch', 'boden'] and 'koerper_saeule' in names
     assert scene.floor_z == pytest.approx(-1.057)
     assert scene.table_top_z == pytest.approx(0.75 - 1.057)
-    column = next(b for b in scene.obstacles if b.name == 'rumpf_saeule')
+    column = next(b for b in scene.obstacles if b.name == 'koerper_saeule')
     assert column.center[1] - column.size[1] / 2 == pytest.approx(0.085), 'Säule 85 mm neben der J1-Achse'
     assert scene.contains([[0.5, 0.0, scene.table_top_z - 0.01]])[0]
     assert not scene.contains([[0.5, 0.0, scene.table_top_z + 0.01]])[0]
 
 
 def housing_only(scene):
-    h = next(b for b in scene.obstacles if b.name == 'anbau_l2_gehaeuse')
+    h = next(b for b in scene.obstacles if b.name == 'koerper_l2_gehaeuse')
     return szene.Scene(scene.floor_z, scene.table_top_z, scene.table_front_x, (h,), scene.objects)
 
 
 def test_the_l2_housing_sits_in_front_of_the_tower(scene):
     """Unitree L2 an der Stirn (HomeMy, Entscheidung vom 20.12.2026): Quader um Gehäuse und Kuppel."""
     names = [b.name for b in scene.obstacles]
-    assert names.index('anbau_l2_gehaeuse') < names.index('tisch')
-    h = next(b for b in scene.obstacles if b.name == 'anbau_l2_gehaeuse')
+    assert names.index('koerper_l2_gehaeuse') < names.index('tisch')
+    h = next(b for b in scene.obstacles if b.name == 'koerper_l2_gehaeuse')
     assert h.center[0] + h.size[0] / 2 == pytest.approx(0.215), 'ragt bis 0,215 m vor die Robotermitte'
     assert h.center[1] == pytest.approx(0.26), 'mittig vor dem Turm'
     assert h.center[2] - h.size[2] / 2 == pytest.approx(0.915 - 1.057)
     assert scene.contains([[0.20, 0.26, 0.96 - 1.057]])[0]
     assert not scene.contains([[0.23, 0.26, 0.96 - 1.057]])[0]
     low = szene.load(hub=0.25)
-    lh = next(b for b in low.obstacles if b.name == 'anbau_l2_gehaeuse')
+    lh = next(b for b in low.obstacles if b.name == 'koerper_l2_gehaeuse')
     assert lh.center[2] == pytest.approx(h.center[2] + 0.25), 'der Hub senkt den Arm, das Gehäuse bleibt am Turm'
 
 
@@ -73,7 +74,7 @@ def test_fixed_poses_keep_3_cm_from_the_l2_housing(geometry, scene, pose):
 
 def test_check_finds_the_arm_in_the_l2_housing(geometry, scene):
     hit = check_path(geometry, housing_only(scene), JOINTS, [deg(5, 80, 110, 60, 115, 80)])
-    assert hit is not None and hit[2] == 'anbau_l2_gehaeuse'
+    assert hit is not None and hit[2] == 'koerper_l2_gehaeuse'
 
 
 def test_lowering_the_lift_moves_the_scene_up(scene):
@@ -126,7 +127,7 @@ def test_rest_pose_is_free_at_the_top_lift_position(geometry, scene):
 
 def test_rest_pose_touches_the_body_when_the_lift_goes_far_down(geometry):
     hit = check_path(geometry, szene.load(hub=0.15), JOINTS, [deg(0, 0, 0, 0, 0, 0)])
-    assert hit is not None and hit[2].startswith('rumpf'), hit
+    assert hit is not None and hit[2].startswith('koerper_'), hit
 
 
 def test_check_finds_a_sweep_through_the_table(geometry, scene):
@@ -245,3 +246,138 @@ def test_pre_grasp_keeps_room_for_the_sag_correction():
             q[i] = edge + inward * (LIMIT_MARGIN + math.radians(0.1))
             assert clear_of_limits(q, (lower, upper)), JOINTS[i]
             assert lower[i] <= q[i] - inward * sag <= upper[i]      # Nachstellen nach außen bleibt drin
+
+
+# ---- Körpermodell (A9, contracts/koerpermodell.md) -------------------------------------------
+
+# Hindernisse der Prüfszene, bevor der Körper in ein Körpermodell umzog: Mitte und Größe im Armrahmen, Hub 0
+BEFORE = {
+    'sockel': ((0.0, 0.26, -0.937), (0.4, 0.5, 0.24)), 'glocke_1': ((0.0, 0.26, -0.797), (0.4, 0.5, 0.04)),
+    'glocke_2': ((0.0, 0.26, -0.757), (0.4, 0.483, 0.04)), 'glocke_3': ((0.0, 0.26, -0.717), (0.4, 0.4458, 0.04)),
+    'glocke_4': ((0.0, 0.26, -0.677), (0.4, 0.4018, 0.04)), 'glocke_5': ((0.0, 0.26, -0.637), (0.4, 0.365, 0.04)),
+    'glocke_6': ((0.0, 0.26, -0.577), (0.4, 0.35, 0.08)), 'saeule': ((0.0, 0.26, -0.172), (0.276, 0.35, 0.73)),
+    'l2_gehaeuse': ((0.1725, 0.26, -0.097), (0.085, 0.09, 0.09)),
+}
+
+
+def test_the_example_body_model_gives_the_scene_of_before(scene):
+    body = {b.name: b for b in scene.obstacles if b.name.startswith('koerper_')}
+    assert list(body) == ['koerper_' + n for n in BEFORE]
+    for name, (center, size) in BEFORE.items():
+        assert body['koerper_' + name].center == pytest.approx(center, abs=1e-9), name
+        assert body['koerper_' + name].size == pytest.approx(size, abs=1e-9), name
+
+
+def model(**change):
+    raw = {'format': 1, 'roboter': 'Probe', 'hubweg': 0.2,
+           'arme': {'rechts': {'fuss': [0.0, -0.26, 1.0]}, 'links': {'fuss': [0.0, 0.26, 1.0], 'gespiegelt': True}},
+           'koerper': [{'name': 'turm', 'von': [-0.1, -0.15, 0.0], 'bis': [0.1, 0.15, 1.2]},
+                       {'name': 'arm_rechts_ruhe', 'von': [-0.05, -0.31, 0.35], 'bis': [0.05, -0.18, 1.1],
+                        'gehoert_zu': 'rechts', 'mit_hub': True},
+                       {'name': 'arm_links_ruhe', 'von': [-0.05, 0.18, 0.35], 'bis': [0.05, 0.31, 1.1],
+                        'gehoert_zu': 'links', 'mit_hub': True}]}
+    raw.update(change)
+    return raw
+
+
+def test_each_arm_sees_the_body_and_the_other_arm_but_not_itself():
+    m = koerper.parse(model())
+    right = dict((n, (c, s)) for n, c, s in m.hindernisse('rechts'))
+    left = dict((n, (c, s)) for n, c, s in m.hindernisse('links'))
+    assert set(right) == {'koerper_turm', 'koerper_arm_links_ruhe'}
+    assert set(left) == {'koerper_turm', 'koerper_arm_rechts_ruhe'}
+    assert right['koerper_turm'][0] == pytest.approx((0.0, 0.26, -0.4)), 'die Robotermitte liegt links vom rechten Arm'
+    assert left['koerper_turm'][0] == pytest.approx((0.0, 0.26, -0.4)), 'gespiegelt: auch für den linken Arm bei +y'
+    for a, b in zip(left['koerper_arm_rechts_ruhe'], right['koerper_arm_links_ruhe']):
+        assert a == pytest.approx(b), 'der Roboter ist symmetrisch'
+
+
+def test_the_lift_lowers_the_arms_and_what_moves_with_them():
+    m = koerper.parse(model())
+    up = dict((n, c) for n, c, s in m.hindernisse('rechts', 0.0))
+    down = dict((n, c) for n, c, s in m.hindernisse('rechts', 0.2))
+    assert down['koerper_turm'][2] == pytest.approx(up['koerper_turm'][2] + 0.2), 'der Körper bleibt, der Arm sinkt'
+    assert down['koerper_arm_links_ruhe'] == pytest.approx(up['koerper_arm_links_ruhe']), 'der andere Arm sinkt mit'
+    with pytest.raises(ValueError, match='Hub'):
+        m.hindernisse('rechts', 0.25)
+
+
+@pytest.mark.parametrize('change, problem', [
+    ({'farbe': 'rot'}, 'unbekannte Schlüssel'),
+    ({'format': 2}, 'format'),
+    ({'roboter': ''}, 'roboter'),
+    ({'hubweg': -0.1}, 'hubweg'),
+    ({'arme': {'rechts': {'fuss': [0.0, -0.26]}}}, '3 Zahlen'),
+    ({'arme': {'rechts': {'fuss': [0.0, -0.26, 1.0], 'gespiegelt': 'ja'}}}, 'gespiegelt'),
+    ({'koerper': [{'name': 'turm', 'von': [0.1, -0.1, 0.0], 'bis': [0.1, 0.1, 1.0]}]}, 'kleiner'),
+    ({'koerper': [{'name': 'a', 'von': [0, 0, 0], 'bis': [0.1, 0.1, 0.1]},
+                  {'name': 'a', 'von': [0, 0, 0.2], 'bis': [0.1, 0.1, 0.3]}]}, 'doppelt'),
+    ({'koerper': [{'name': 'turm-1', 'von': [0, 0, 0], 'bis': [0.1, 0.1, 0.1]}]}, 'name'),
+    ({'koerper': [{'name': 'a', 'von': [0, 0, 0], 'bis': [0.1, 0.1, 0.1], 'gehoert_zu': 'mitte'}]}, 'gehoert_zu'),
+    ({'koerper': [{'name': 'kasten', 'von': [-0.1, -0.4, 0.9], 'bis': [0.1, 0.0, 1.1]}]}, 'Fuß'),
+])
+def test_a_faulty_body_model_is_refused(change, problem):
+    with pytest.raises(ValueError, match=problem):
+        koerper.parse(model(**change))
+
+
+def test_a_given_body_model_never_falls_back_to_the_example(tmp_path, monkeypatch):
+    with pytest.raises(FileNotFoundError):
+        szene.load(koerper=tmp_path / 'fehlt.yaml')
+    monkeypatch.setenv('ROBOTERARM_KOERPER', str(tmp_path / 'fehlt.yaml'))
+    with pytest.raises(FileNotFoundError):
+        szene.load()
+
+
+def test_the_body_model_can_come_from_the_environment(tmp_path, monkeypatch):
+    import yaml
+    path = tmp_path / 'probe.yaml'
+    path.write_text(yaml.safe_dump(model(arme={'rechts': {'fuss': [0.0, -0.26, 1.0]}},
+                                         koerper=[{'name': 'probe', 'von': [-0.1, -0.1, 0.0], 'bis': [0.1, 0.1, 0.5]}])))
+    monkeypatch.setenv('ROBOTERARM_KOERPER', str(path))
+    s = szene.load()
+    assert [b.name for b in s.obstacles] == ['koerper_probe', 'tisch', 'boden']
+    assert s.floor_z == pytest.approx(-1.0)
+
+
+# ---- Prüfwerkzeug für ein Körpermodell (koerper_pruefen) ------------------------------------
+
+BEISPIEL = SRC / 'roboterarm_planning' / 'config' / 'koerper_beispiel.yaml'
+
+
+@pytest.fixture(scope='module')
+def pruefer():
+    from roboterarm_planning import koerper_pruefen
+    koerper_pruefen._quellen()                  # Kalibrierlagen, Suchblick und Armgeometrie aus dem Quellbaum
+    return koerper_pruefen
+
+
+def test_the_checker_passes_the_example_and_leaves_the_environment_as_it_was(pruefer, monkeypatch):
+    monkeypatch.delenv(szene.KOERPER_ENV, raising=False)
+    bericht = pruefer.pruefen(BEISPIEL, arbeit=False)
+    assert bericht['fehler'] == []
+    assert len(bericht['gruppen']['feste Haltungen']) == 5
+    assert len(bericht['gruppen']['Kalibrierlagen']) == 24
+    assert not any('ruhe:' in h for h in bericht['hinweise']), 'die Ruhe hängt mit Absicht nah am Körper'
+    assert szene.KOERPER_ENV not in os.environ
+
+
+def test_the_checker_finds_a_body_part_in_the_way(pruefer, tmp_path, capsys):
+    import yaml
+    raw = yaml.safe_load(BEISPIEL.read_text(encoding='utf-8'))
+    # gleich unter dem Fuß: dort steckt arm_link1 in jeder Haltung, der Fuß selbst bleibt draußen
+    raw['koerper'].append({'name': 'im_weg', 'von': [-0.06, -0.32, 0.96], 'bis': [0.06, -0.20, 1.04]})
+    path = tmp_path / 'im_weg.yaml'
+    path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding='utf-8')
+    assert pruefer.main([str(path), '--ohne-arbeit']) == 1
+    out = capsys.readouterr().out
+    assert 'FEHLER feste Haltungen, ruhe: arm_link1 berührt koerper_im_weg' in out
+
+
+def test_the_checker_refuses_a_faulty_file_with_2(pruefer, tmp_path, capsys):
+    import yaml
+    path = tmp_path / 'falsch.yaml'
+    path.write_text(yaml.safe_dump(model(format=2)), encoding='utf-8')
+    assert pruefer.main([str(path)]) == 2
+    assert pruefer.main([str(tmp_path / 'fehlt.yaml')]) == 2
+    assert 'FEHLER' in capsys.readouterr().out

@@ -1,30 +1,14 @@
-# Prüfszene für die Bahnplanung in der Simulation.
+# Prüfszene für die Bahnplanung in der Simulation: Körper des Roboters, Tisch und Gegenstände.
 #
-# Ein Beispiel nach den Maßen von HomeMy aus der Armprüfung: Schulter 20 mm weiter außen,
-# Glocke bis 0,44 m schlanker. Der Rumpf ist aus Quadern angenähert, die stets etwas
-# größer sind als die Rundung. Das echte Körpermodell und die Anbaulage gehören ins
-# Roboter-Repo und ersetzen später diese Datei.
+# Den Körper liefert ein Körpermodell nach contracts/koerpermodell.md. Das echte kommt aus dem Roboter-Repo,
+# über den Parameter koerpermodell des Knotens pruefszene oder die Umgebungsvariable ROBOTERARM_KOERPER.
+# Ohne beides nimmt die Planung das Beispiel koerper_beispiel.yaml nach den Maßen des HomeMy.
 #
-# Maße in m. Höhen über dem Boden. Seitlich: Abstand zur Robotermitte.
+# Maße in m, im Rahmen des Arms: x vorn, y links, Ursprung auf der J1-Achse.
 
-fuss_ueber_boden: 1.057     # J1-Fuß über dem Boden, Hub ganz oben
+koerpermodell: koerper_beispiel.yaml   # relativ zu dieser Datei
+arm: rechts                 # dieser Arm plant
 hub: 0.0                    # so weit ist der Hub abgesenkt
-schulter_zur_mitte: 0.260   # J1-Achse bis Robotermitte
-
-rumpf:                      # von, bis, halbe Breite quer, halbe Tiefe vorn und hinten
-  - {name: sockel,   von: 0.00, bis: 0.24, halbe_breite: 0.2500, halbe_tiefe: 0.200}
-  - {name: glocke_1, von: 0.24, bis: 0.28, halbe_breite: 0.2500, halbe_tiefe: 0.200}
-  - {name: glocke_2, von: 0.28, bis: 0.32, halbe_breite: 0.2415, halbe_tiefe: 0.200}
-  - {name: glocke_3, von: 0.32, bis: 0.36, halbe_breite: 0.2229, halbe_tiefe: 0.200}
-  - {name: glocke_4, von: 0.36, bis: 0.40, halbe_breite: 0.2009, halbe_tiefe: 0.200}
-  - {name: glocke_5, von: 0.40, bis: 0.44, halbe_breite: 0.1825, halbe_tiefe: 0.200}
-  - {name: glocke_6, von: 0.44, bis: 0.52, halbe_breite: 0.1750, halbe_tiefe: 0.200}
-  - {name: saeule,   von: 0.52, bis: 1.25, halbe_breite: 0.1750, halbe_tiefe: 0.138}
-
-anbauten:                   # feste Teile außen am Rumpf: vorn vor der Robotermitte, seitlich nach links positiv
-  # Unitree L2 an der Stirn (HomeMy, Entscheidung vom 20.12.2026): Optik 0,96 m über dem Boden, Achse 20° nach
-  # unten. Quader um Gehäuse und Kuppel; er ragt bis 0,215 m vor die Robotermitte, die Turmfront liegt bei 0,138 m.
-  - {name: l2_gehaeuse, vorn_von: 0.130, vorn_bis: 0.215, seitlich_von: -0.045, seitlich_bis: 0.045, von: 0.915, bis: 1.005}
 
 tisch:
   hoehe: 0.75               # Oberkante über dem Boden

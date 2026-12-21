@@ -1,0 +1,27 @@
+# Körpermodell für die Armplanung, Format 1 (contracts/koerpermodell.md).
+#
+# Ein Beispiel nach den Maßen des HomeMy aus der Armprüfung, für die Prüfungen dieses Repos. Das echte Modell
+# liefert das Roboter-Repo. Der Rumpf ist aus Quadern angenähert, die stets etwas größer sind als die Rundung:
+# Sockel, die schlankere Glocke in sechs Stufen und die Säule.
+#
+# Roboterrahmen: x vorn, y links, z oben, Ursprung am Boden unter der Robotermitte. Meter.
+
+format: 1
+roboter: Beispiel nach HomeMy
+
+arme:
+  rechts: {fuss: [0.0, -0.260, 1.057]}    # J1-Fuß bei Hub ganz oben, 0,26 m rechts der Robotermitte
+
+hubweg: 0.25
+
+koerper:
+  - {name: sockel,   von: [-0.200, -0.2500, 0.00], bis: [0.200, 0.2500, 0.24]}
+  - {name: glocke_1, von: [-0.200, -0.2500, 0.24], bis: [0.200, 0.2500, 0.28]}
+  - {name: glocke_2, von: [-0.200, -0.2415, 0.28], bis: [0.200, 0.2415, 0.32]}
+  - {name: glocke_3, von: [-0.200, -0.2229, 0.32], bis: [0.200, 0.2229, 0.36]}
+  - {name: glocke_4, von: [-0.200, -0.2009, 0.36], bis: [0.200, 0.2009, 0.40]}
+  - {name: glocke_5, von: [-0.200, -0.1825, 0.40], bis: [0.200, 0.1825, 0.44]}
+  - {name: glocke_6, von: [-0.200, -0.1750, 0.44], bis: [0.200, 0.1750, 0.52]}
+  - {name: saeule,   von: [-0.138, -0.1750, 0.52], bis: [0.138, 0.1750, 1.25]}
+  # Unitree L2 an der Stirn (HomeMy, Entscheidung vom 20.12.2026): Quader um Gehäuse und Kuppel.
+  - {name: l2_gehaeuse, von: [0.130, -0.045, 0.915], bis: [0.215, 0.045, 1.005]}

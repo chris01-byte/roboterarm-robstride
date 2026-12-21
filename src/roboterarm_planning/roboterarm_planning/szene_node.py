@@ -1,6 +1,7 @@
-"""Lädt die Prüfszene in die Planung von MoveIt: Rumpf, Tisch und Boden als Hindernisse.
+"""Lädt die Prüfszene in die Planung von MoveIt: Körper, Tisch und Boden als Hindernisse.
 
-Nur für die Simulation. Am Roboter kommt das Körpermodell aus dem Roboter-Repo.
+Den Körper liefert ein Körpermodell (contracts/koerpermodell.md): Parameter koerpermodell, sonst die
+Umgebungsvariable ROBOTERARM_KOERPER, sonst das Beispiel. Am Roboter kommt es aus dem Roboter-Repo.
 """
 import dataclasses
 
@@ -17,11 +18,14 @@ def main():
     rclpy.init()
     node = Node('roboterarm_pruefszene')
     node.declare_parameter('scene_file', '')
+    node.declare_parameter('koerpermodell', '')     # Pfad; leer: ROBOTERARM_KOERPER oder das Beispiel
+    node.declare_parameter('arm', '')               # leer: wie in der Prüfszene
     node.declare_parameter('hub', 0.0)
     node.declare_parameter('tisch', True)
     node.declare_parameter('wand', 0.0)         # Wand so weit vor der Schulter, 0 = keine
     try:
-        scene = szene.load(node.get_parameter('scene_file').value or None, node.get_parameter('hub').value)
+        scene = szene.load(node.get_parameter('scene_file').value or None, node.get_parameter('hub').value,
+                           node.get_parameter('koerpermodell').value or None, node.get_parameter('arm').value or None)
         bodies = [b for b in scene.obstacles if node.get_parameter('tisch').value or b.name != 'tisch']
         wall = float(node.get_parameter('wand').value)
         if wall > 0:
