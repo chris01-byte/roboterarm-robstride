@@ -127,6 +127,8 @@ Für A4 steht seit dem 20.12.2026 die Softwareseite der Sicherheitskette in der 
 
 Für A7 ist seit dem 20.12.2026 `homemy_gripper` aus dem HomeMy-Repo der Treiber, angebunden in `src/roboterarm_greifer` und an der Attrappe des Servos geprüft. Der echte Servo ist noch nicht gelesen. A7 und A9 können neben Abschnitt B laufen. Die Kalibrierung braucht weder Greifer noch Bahnplanung, nur feste, vorab geprüfte Lagen.
 
+Für A9 kommt der Körper des Roboters seit dem 21.12.2026 aus dem Roboter-Repo, als Körpermodell im Format 1 ([`contracts/koerpermodell.md`](../contracts/koerpermodell.md)). Das HomeMy-Modell besteht die Prüfung mit `koerper_pruefen` ohne Berührung. Am knappsten ist „Kamera vorn“ mit 1 mm zur Glocke. Mit hängendem Arm darf der Hub in Ruhe höchstens 5 cm sinken, in „Kamera vorn“ gar nicht.
+
 ## Abschnitt B: Kalibrieren mit der Gemini
 
 Abschnitt B misst ein, wo die Gemini am Greifer sitzt und wo die Gelenke ihre Nullpunkte haben. Das Ziel sind 3 mm zwischen Kamera und Greifpunkt.

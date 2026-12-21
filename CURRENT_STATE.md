@@ -31,9 +31,10 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Eine neue Bahn beginnt am Sollwert des Bahnreglers, nicht an der gemessenen Stellung. Sonst springt der Sollwert beim Start auf die durchhängende Stellung zurück, und der Arm sackt ruckartig nach.
 - Zwischen Schulter und Tischkante liegen mindestens 0,25 m. Bei 0,20 m stößt schon die Haltung Bereit an die Kante.
 - Am Tisch trägt der Arm in der eigenen Haltung „Tragen am Tisch“ (J1 −55°, J2 88°, J3 134°, J4 107°, J5 161°, J6 41°, entschieden am 20.12.2026): Gegenstand aufrecht, Greifpunkt 14 cm über der Platte, mindestens 8 cm zur Platte. Nach „Tragen“ erst, wenn der Roboter 0,22 m zurückgefahren ist. Regeln: [`contracts/gelenke.md`](contracts/gelenke.md), Abschnitt „Feste Haltungen“. Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit.
-- HomeMy bekommt vorn am Turm einen Unitree L2 (Entscheidung im HomeMy-Repo vom 20.12.2026). Er misst unter anderem die Tischkante beim Heranfahren. Sein Gehäuse steht als Anbau in der Prüfszene. Keine feste Haltung, keine Kalibrierlage und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Was HomeMy über Körper, Sensoren und Tischanfahrt weiß, steht dort in `docs/knowledge/`.
+- HomeMy bekommt vorn am Turm einen Unitree L2 (Entscheidung im HomeMy-Repo vom 20.12.2026). Er misst unter anderem die Tischkante beim Heranfahren. Sein Gehäuse steht im Körpermodell. Keine feste Haltung, keine Kalibrierlage und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Was HomeMy über Körper, Sensoren und Tischanfahrt weiß, steht dort in `docs/knowledge/`.
 - Kalibrierung am Wandbrett: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden, 24 Lagen. Ergebnis der Studie: Fingerspitze quer im Mittel 0,64 mm daneben. Rechenweg und Ablauf: [`src/roboterarm_kalibrierung`](src/roboterarm_kalibrierung/README.md).
 - Kontaktphysik kommt mit MuJoCo als zweite, freiwillige Physik in die Simulation (`physik:=mujoco`, Entscheidung vom 21.12.2026). Treiber, Wächter und CAN-Protokoll bleiben dabei im Spiel, die Attrappe bleibt Vorgabe. Den Auftrag bekommt ein zweiter Agent: [`docs/mujoco_konzept.md`](docs/mujoco_konzept.md).
+- Den Körper des Roboters liefert das Roboter-Repo als Körpermodell im Format 1 ([`contracts/koerpermodell.md`](contracts/koerpermodell.md), A9, 21.12.2026). Alle Prozesse, die planen oder prüfen, lesen es über `ROBOTERARM_KOERPER`. `koerper_pruefen` prüft ein Modell gegen den Arm. Das HomeMy-Modell (`hardware/arm-body-model/homemy.yaml` im HomeMy-Repo) besteht: keine Berührung in 5 festen Haltungen, 24 Kalibrierlagen und 258 Arbeitshaltungen am Tisch.
 
 ## Empfohlen, noch nicht bestätigt
 
@@ -62,12 +63,13 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Greifer vor dem ersten echten Einsatz: die Stufen G1 bis G5. Offen ist dabei, ob der XL330 den Strom an der Versorgung und ohne Vorzeichen meldet, wie `homemy_gripper` annimmt. Meldet er ihn mit Vorzeichen, bricht die Referenzfahrt oder das Greifen mit Fehler ab. Die Kraft ist bis zur Eichung in G4 ein Richtwert; in der Simulation liegt sie 13 % über der Schätzung. Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5.
 - Das HomeMy-Repo hat noch seine eigene Kopie von `homemy_gripper`. Sie entfällt, sobald HomeMy den Arm in einer festen Version einbindet. Das entscheidet der Besitzer.
 - Rutscht ein Gegenstand beim Anheben nach unten durch, merkt der Greifer das nicht. Das kann nur die Kamera prüfen.
+- Am HomeMy hält „Kamera vorn“ nur 1 mm zur Glocke bei 0,32 bis 0,36 m. Mit hängendem Arm darf der Hub kaum sinken: in Ruhe höchstens 5 cm, in „Kamera vorn“ gar nicht. Das muss die Hubsteuerung des Roboters sperren.
 
 ## Nächster sicherer Schritt
 
 1. A2: einen Motor am Tisch nur lesen. Kein Motor wird dabei freigegeben. Die Aufzeichnungen zeigen, ob die Attrappe sich wie der echte Motor verhält.
 2. B2: ChArUco-Brett 200 × 150 mm drucken, steif aufziehen, Feldmaß nachmessen. Die Werkswerte der Gemini auslesen und in `kalibrierung.yaml` eintragen.
-3. A9: das Körpermodell von HomeMy aus dem Roboter-Repo statt der Prüfszene einsetzen.
+3. Simulation im Gleichtakt: eine Simulationsuhr statt der Wanduhr, damit die Abläufe auch auf einem ausgelasteten Rechner gleich laufen.
 4. A4 am echten Motor ohne Bewegung, nach A2: Der Wächter lässt einen Freigabebefehl ohne `arm/freigeben` nicht zum Motor. `limit_torque` schreiben und zurücklesen, nach Aus- und Einschalten wieder lesen, und prüfen, dass der Motor danach weiter dem Treiber antwortet.
 5. A3 am gebauten Arm: ohne Strom von Hand bewegen, mit dem Lesewerkzeug die Winkel ablesen, Bild und Arm vergleichen, die Berührwinkel von J4 und J6 nachmessen.
 6. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, `python -m homemy_gripper status` am U2D2: Modell, Spannung, Temperatur. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).

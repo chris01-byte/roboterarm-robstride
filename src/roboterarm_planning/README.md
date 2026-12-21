@@ -39,6 +39,8 @@ Das HomeMy-Modell liegt im HomeMy-Repo unter `hardware/arm-body-model/homemy.yam
 - **Kalibrierlagen:** 24, mindestens 36 mm.
 - **Arbeit am Tisch:** 258 Haltungen, mindestens 27 mm.
 
+Auch `ablauf_planung.py` besteht mit diesem Modell (`ROBOTERARM_KOERPER` gesetzt): 22 von 30 Stellen greifbar wie mit dem Beispiel, der ganze Griff fährt frei.
+
 Mit hängendem Arm darf der Hub kaum sinken: in Ruhe höchstens 5 cm, in „Kamera vorn“ gar nicht. „Tragen“, „Bereit“ und „Tragen am Tisch“ bleiben über den ganzen Hub mindestens 36 mm frei.
 
 Vorn mittig an der Säule sitzt das Gehäuse des Unitree L2, den HomeMy am 20.12.2026 beschlossen hat. Im Beispiel ist es ein Quader von 85 × 90 × 90 mm um Gehäuse und Kuppel, 0,915 bis 1,005 m hoch. Er ragt bis 0,215 m vor die Robotermitte, die Säule endet bei 0,138 m. Keine feste Haltung, keine der 24 Kalibrierlagen und keine Arbeitshaltung am Tisch kommt ihm näher als 3 cm. Von zufälligen Haltungen träfen ihn 0,8 %, um diese plant MoveIt herum. Im HomeMy-Modell ist der Quader mit dem 20°-Keil größer: bis 0,230 m vor die Mitte, 0,915 bis 1,015 m hoch.
