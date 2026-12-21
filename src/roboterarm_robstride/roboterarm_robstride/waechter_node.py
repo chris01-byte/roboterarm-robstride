@@ -137,7 +137,12 @@ class WaechterNode(Node):
         else:
             response.message = 'Hardware deaktiviert, die Motoren sind in Reset' if ok else 'Deaktivieren gescheitert'
         response.success = ok
-        (self.get_logger().info if ok else self.get_logger().error)(response.message)
+        # Je Stufe eine eigene Zeile: rclpy bricht ab, wenn dieselbe Zeile mal als Info und mal als Fehler loggt
+        # („Logger severity cannot be changed between calls“), und mit ihm der ganze Wächter.
+        if ok:
+            self.get_logger().info(response.message)
+        else:
+            self.get_logger().error(response.message)
         return response
 
 
