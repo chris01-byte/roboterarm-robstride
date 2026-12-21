@@ -22,3 +22,6 @@ aufnahmen/
 
 # MuJoCo schreibt Warnungen ins aktuelle Verzeichnis
 MUJOCO_LOG.TXT
+
+# Videos der Vorführung
+*.mp4

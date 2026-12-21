@@ -1,6 +1,6 @@
 # roboterarm_mujoco
 
-MuJoCo als zweite, freiwillige Physik der Simulation. Treiber, Wächter, CAN-Protokoll, Regler und MoveIt bleiben, wie sie sind. MuJoCo rechnet nur, was hinter den simulierten Motoren passiert: die gekoppelte Bewegung aller Glieder mit Reibung, Rotorträgheit und Anschlägen.
+MuJoCo als zweite, freiwillige Physik der Simulation. Treiber, Wächter, CAN-Protokoll, Regler und MoveIt bleiben, wie sie sind. MuJoCo rechnet nur, was hinter den simulierten Motoren passiert: die gekoppelte Bewegung aller Glieder mit Reibung, Rotorträgheit und Anschlägen, dazu Finger, Tisch und Gegenstände mit echtem Kontakt.
 
 Auftrag und Stufen: [`docs/mujoco_konzept.md`](../../docs/mujoco_konzept.md). Ergebnisse: [`docs/mujoco_bericht.md`](../../docs/mujoco_bericht.md).
 
@@ -26,6 +26,20 @@ ros2 launch roboterarm_bringup sim.launch.py physik:=mujoco ansicht:=true
 - Doppelklick wählt ein Glied. Strg und rechts ziehen stößt es an, der Regler hält dagegen, wenn der Arm freigegeben ist.
 - Das Fenster braucht einen Bildschirm. Es ist nur zum Ansehen und nie für Prüfungen, denn das Zeichnen kostet Rechenzeit neben der zeitkritischen Simulation.
 
+## Greifen ansehen
+
+```bash
+ros2 run roboterarm_mujoco vorfuehrung
+```
+
+```bash
+ros2 run roboterarm_mujoco vorfuehrung --video griff.mp4
+```
+
+Der Arm greift Dose, Becher und Schachtel mit 20 N je Finger, hebt sie 80 mm hoch und stellt sie wieder ab. Die Schachtel verliert er am Ende mit Absicht. Die grünen Pfeile sind die Kontaktkräfte. Ohne `--video` läuft das in einem Fenster in Echtzeit, bis es zugeht. Mit `--video` schreibt es einen Durchgang mit ffmpeg in eine Datei, ohne Fenster.
+
+Die Vorführung braucht kein laufendes ROS. In den Startdateien kommt der Greifer in MuJoCo erst mit M3. Bis dahin hält dort die Greifer-Attrappe die Gegenstände nach ihren Regeln.
+
 ## Installation
 
 MuJoCo 4.2.0 vom 16.12.2026. Es braucht Python 3.11 oder neuer und hat keinen rosdep-Schlüssel.
@@ -42,6 +56,10 @@ Ab 4.0 ist `mujoco` ein Metapaket. Der kompilierte Teil heißt `mujoco-core`.
 | --- | --- |
 | `modell.py` | baut das Modell bei jedem Start aus URDF, `sim.yaml`, `motoren.yaml` und `mujoco.yaml`. Im Repo liegt keine erzeugte Datei. |
 | `arm.py` | `MujocoArm(FakeArm)`: gleiche Schnittstelle wie die Attrappe, nur `step` rechnet MuJoCo |
+| `greifer.py` | `MujocoWelt(MujocoArm)`: Arm, Finger, Tisch und Gegenstände in einem Modell. `MujocoGreifer(Greifer)`: Servo und Spindel der Greifer-Attrappe, nur die Fingerkraft kommt aus MuJoCo. `ServoAnschluss`: der Servo am Pseudo-Terminal für den echten Treiber |
+| `pruefstand.py` | greift, hebt und hält ohne ROS, in Simulationszeit, für Prüfungen und Vorführung |
+| `vorfuehrung.py` | das Programm `vorfuehrung`, siehe oben |
+| `ansicht.py` | das Fenster, für den Knoten und die Vorführung |
 | `bus_node.py`, `attrappe_mujoco.py` | `MujocoBusNode(FakeBusNode)` mit `ARM = MujocoArm` und das Programm dazu |
 | `traegheit.py` | rechnet die angenommenen Trägheitstensoren aus den Kollisionskörpern |
 | `config/mujoco.yaml` | nur neue Werte, jeder mit dem Vermerk „gemessen“ oder „Annahme“ |
@@ -53,10 +71,14 @@ Ab 4.0 ist `mujoco` ein Metapaket. Der kompilierte Teil heißt `mujoco-core`.
 | Glieder, Achsen, Kollisionskörper, Netze, Greifpunkt | URDF |
 | Massen, Schwerpunkte, Reibung, Rotorträgheit, Anschlagsabstand, Takt, Schwerkraft | `roboterarm_sim/config/sim.yaml` |
 | Grenzen, Übersetzungen | `roboterarm_robstride/config/motoren.yaml` |
-| Trägheitstensoren, Härte von Anschlag und Haftreibung | `config/mujoco.yaml` |
+| Steifigkeit je Finger, Reibwert der Pads, Massen der Gegenstände | `roboterarm_greifer/config/greifer.yaml` |
+| Weg der Finger, Bogen der Spitzen, Länge der Pads | `kinematik.py` in `roboterarm_greifer` |
+| Boden, Tisch, Körper des Roboters, Maße der Gegenstände | `szene.py` und `pruefszene.yaml` in `roboterarm_planning` |
+| Trägheitstensoren, Härte von Anschlag und Haftreibung, Form der Finger, Reibwert des Tischs, Kontakt | `config/mujoco.yaml` |
 | MIT-Gesetz, Betriebsarten, Überwachung, Momentgrenze | `FakeMotor` in `roboterarm_sim` |
+| Steuertabelle, Stromgrenze, Geschwindigkeit und Strommessung des Servos | `Servo` und `Greifer` in `roboterarm_greifer` |
 
-MuJoCo bekommt das fertige Gelenkmoment aus `FakeMotor.drive_torque()` über `qfrc_applied`. Ein eigenes Regelgesetz gibt es hier nicht.
+MuJoCo bekommt das fertige Gelenkmoment aus `FakeMotor.drive_torque()` über `qfrc_applied` und den fertigen Spindelweg aus `Greifer.s()`. Ein eigenes Regelgesetz gibt es hier nicht.
 
 ## Modell
 
@@ -69,6 +91,15 @@ MuJoCo bekommt das fertige Gelenkmoment aus `FakeMotor.drive_torque()` über `qf
   - Die Hand gegen Fuß, `arm_link1`, `arm_link2` oder `arm_link3`. Das sind echte Selbstkollisionen.
 - Die Nutzlast von `sim/nutzlast` ist eine Punktmasse am Greifpunkt aus dem URDF.
 
+Mit Greifer, Tisch und Gegenständen (`baue_welt`):
+
+- **Finger:** zwei Körper an `arm_link6`, je ein Schiebegelenk quer und eins längs. Das zweite folgt dem ersten über ein Polynom, das den Bogen aus `kinematik.pad_shift` auf 0,04 mm trifft. Ihre Masse ist aus der von `arm_link6` herausgenommen, die Hand wiegt und hängt wie vorher.
+- **Hand:** Der Quader des URDF, der den Raum zwischen den Backen füllt, stößt hier nicht an. An seiner Stelle stehen die Finger.
+- **Antrieb:** je Finger ein Positionssteller mit 30 N/mm zum Spindelweg. Die Spindel hemmt selbst, ein Gegenstand drückt sie nicht auf. Die Fingerkraft ist die Kraft der Steller.
+- **Reibung:** Pad gegen Gegenstand 0,6, alles andere 0,4. MuJoCo nähme sonst den größeren Wert beider Körper, deshalb haben die Pads Vorrang (`priority`).
+- **Gegen Schleichen:** elliptischer Reibkegel, `impratio` 10 und 5 Durchläufe `noslip` mit dem Verfahren „primal“ von MuJoCo 4.
+- **Gegenstände:** je Art zwei Plätze mit freiem Gelenk. Unbenutzte liegen geparkt unter der Szene. Umfallen, Wegrutschen und Herunterfallen gibt es wirklich, `objects[name].state` meldet es.
+
 ## Prüfungen
 
 Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie übersprungen, bis auf die Prüfung, dass das Programm ohne MuJoCo abbricht.
@@ -78,10 +109,13 @@ Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie über
 | `test_modell.py` | T1 Lagen der Glieder, T2 Haltemomente mit und ohne Nutzlast, Werte aus ihren Quellen, Netze, Ausschlüsse, feste Haltungen ohne Eigenkontakt, kein MuJoCo im Standardweg |
 | `test_attrappe_mit_mujoco.py` | T3: die Prüfungen von `test_sim.py` unverändert mit beiden Physiken |
 | `test_ruhe_und_fall.py` | T4 Halten in Bereit und Fall ohne Strom, Ersatz für die eine Prüfung der Attrappe, die mit MuJoCo nicht gilt, lange gleich kurze Schritte |
+| `test_greifen.py` | T6 Halten, T7 Rutschgrenze, T8 Schieben, T9 Leer, T10 gleiche Läufe, T11 Strom. T9 und T11 auch mit dem echten Treiber `homemy_gripper` am Pseudo-Terminal. Dazu Finger, Szene, Kippen, Verlieren |
 | `test_programm.py` | Abbruch ohne MuJoCo, Haken in `fake_bus_node.py` |
 
 ## Grenzen
 
 - Die Trägheitstensoren sind Annahmen. Gemessen ist keine Trägheit.
-- Greifer, Tisch und Gegenstände kommen erst mit M2. Bis dahin hält die Greifer-Attrappe die Gegenstände nach ihren Regeln und meldet die Nutzlast.
+- Reibwerte, Steifigkeit der Finger und die Form der Pads sind Annahmen. Die Pads sind glatte Quader ohne ihre Rillen, Gegenstände sind starr. Eine echte Dose gibt nach, ein Pappbecher erst recht.
+- Rutscht ein Gegenstand im Griff ab und steht wieder zwischen den Backen auf dem Tisch, merkt der Treiber das nicht. Er erkennt einen Verlust nur daran, dass die Finger 3 mm weiter zugehen.
+- In den Startdateien ist der Greifer noch die Attrappe. Der gemeinsame Knoten kommt mit M3.
 - Kamerabilder kommen nicht aus MuJoCo. Die Kamera-Attrappen bleiben.
