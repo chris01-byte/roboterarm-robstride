@@ -51,6 +51,8 @@ from .takt import Takt
 
 
 class FakeBusNode(Node):
+    ARM = FakeArm       # Armmodell hinter den Motoren; roboterarm_mujoco setzt hier MujocoArm ein
+
     def __init__(self):
         super().__init__('roboterarm_attrappe')
         self.declare_parameter('robot_description', '')
@@ -75,7 +77,7 @@ class FakeBusNode(Node):
         errors = list(self.get_parameter('zero_error_deg').value)
         if any(errors):
             sim['nullpunktfehler_deg'] = errors       # Prüfstand: eingebaute Nullpunktfehler
-        self.arm = FakeArm(config, urdf, sim, start)
+        self.arm = self.ARM(config, urdf, sim, start)
         self.delays = deque()                          # (Ankunft ns, Alter ms) der Rahmen vom Bus
         self.dt = 1.0 / float(sim['physics_rate'])
         self.sim_time = 0.0
@@ -250,9 +252,9 @@ class BusNode(Node):
         self.create_subscription(CanFrame, fake.get_parameter('can_tx_topic').value, fake.on_can, 200)
 
 
-def main():
+def main(node_class=FakeBusNode):
     rclpy.init()
-    node = FakeBusNode()
+    node = node_class()
     bus = BusNode(node)
     bus_executor = SingleThreadedExecutor()
     bus_executor.add_node(bus)

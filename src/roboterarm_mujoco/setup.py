@@ -18,4 +18,5 @@ setup(
     description='MuJoCo als zweite Physik hinter den Motor-Attrappen.',
     license='Nicht festgelegt',
     tests_require=['pytest'],
+    entry_points={'console_scripts': ['attrappe_mujoco = roboterarm_mujoco.attrappe_mujoco:main']},
 )

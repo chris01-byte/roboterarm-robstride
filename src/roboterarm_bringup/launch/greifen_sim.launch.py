@@ -21,9 +21,12 @@ def generate_launch_description():
         DeclareLaunchArgument('gleichtakt', default_value='true',
                               description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),
         SetParameter(name='use_sim_time', value=LaunchConfiguration('gleichtakt')),
+        DeclareLaunchArgument('physik', default_value='attrappe', choices=['attrappe', 'mujoco'],
+                              description='Physik hinter den Motor-Attrappen, siehe sim.launch.py'),
         IncludeLaunchDescription(PathJoinSubstitution([FindPackageShare('roboterarm_bringup'), 'launch',
                                                        'nachmessen_sim.launch.py']),
-                                 launch_arguments={'gleichtakt': LaunchConfiguration('gleichtakt')}.items()),
+                                 launch_arguments={'gleichtakt': LaunchConfiguration('gleichtakt'),
+                                                   'physik': LaunchConfiguration('physik')}.items()),
         # Greifer-Treiber und Greifer-Attrappe rechnen intern nach der Wanduhr, auch im Gleichtakt.
         Node(package='roboterarm_greifer', executable='greifer_attrappe', output='screen',
              parameters=[{'geraet': device, 'use_sim_time': False}]),

@@ -8,7 +8,11 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 
 ## Start
 
-Das Startargument `physik:=mujoco` und das Programm `attrappe_mujoco` kommen mit dem nächsten Schritt von M1. Bis dahin steht hier das Modell mit `MujocoArm` und seinen Prüfungen.
+```bash
+ros2 launch roboterarm_bringup sim.launch.py physik:=mujoco
+```
+
+Vorgabe bleibt `physik:=attrappe`. Die `*_sim.launch.py` reichen `physik` durch. Mit `physik:=mujoco` startet statt `attrappe` das Programm `attrappe_mujoco`: derselbe Knoten `roboterarm_attrappe` mit denselben Themen und Diensten unter `sim/`. Fehlt MuJoCo, bricht er mit Meldung ab und fällt nie still auf die Attrappe zurück.
 
 ## Installation
 
@@ -26,6 +30,7 @@ Ab 4.0 ist `mujoco` ein Metapaket. Der kompilierte Teil heißt `mujoco-core`.
 | --- | --- |
 | `modell.py` | baut das Modell bei jedem Start aus URDF, `sim.yaml`, `motoren.yaml` und `mujoco.yaml`. Im Repo liegt keine erzeugte Datei. |
 | `arm.py` | `MujocoArm(FakeArm)`: gleiche Schnittstelle wie die Attrappe, nur `step` rechnet MuJoCo |
+| `bus_node.py`, `attrappe_mujoco.py` | `MujocoBusNode(FakeBusNode)` mit `ARM = MujocoArm` und das Programm dazu |
 | `traegheit.py` | rechnet die angenommenen Trägheitstensoren aus den Kollisionskörpern |
 | `config/mujoco.yaml` | nur neue Werte, jeder mit dem Vermerk „gemessen“ oder „Annahme“ |
 
@@ -54,13 +59,14 @@ MuJoCo bekommt das fertige Gelenkmoment aus `FakeMotor.drive_torque()` über `qf
 
 ## Prüfungen
 
-Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie übersprungen.
+Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie übersprungen, bis auf die Prüfung, dass das Programm ohne MuJoCo abbricht.
 
 | Datei | Prüft |
 | --- | --- |
 | `test_modell.py` | T1 Lagen der Glieder, T2 Haltemomente mit und ohne Nutzlast, Werte aus ihren Quellen, Netze, Ausschlüsse, feste Haltungen ohne Eigenkontakt, kein MuJoCo im Standardweg |
 | `test_attrappe_mit_mujoco.py` | T3: die Prüfungen von `test_sim.py` unverändert mit beiden Physiken |
 | `test_ruhe_und_fall.py` | T4 Halten in Bereit und Fall ohne Strom, Ersatz für die eine Prüfung der Attrappe, die mit MuJoCo nicht gilt, lange gleich kurze Schritte |
+| `test_programm.py` | Abbruch ohne MuJoCo, Haken in `fake_bus_node.py` |
 
 ## Grenzen
 

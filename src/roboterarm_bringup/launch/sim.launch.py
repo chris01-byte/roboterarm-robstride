@@ -7,12 +7,15 @@ Es ist kein echter Bus beteiligt.
 
 Mit gleichtakt:=true (Vorgabe) gibt die Motor-Attrappe die Uhr vor (/clock), und alle Knoten laufen mit
 use_sim_time. Ist der Rechner überlastet, läuft alles gemeinsam langsamer. gleichtakt:=false: Wanduhr wie früher.
+
+Mit physik:=mujoco rechnet MuJoCo den Arm hinter den Motor-Attrappen (Paket roboterarm_mujoco).
+Vorgabe ist physik:=attrappe.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -27,6 +30,13 @@ def generate_launch_description():
     # nacheinander laden, zwei Lader zugleich stören sich
     arm_controller = RegisterEventHandler(OnProcessExit(target_action=broadcaster, on_exit=[
         Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))
+    attrappe = [description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
+                                                               value_type=None),
+                              'gleichtakt': ParameterValue(LaunchConfiguration('gleichtakt'), value_type=bool),
+                              'use_sim_time': False}]        # sie ist die Uhr
+
+    def physik(name):
+        return IfCondition(PythonExpression(["'", LaunchConfiguration('physik'), "' == '" + name + "'"]))
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
         DeclareLaunchArgument('gleichtakt', default_value='true',
@@ -34,11 +44,13 @@ def generate_launch_description():
         SetParameter(name='use_sim_time', value=LaunchConfiguration('gleichtakt')),
         DeclareLaunchArgument('nullpunktfehler_deg', default_value='[0.0, 0.0, 0.0, 0.0, 0.0, 0.0]',
                               description='Eingebaute Nullpunktfehler der Motor-Attrappe in Grad'),
-        Node(package='roboterarm_sim', executable='attrappe', output='screen',
-             parameters=[description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
-                                                                        value_type=None),
-                                       'gleichtakt': ParameterValue(LaunchConfiguration('gleichtakt'), value_type=bool),
-                                       'use_sim_time': False}]),        # sie ist die Uhr
+        DeclareLaunchArgument('physik', default_value='attrappe', choices=['attrappe', 'mujoco'],
+                              description='Physik hinter den Motor-Attrappen: attrappe (Vorgabe) oder mujoco'),
+        Node(package='roboterarm_sim', executable='attrappe', output='screen', parameters=attrappe,
+             condition=physik('attrappe')),
+        # Derselbe Knoten roboterarm_attrappe, nur rechnet MuJoCo den Arm. Ohne MuJoCo bricht er ab.
+        Node(package='roboterarm_mujoco', executable='attrappe_mujoco', output='screen', parameters=attrappe,
+             condition=physik('mujoco')),
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
         Node(package='roboterarm_robstride', executable='waechter', output='screen'),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
