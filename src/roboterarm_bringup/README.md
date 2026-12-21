@@ -101,8 +101,8 @@ Am 21.12.2026 im Gleichtakt, auf einem Rechner mit 4 Kernen: alle sechs ohne Feh
 | Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
 | Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
 | Alter der Sollwerte bei der Attrappe, durch den Wächter, 20.12.2026 | Median 1,8 ms, 99 % unter 12,5 ms, höchstens 27 ms |
-| Im Gleichtakt, 21.12.2026: Antwort des Treibers je Takt in Wanduhr | Median 2,6 ms, 99 % unter 4,4 ms, keiner von 2800 Takten ohne alle Sollwerte, 1,0-fache Echtzeit |
-| Längste Lücke zwischen zwei Sollwerten für einen Motor in Run | 15 ms Wanduhr; der Treiber hält nach 500 ms an |
+| Im Gleichtakt, 21.12.2026, zwei Läufe: Antwort des Treibers je Takt in Wanduhr | Median 2,6 und 3,0 ms, 99 % unter 5 ms, 0 von 2800 und 1 von 2900 Takten ohne alle Sollwerte, 1,0-fache Echtzeit |
+| Längste Lücke zwischen zwei Sollwerten für einen Motor in Run | 15 und 113 ms Wanduhr; der Treiber hält nach 500 ms an |
 | Gesperrte Freigabebefehle: am Wächter vorbei, Busaussetzer, Stromausfall | 18, 6, 6 |
 
 | Messwert aus `ablauf_planung.py` | Wert |
