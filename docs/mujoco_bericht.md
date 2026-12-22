@@ -323,7 +323,7 @@ Die Haftreibung von MuJoCo gibt etwas nach. Mit den Startwerten aus dem Konzept 
 Genommen ist die letzte Zeile. Das Konzept erlaubt `noslip_iterations`, wenn das Schleichen bleibt. Das Verfahren „primal“ ist neu in MuJoCo 4.
 
 - **Zeitschritt:** 1 ms reicht. Mit 0,5 ms liegt die Rutschgrenze der Dose bei 98,6 statt 98,4 % der Regel.
-- **Härte:** `solref` 4 ms, das Vierfache des Zeitschritts. Drei stehende Gegenstände wandern in 10 s unter 0,2 µm und sinken 2 µm ein.
+- **Härte:** `solref` 4 ms, das Vierfache des Zeitschritts. *Seit M4 haben die Pads 2 ms, siehe dort.* Drei stehende Gegenstände wandern in 10 s unter 0,2 µm und sinken 2 µm ein.
 - **Finger:** Ersatzmasse 0,2 kg. Eigenfrequenz mal Zeitschritt ist 0,36, unter der Grenze 0,5.
 - **Rechenzeit:** Arm, Greifer, Tisch und drei Gegenstände laufen beim Greifen mit dem 18-Fachen der Echtzeit. T15 fordert für M3 das Dreifache.
 
@@ -445,3 +445,115 @@ Dauer der Läufe ohne `physik`: `sim` 106 s, `lesen` 13 s, `planung` 250 s, `nac
 ### Frage an die Person
 
 Darf `mujoco/m3-ablaeufe` nach `main`, als Vorspulen ohne Zusammenführungscommit? Antwort vom 22.12.2026: ja.
+
+## M4: Auswertung
+
+Stand: 22.12.2026, Zweig `mujoco/m4-auswertung` von `main` mit Commit f2e99b4. Damit ist der Auftrag nach Abschnitt 6 fertig.
+
+### Kurz
+
+- **20 N je Finger halten in jedem gerechneten Fall,** im ungünstigsten mit 2,7-facher Reserve, sonst mit 3,5- bis 11-facher.
+- **Beim Tragen braucht es rund 1 N mehr als die Regel** `m·g / (2·µ)`, genau 0,6 bis 1,2 N. Beim bloßen Anheben sind es 0,1 bis 0,3 N.
+- **Für empfindliche Gegenstände sind 20 N viel.** Der Becher braucht beim Tragen 3 N. Mit 9 N hätte er noch dreifache Reserve.
+- **Fällt am Tisch der Strom aus, schlägt die Hand nach 0,12 bis 0,16 s auf,** mit bis zu 1,9 m/s. Was sie trägt, bleibt im Griff.
+
+Alles gilt mit den Annahmen aus `greifer.yaml`, nicht mit Messwerten. `ros2 run roboterarm_mujoco studie` rechnet es neu, sobald gemessene Werte da sind.
+
+### Was gemacht ist
+
+| Commit | Inhalt |
+| --- | --- |
+| 7019b60 | Kontakt der Pads härter, der Test mit dem echten Treiber in eigenem Prozess |
+| f7c9b23 | Programm `studie`, Prüfungen, README |
+
+### Greifkraft
+
+Kleinste Kraft je Finger, bei der der Gegenstand im Griff höchstens 1 mm rutscht. Gefahren wird wie in `ablauf_greifen.py`: 30 mm gerade hoch, 1 s halten, dann „Tragen am Tisch“ und zurück.
+
+| Gegenstand | Regel | anheben | tragen | Reserve bei 20 N |
+| --- | --- | --- | --- | --- |
+| Dose, 0,40 kg | 3,27 N | 3,48 N | 3,98 N | 5,0-fach |
+| Becher, 0,25 kg | 2,04 N | 2,24 N | 3,02 N | 6,6-fach |
+| Schachtel, 0,20 kg | 1,64 N | 1,82 N | 2,43 N | 8,2-fach |
+
+- **Warum mehr als die Regel:** Die Regel kennt nur das Gewicht. Beim Fahren kommen kurze Stöße dazu: Die Last an den Pads steigt für Augenblicke auf das 1,2-Fache des Gewichts bei der Dose und auf das 1,4-Fache bei Becher und Schachtel. Um fast denselben Faktor steigt die nötige Kraft. Im Mittel bleibt die Last beim Gewicht.
+- **Wie genau das ist:** Ob 0,5 oder 3 mm Rutschen erlaubt sind, ändert die Kraft beim Tragen um höchstens 0,35 N. Ein weicher gerechneter Kontakt (4 statt 2 ms) senkt sie um bis zu 0,5 N.
+
+### Empfindlichkeit
+
+Kraft je Finger beim Tragen und Reserve der 20 N:
+
+| Fall | Dose | Becher | Schachtel |
+| --- | --- | --- | --- |
+| Vorgabe: Reibwert 0,6, 30 N/mm | 4,0 N, 5,0-fach | 3,0 N, 6,6-fach | 2,4 N, 8,2-fach |
+| Reibwert 0,4 | 5,7 N, 3,5-fach | 4,0 N, 5,0-fach | 3,2 N, 6,3-fach |
+| Reibwert 0,8 | 3,2 N, 6,3-fach | 2,5 N, 8,1-fach | 2,2 N, 9,3-fach |
+| Reibwert 1,0 | 2,7 N, 7,3-fach | 2,2 N, 9,3-fach | 1,9 N, 10,7-fach |
+| Masse −30 % | 2,9 N, 7,0-fach | 2,2 N, 9,0-fach | 1,8 N, 10,9-fach |
+| Masse +30 % | 5,0 N, 4,0-fach | 3,8 N, 5,3-fach | 3,0 N, 6,7-fach |
+| Steifigkeit 15 N/mm | 3,9 N, 5,1-fach | 2,9 N, 6,8-fach | 2,4 N, 8,5-fach |
+| Steifigkeit 60 N/mm | 4,0 N, 5,0-fach | 3,0 N, 6,7-fach | 2,3 N, 8,8-fach |
+| ungünstig: Reibwert 0,4 und Masse +30 % | 7,3 N, 2,7-fach | 5,1 N, 3,9-fach | 4,0 N, 5,0-fach |
+| weiches Silikon: Reibwert 1,0 und 15 N/mm | 2,7 N, 7,5-fach | 2,1 N, 9,6-fach | 1,8 N, 11,1-fach |
+
+- **Der Reibwert zählt am meisten,** dann die Masse. Die Steifigkeit der Finger ändert fast nichts.
+- **Silikon:** Am echten Greifer sind Silikonbacken verbaut, `greifer.yaml` rechnet noch mit TPU. Sauberes Silikon greift eher besser als 0,6, dann sind die Werte vorsichtig. Staubiges oder feuchtes kann darunter liegen, dafür steht die Zeile mit 0,4.
+- **Nicht gerechnet:** Anstoßen, nasse oder weiche Gegenstände, ein Schwerpunkt neben der Mitte.
+
+### Unterschiede zur Regel-Attrappe
+
+| | Attrappe | MuJoCo |
+| --- | --- | --- |
+| Fall ohne Strom aus Bereit, frei hängend (M1) | in Ruhe nach 1,9 s | nach 3,1 s, der Arm pendelt aus |
+| Kopplung der Gelenke (M1) | J1 bleibt stehen | J1 dreht beim Fall aus der Stellung des Rauchtests mit bis 5,9 rad/s mit |
+| Stromausfall in Bereit am Tisch | fällt durch die Platte, der Greifpunkt bis 26 cm darunter | Unterarm und Finger schlagen nach 0,15 s auf, die Finger mit 1,9 m/s |
+| Stromausfall beim Tragen am Tisch, leer | fällt durch die Platte, bis 5 cm darunter | Finger nach 0,16 s mit 1,6 m/s auf der Platte. Danach rutscht der Arm vom Tisch, J1 dreht bis an den Anschlag, und nach 1,3 s streift ein Finger mit 0,15 m/s die Glocke des Roboters |
+| dasselbe mit der Dose | die Dose geht starr mit | die Dose trifft nach 0,12 s mit 1,2 m/s auf, rutscht 9 mm und bleibt im Griff |
+| Schließen, 0,3 mm neben der Mitte (M3) | die Dose rutscht zur Mitte | der Arm gibt nach, die Dose bleibt stehen |
+| Rutschgrenze beim Tragen | hält ab der Regel | braucht rund 1 N mehr |
+| Verlieren (M2, M3) | der Gegenstand verschwindet | er rutscht heraus und steht vor den Fingern |
+
+Für die Abläufe, die heute geprüft werden, macht das keinen Unterschied: Beide Physiken schaffen 10 von 10 Griffen. Wo es um Kontakt, Fallen und knappe Kräfte geht, taugt die Attrappe nicht.
+
+### Der Kontakt der Pads ist jetzt härter
+
+Bei der Studie fiel auf, dass Gegenstände beim Tragen im Griff wandern, auch mit fünffacher Reserve: 0,6 bis 0,9 mm in 9 s, mit jeder Einstellung der Reibung gleich und nur auf Bögen.
+
+- **Ursache:** MuJoCo gleicht Bewegung im Kontakt mit der Zeitkonstante `solref` aus. Auf einem Bogen hinkt der Gegenstand der Hand deshalb ständig ein wenig nach.
+- **Beleg, Dose:** 1,45 mm mit 8 ms, 0,62 mm mit 4 ms, 0,41 mm mit 3 ms, 0,21 mm mit 2 ms.
+- **Jetzt:** 2 ms an den Pads, der kleinste Wert, den das Konzept bei 1 ms Zeitschritt erlaubt. Es bleiben 0,2 bis 0,3 mm in 9 s. Bei langem Tragen ist das im Kopf zu behalten.
+- **Geprüft:** T6 bis T11 bestehen damit. `ablauf_greifen.py` mit `physik:=mujoco`: wieder 10 von 10 Griffen und beide Fehlerfälle. Nach dem Absetzen steht die Dose jetzt im Mittel 0,46 mm neben ihrem alten Platz, vorher waren es 0,82 mm.
+
+### Empfehlungen
+
+| Wert | heute | Vermerk | Empfehlung |
+| --- | --- | --- | --- |
+| Greifkraft `kraft_n` | 20 N | Vorgabe | behalten. Für empfindliche Gegenstände eine eigene, kleinere Kraft: das Dreifache des Werts beim Tragen, also Dose 12 N, Becher 9 N, Schachtel 7 N |
+| Reibwert der Pads | 0,6 | Annahme, für TPU | am Silikon messen, vor allem staubig. Bis dahin lassen |
+| Steifigkeit je Finger | 30 N/mm | Annahme | nicht dringend, ändert die nötige Kraft kaum |
+| Massen der Gegenstände | 0,40 / 0,25 / 0,20 kg | Annahme | die echten Gegenstände wiegen |
+| Reibwert Tisch | 0,4 | Annahme | lassen |
+| Massen der Armglieder | `sim.yaml` | nur drei Summen gemessen | die Werte der Person übernehmen, wenn sie da sind |
+| Trägheitstensoren | `mujoco.yaml` | Annahme | aus dem CAD, zusammen mit den Massen |
+
+Was am echten Greifer zu messen ist, immer mit einer anwesenden Person:
+
+- **G2:** Drehrichtung und Vorzeichen des Stroms. Dazu den Strom beim freien Fahren, heute mit 0,06 A angenommen.
+- **G3:** Weite am Anschlag und Pad an Pad.
+- **G4, Küchenwaage:** Kraft je Strom. Der Treiber stellt für 20 N 427 mA ein, in beiden Simulationen drücken die Finger damit 22,6 bis 22,8 N. Dabei auch, wie weit die Spindel zwischen 5 und 20 N fährt: Bei 30 N/mm sind es 0,5 mm je Finger.
+- **G5, mit Zugwaage:** Dose mit 5 N greifen und nach unten ziehen, bis sie rutscht. Reibwert = Zugkraft / (2 · Kraft je Finger). Das misst Silikon, Rillen und Gegenstand zusammen. Einmal sauber, einmal staubig.
+- **G5:** Ab welcher Kraft verformt sich der Becher? Die Simulation rechnet alles starr.
+
+### Offene Probleme
+
+- **Aus M1:** Zustimmung zu T4 und der Vorschlag zu `grasp_point`.
+- **Der Greifer-Treiber merkt nicht, wenn ein Gegenstand beim Anheben abrutscht** und zwischen den Backen stehen bleibt (M2).
+- **Stromausfall am Tisch:** In 0,12 s kann niemand eingreifen. Bei Versuchen am Tisch gehören Hände und Zerbrechliches nicht unter Arm und Hand.
+- **Die Zufallsplanung** lässt gelegentlich einen Ablauf scheitern, mit beiden Physiken (M3).
+- **Der Busfaden von `fake_bus_node.py`** meldet beim Beenden eine nicht abgefangene Ausnahme, und die Attrappe endet dabei oft mit Exit −6 (M3).
+- **`test_greifer.py` fällt unter Last selten aus:** Treiber und Attrappe teilen sich dort einen Prozess, und dem Treiber fehlt dann eine Antwort innerhalb von 35 ms. Gesehen einmal in etwa zehn vollen Durchgängen. In `test_greifen.py` war es genauso, dort läuft die Welt jetzt in einem eigenen Prozess, seitdem 36 von 36 Läufen bestanden, 24 davon unter Volllast. Vorschlag: dort ebenso.
+- **Lücken von über 100 ms** zwischen zwei Sollwerten, einmal je Greifablauf, mit beiden Physiken (M3). Am Roboter wäre das ein spürbarer Ruck. Die Ursache ist zu suchen, bevor A5 beginnt.
+
+### Frage an die Person
+
+Darf `mujoco/m4-auswertung` nach `main`, als Vorspulen ohne Zusammenführungscommit?
