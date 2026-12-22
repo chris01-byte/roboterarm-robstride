@@ -31,9 +31,10 @@ class TischMotor:
     """Ein Motor, wie ihn die Handbücher beschreiben. Merkt sich jede Nachricht, die keine Frage ist."""
 
     def __init__(self, uebersetzung=7.75, null=141.0, zero_sta=0, nummer=127, sinn=1, roh=True, absolut=True,
-                 stumm=False, merkt_umdrehungen=False, fehler=0):
+                 stumm=False, merkt_umdrehungen=False, fehler=0, an_wen=0xFE):
         self.k, self.null, self.zero_sta, self.nummer, self.sinn = uebersetzung, null, zero_sta, nummer, sinn
         self.roh, self.absolut, self.stumm, self.merkt, self.fehler = roh, absolut, stumm, merkt_umdrehungen, fehler
+        self.an_wen = an_wen                # an wen die Kennung geht
         self.winkel = 0.0                   # wahrer Winkel am Abtrieb, gegen den Uhrzeigersinn, Grad
         self.versatz, self.an, self.verboten = None, False, []
 
@@ -60,7 +61,7 @@ class TischMotor:
         if not self.an or rahmen.destination != self.nummer:
             return []
         if rahmen.type == p.TYPE_GET_ID:
-            return [p.make_id_reply(self.nummer, 0x1122334455667788)]
+            return [p.Frame(self.nummer << 8 | self.an_wen, struct.pack('<Q', 0x1122334455667788))]
         index = int.from_bytes(rahmen.data[:2], 'little')
         wert = self.werte().get(index)
         if wert is None and self.stumm:
@@ -291,6 +292,19 @@ def test_a_silent_motor_gets_a_checklist(board, tmp_path):
     assert m.STUMM in person.text
 
 
+@pytest.mark.parametrize('an_wen', [0xFE, 0xFC])
+def test_search_finds_the_motor_and_ignores_an_echo(board, an_wen):
+    motor = TischMotor(nummer=5, an_wen=an_wen)
+    motor.strom(True)
+    antwort, b = motor.antwort, board(motor)
+    motor.antwort = lambda rahmen: [rahmen, *antwort(rahmen)]           # das Board wiederholt jede Frage
+    leser = m.Motor(lambda: anschluss.Anschluss(b.pfad, usb_board.BAUD))
+    assert leser.suchen() == {(5, 0x1122334455667788)}
+    leser.nummer = 5
+    assert leser.winkel() == pytest.approx(219.0)
+    leser.anschluss.schliessen()
+
+
 def test_moving_while_measuring_is_refused(board):
     motor = TischMotor()
     motor.strom(True)
@@ -335,6 +349,19 @@ def test_servo_is_found_and_read(servo_attrappe, tmp_path):
     assert code == 0 and z['Modell'] == ('XL330-M077', 'gut') and z['Nummer und Baudrate'] == ('1 bei 57600', 'gut')
     assert z['Spannung'][1] == z['Temperatur'][1] == z['Fehler'][1] == z['Moment'][1] == 'gut'
     assert servo_attrappe.greifer.servo.writes == [], 'nichts darf geschrieben werden'
+
+
+def test_servo_ignores_damaged_packets():
+    from roboterarm_greifer import xl330 as x
+    gut, daten = x.status_packet(1, 0, b'\x05'), []
+    kaputt = bytearray(x.status_packet(0x55, 0, b'\x05'))
+    kaputt[-1] ^= 0xFF
+
+    class Leitung:
+        def lesen(self, frist):
+            return daten.pop(0) if daten else b''
+    daten += [bytes(kaputt), gut]
+    assert list(servo._antworten(Leitung(), 0.02)) == [(1, b'\x05')]
 
 
 def test_servo_values_are_judged():

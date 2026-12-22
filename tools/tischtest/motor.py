@@ -68,14 +68,18 @@ class Motor:
         while (bleibt := ende - time.monotonic()) > 0:
             yield from self.entpacker.feed(self.anschluss.lesen(bleibt))
 
+    def _kennungen(self, frist):
+        """Antworten auf „Wer bist du?“. Laut Handbuch gehen sie an 0xFE; hier zählt nur, dass sie ein Motor schickt."""
+        return {(r.area & 0xFF, int.from_bytes(r.data, 'little')) for r in self._rahmen(frist)
+                if r.type == p.TYPE_GET_ID and r.area & 0xFF != ABSENDER}
+
     def suchen(self, nummern=range(128), pause=0.004):
         """Fragt jede CAN-Nummer nach ihrer Kennung: {(Nummer, Kennung)}."""
         da = set()
         for nummer in nummern:
             self.sperre.send(p.make_get_id(nummer, ABSENDER))
-            da.update(k for k in map(p.decode_id_reply, self._rahmen(pause)) if k)
-        da.update(k for k in map(p.decode_id_reply, self._rahmen(self.frist)) if k)
-        return da
+            da |= self._kennungen(pause)
+        return da | self._kennungen(self.frist)
 
     def antwortet(self):
         return any(self.suchen([self.nummer]))

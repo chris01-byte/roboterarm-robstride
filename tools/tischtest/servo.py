@@ -39,7 +39,7 @@ def _antworten(anschluss, frist):
     leser, ende = x.PacketReader(), time.monotonic() + frist
     while (bleibt := ende - time.monotonic()) > 0:
         for dxl_id, art, parameter in leser.feed(anschluss.lesen(bleibt)):
-            if art == x.INST_STATUS:
+            if dxl_id != 'crc' and art == x.INST_STATUS:        # gestörte Pakete zählen nicht
                 yield dxl_id, parameter[1:]
 
 
