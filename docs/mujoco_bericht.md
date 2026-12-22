@@ -565,4 +565,4 @@ Was am echten Greifer zu messen ist, immer mit einer anwesenden Person:
 
 ### Frage an die Person
 
-Darf `mujoco/m4-auswertung` nach `main`, als Vorspulen ohne Zusammenführungscommit?
+Darf `mujoco/m4-auswertung` nach `main`, als Vorspulen ohne Zusammenführungscommit? Antwort vom 22.12.2026: ja.
