@@ -100,7 +100,8 @@ def main(argv=None, dialog=None):
     dialog.sagen(f'\nErgebnis {GERAETE[args.geraet]}')
     for name, text, urteil in ergebnis['zeilen']:
         dialog.sagen(f'[{MARKE[urteil]}] {name} {text}' if name.endswith('?') else f'[{MARKE[urteil]}] {name}: {text}')
-    dialog.sagen(f'\nGespeichert: {datei}\nSchick Claude diese Datei. Danach kannst du das Netzteil ausschalten.')
+    dialog.sagen(f'\nGespeichert: {datei}\nSchick Claude diese Datei.')
+    dialog.sagen(s.NACHHER if args.geraet == 'xl330' else 'Schalte jetzt das Netzteil aus.')
     return 1 if any(urteil == 'schlecht' for *_, urteil in ergebnis['zeilen']) else 0
 
 

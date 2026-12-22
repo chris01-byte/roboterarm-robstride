@@ -349,6 +349,7 @@ def test_servo_is_found_and_read(servo_attrappe, tmp_path):
     assert code == 0 and z['Modell'] == ('XL330-M077', 'gut') and z['Nummer und Baudrate'] == ('1 bei 57600', 'gut')
     assert z['Spannung'][1] == z['Temperatur'][1] == z['Fehler'][1] == z['Moment'][1] == 'gut'
     assert servo_attrappe.greifer.servo.writes == [], 'nichts darf geschrieben werden'
+    assert person.text[-1] == servo.NACHHER, 'der Servo muss ab, bevor das Netzteil auf 26 V geht'
 
 
 def test_servo_ignores_damaged_packets():

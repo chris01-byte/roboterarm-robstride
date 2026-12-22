@@ -13,10 +13,12 @@ MODELLE = {1190: 'XL330-M077', 1200: 'XL330-M288'}
 FEHLER = {0x01: 'Spannung', 0x04: 'zu warm', 0x10: 'elektrischer Fehler', 0x20: 'überlastet'}
 
 VORHER = '''Vor dem Einschalten:
-  - Der Servo bekommt 5 V, NIE die 24 V der RobStride-Motoren. Über 6 V geht er kaputt.
+  - Der Servo bekommt 5 V, NIE die 26 V der RobStride-Motoren. Über 6 V geht er kaputt.
     Stell zuerst 5,0 V und 0,5 A ein, miss nach, und steck ihn erst dann an.
   - Der U2D2 gibt selbst keinen Strom. Der Servo braucht die 5 V über seinen Stecker oder den Power Hub.
   - Der Servo darf im Greifer sitzen oder lose sein. Er bewegt sich nicht.'''
+
+NACHHER = 'Schalte jetzt das Netzteil aus und steck den Servo ab, BEVOR du es für die Motoren auf 26 V stellst.'
 
 STUMM = '''Kein Servo antwortet. Prüf der Reihe nach:
   - Liegen 5 V am Servo an? Beim Einschalten blinkt er einmal rot.
