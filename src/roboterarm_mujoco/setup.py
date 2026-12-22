@@ -20,5 +20,6 @@ setup(
     tests_require=['pytest'],
     entry_points={'console_scripts': ['attrappe_mujoco = roboterarm_mujoco.attrappe_mujoco:main',
                                       'welt_mujoco = roboterarm_mujoco.attrappe_mujoco:welt',
-                                      'vorfuehrung = roboterarm_mujoco.vorfuehrung:main']},
+                                      'vorfuehrung = roboterarm_mujoco.vorfuehrung:main',
+                                      'studie = roboterarm_mujoco.studie:main']},
 )

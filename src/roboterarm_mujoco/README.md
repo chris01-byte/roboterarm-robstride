@@ -62,6 +62,14 @@ Der Arm greift Dose, Becher und Schachtel mit 20 N je Finger, hebt sie 80 mm hoc
 
 Die Vorführung braucht kein laufendes ROS und keinen Treiber. Die ganze Kette zeigt `greifen_sim.launch.py` mit `physik:=mujoco ansicht:=true`.
 
+## Studie zur Greifkraft
+
+```bash
+ros2 run roboterarm_mujoco studie
+```
+
+Sucht für Dose, Becher und Schachtel die kleinste Kraft je Finger, die beim Anheben und beim Tragen hält, und ändert dabei Reibwert, Masse und Steifigkeit. Dazu, was bei Stromausfall am Tisch zuerst worauf trifft. Ausgabe sind Tabellen, mit `--json DATEI` auch die Zahlen. Es dauert knapp eine Minute auf 16 Kernen und braucht kein laufendes ROS. Sind Reibwert und Steifigkeit am echten Greifer gemessen und in `greifer.yaml` eingetragen, rechnet dieselbe Studie mit ihnen. Ergebnisse stehen im Bericht, Abschnitt M4.
+
 ## Installation
 
 MuJoCo 4.2.0 vom 16.12.2026. Es braucht Python 3.11 oder neuer und hat keinen rosdep-Schlüssel.
@@ -81,6 +89,7 @@ Ab 4.0 ist `mujoco` ein Metapaket. Der kompilierte Teil heißt `mujoco-core`.
 | `greifer.py` | `MujocoWelt(MujocoArm)`: Arm, Finger, Tisch und Gegenstände in einem Modell. `MujocoGreifer(Greifer)`: Servo und Spindel der Greifer-Attrappe, nur die Fingerkraft kommt aus MuJoCo. `ServoAnschluss`: der Servo am Pseudo-Terminal für den echten Treiber |
 | `pruefstand.py` | greift, hebt und hält ohne ROS, in Simulationszeit, für Prüfungen und Vorführung |
 | `vorfuehrung.py` | das Programm `vorfuehrung`, siehe oben |
+| `studie.py` | das Programm `studie`, siehe oben |
 | `ansicht.py` | das Fenster, für den Knoten und die Vorführung |
 | `bus_node.py` | `MujocoBusNode(FakeBusNode)` mit `ARM = MujocoArm` |
 | `welt_node.py` | `WeltNode(MujocoBusNode)` mit `ARM = MujocoWelt` und im selben Prozess `GreiferSeite(GreiferAttrappeNode)`, der Knoten der Greifer-Attrappe vor derselben Welt |
@@ -122,6 +131,7 @@ Mit Greifer, Tisch und Gegenständen (`baue_welt`):
 - **Antrieb:** je Finger ein Positionssteller mit 30 N/mm zum Spindelweg. Die Spindel hemmt selbst, ein Gegenstand drückt sie nicht auf. Die Fingerkraft ist die Kraft der Steller.
 - **Reibung:** Pad gegen Gegenstand 0,6, alles andere 0,4. MuJoCo nähme sonst den größeren Wert beider Körper, deshalb haben die Pads Vorrang (`priority`).
 - **Gegen Schleichen:** elliptischer Reibkegel, `impratio` 10 und 5 Durchläufe `noslip` mit dem Verfahren „primal“ von MuJoCo 4.
+- **Nachhinken auf Bögen:** Fährt die Hand Bögen, wandert der Gegenstand im Griff ein wenig, auch ohne zu rutschen: 0,2 bis 0,3 mm in 9 s Tragen. MuJoCo gleicht Bewegung im Kontakt mit der Zeitkonstante `solref` aus. Bei den Pads ist sie so klein, wie es der Zeitschritt erlaubt.
 - **Gegenstände:** je Art zwei Plätze mit freiem Gelenk. Unbenutzte liegen geparkt unter der Szene. Umfallen, Wegrutschen und Herunterfallen gibt es wirklich, `objects[name].state` meldet es.
 
 ## Prüfungen
@@ -137,6 +147,7 @@ Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie über
 | `test_welt_node.py` | der gemeinsame Knoten: Namen, Themen und Dienste wie die beiden Attrappen, Gegenstände setzen, melden und kippen, der Greifer im Takt des Arms. Spricht nur innerhalb des Prozesses |
 | `test_start.py` | welche Programme die Startdateien starten, je nach `physik` (T16). Startet selbst nichts |
 | `test_vorfuehrung.py` | die Vorführung hebt jeden Gegenstand und verliert nur die Schachtel |
+| `test_studie.py` | Regel und Grenze beim Anheben, Mehrbedarf beim Tragen, 20 N im ungünstigsten Fall, Stromausfall am Tisch |
 | `test_programm.py` | Abbruch ohne MuJoCo, Haken in `fake_bus_node.py` |
 
 ## Grenzen
