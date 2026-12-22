@@ -98,7 +98,7 @@ M0 bringt nur diesen Bericht. Vorschlag: Er geht zusammen mit M1 nach `main`. So
 
 ## M1: Arm in MuJoCo hinter der CAN-Attrappe
 
-Stand: 21.12.2026. T1 bis T5 bestehen, und ohne `physik` ist alles wie vorher grün. Damit ist M1 nach Abschnitt 6 fertig. Zwei Abweichungen vom Konzept warten noch auf die Zustimmung der Person (1 und 3 unten). Nach dem Rebase auf `main` mit dem Gleichtakt gilt das auf diesem Rechner nach der Wanduhr (`gleichtakt:=false`). Im Gleichtakt scheitert hier schon die Freigabe, auch ohne MuJoCo, siehe unten.
+Stand: 21.12.2026. T1 bis T5 bestehen, und ohne `physik` ist alles wie vorher grün. Damit ist M1 nach Abschnitt 6 fertig. Der Abweichung 1 unten hat die Person am 22.12.2026 zugestimmt, der Vorschlag in Abweichung 3 ist noch offen. Nach dem Rebase auf `main` mit dem Gleichtakt gilt das auf diesem Rechner nach der Wanduhr (`gleichtakt:=false`). Im Gleichtakt scheitert hier schon die Freigabe, auch ohne MuJoCo, siehe unten.
 
 ### Was gemacht ist
 
@@ -218,7 +218,7 @@ Während M1 lief, kamen drei Commits nach `main`: das Körpermodell aus A9 (b305
    - Gegen Bereit schafft die Grenze 0,5° auch die Attrappe nicht. J4 hängt eingeschwungen 0,58° durch, mit MuJoCo 0,57°, weil der Regler die Schwerkraft nicht ausgleicht: 1,39 Nm bei kp 150. Das steht als offener Punkt für A5 in `CURRENT_STATE.md`.
    - Geprüft wird deshalb: MuJoCo hält dort, wo die Attrappe hält, auf 0,5°. Gemessen sind höchstens 0,075° (J6).
    - Dazu: kein Wandern nach 1 s und der Effektivwert der Drehzahl unter 0,01 rad/s.
-   - Zustimmung der Person offen.
+   - Die Person hat am 22.12.2026 zugestimmt.
 2. **T3: eine Prüfung der Attrappe durch eine Prüfung der Eigenschaft ersetzt.**
    - Betroffen ist `test_an_overload_makes_the_arm_give_way_instead_of_straining_the_motors`. Mit 3 kg in Bereit und Momentgrenzen gibt J4 nach und schwingt dann um etwa 34°: Dort reichen 6 Nm gegen die Schwerkraft, und `kd` wirkt nicht, solange das Moment an der Grenze klebt.
    - Die Prüfung liest J4 nach genau 3 s ab. Die Attrappe steht dann bei 15,8° und besteht. MuJoCo schwingt mit anderer Dauer und steht bei 63,8°, nachgegeben hatte J4 vorher bis −9,6°.
@@ -254,7 +254,7 @@ Während M1 lief, kamen drei Commits nach `main`: das Körpermodell aus A9 (b305
 ### Offene Punkte
 
 - **Gleichtakt auf diesem Rechner:** Die Freigabe scheitert im Gleichtakt, auch auf `main` ohne MuJoCo, siehe oben. Das gehört zum Gleichtakt. Die Person gibt es weiter. *Erledigt am 22.12.2026: Der Wächter läuft jetzt immer nach der Wanduhr (8a4027b). `ablauf_sim.py` besteht hier im Gleichtakt mit Attrappe und MuJoCo, 1,0-fache Echtzeit, längste Lücke 21 und 19 ms bei erlaubten 250 ms.*
-- Zustimmung zu Abweichung 1 (T4) und zum Vorschlag in Abweichung 3 (`grasp_point`).
+- Vorschlag in Abweichung 3 (`grasp_point`). *Der Abweichung 1 (T4) hat die Person am 22.12.2026 zugestimmt.*
 - Die Trägheitstensoren sind Annahmen. Die Person hat angeboten, die Massen der Glieder zu liefern. Masse und Schwerpunkt gehen nach `sim.yaml`, das braucht ihre Zustimmung. Trägheitstensoren gehen nach `mujoco.yaml`.
 - Absturz beim Beenden, siehe Befunde.
 - `ablauf_lesen.py`: auf Ruhe warten, siehe Befunde.
@@ -555,7 +555,7 @@ Was am echten Greifer zu messen ist, immer mit einer anwesenden Person:
 
 ### Offene Probleme
 
-- **Aus M1:** Zustimmung zu T4 und der Vorschlag zu `grasp_point`.
+- **Aus M1:** der Vorschlag zu `grasp_point`. Er soll zusammen mit den gewogenen Massen der Armglieder kommen, dann laufen alle Abläufe nur einmal neu. T4 ist erledigt.
 - **Der Greifer-Treiber merkt nicht, wenn ein Gegenstand beim Anheben abrutscht** und zwischen den Backen stehen bleibt (M2).
 - **Stromausfall am Tisch:** In 0,12 s kann niemand eingreifen. Bei Versuchen am Tisch gehören Hände und Zerbrechliches nicht unter Arm und Hand.
 - **Die Zufallsplanung** lässt gelegentlich einen Ablauf scheitern, mit beiden Physiken (M3).
