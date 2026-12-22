@@ -18,7 +18,7 @@ Dann dieses Skript ausführen. Es prüft der Reihe nach:
      Der Treiber will sie von selbst wieder freigeben, der Wächter sperrt das und hält alle an (A4).
   8. Neue Freigabe nach dem Aussetzer: Der Treiber hat noch den alten Sollwinkel. Der Wächter gibt ihn ohne
      Moment weiter, bis der Bahnregler läuft, und der hält die gemessene Stellung: Der Arm bleibt hängen (A4).
-     Dann dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
+     joint_states meldet die Gelenkwinkel wieder. Dann dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
   9. Fällt der Bus länger aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
  10. Kommt der Bus zurück, gibt niemand von selbst wieder frei.
  11. Eine zu schwere Last (3 kg) in Bereit: J4 gibt an seiner Momentgrenze nach, kein Motor gibt mehr als seine
@@ -152,6 +152,14 @@ def interruption(c, service, seconds, what):
     c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
 
 
+def reports_again(c):
+    """Nach Fehler und neuer Freigabe: Kommen frische Gelenkwinkel, und stimmen sie?"""
+    c.states = None
+    c.wait(0.5)
+    c.ok(c.states is not None and c.seen_matches_truth(), 'joint_states meldet die Gelenkwinkel wieder',
+         'keine Nachricht' if c.states is None else fmt(c.q_seen()))
+
+
 def fmt(values):
     return ' '.join(f'{v:.1f}' for v in values)
 
@@ -282,11 +290,13 @@ def main():
     c.ok(c.waechter['ohne_moment'] > jumps, 'der Wächter gab den alten Sollwinkel des Treibers ohne Moment weiter',
          f"{c.waechter['ohne_moment'] - jumps} Sollwerte ohne Moment")
     c.ok(c.waechter['ohne_moment_bis_regler'] is False, 'seit der Bahnregler läuft, gehen die Sollwerte wieder durch')
+    reports_again(c)
     interruption(c, 'sim/strom', 0.3, 'Stromausfall')
 
     print('9. Bus fällt länger aus')
     hw, ctrl = c.release()
     c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    reports_again(c)
     enables_before = c.counted(['enable'])
     c.call(SetBool, 'sim/bus', SetBool.Request(data=False))
     c.wait(8.0)

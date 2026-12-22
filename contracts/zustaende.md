@@ -34,6 +34,7 @@ Regeln dazu:
 - Vor jeder Freigabe schreibt der Wächter jedem Motor seine Momentgrenze (`limit_torque` aus `motoren.yaml`) und liest sie zurück. Erst wenn alle sechs sie bestätigt haben, aktiviert er die Hardware; sonst bleibt alles aus. Ohne Strom vergisst ein Motor die Grenze, deshalb bei jeder Freigabe.
 - Eine Geschwindigkeitsgrenze kennt der Motor in der Betriebsart des Treibers nicht. Die Geschwindigkeit begrenzen Bahnplanung und Treiber.
 - Ab jeder Freigabe gibt der Wächter alle Sollwerte ohne Moment weiter, bis der Bahnregler läuft. Nach einem Fehler behält der Treiber nämlich seinen alten Sollwinkel; so bleibt der Arm im Zustand „Freigegeben“ hängen. Der Bahnregler hält beim Einschalten die gemessene Stellung, nie den letzten Sollwert.
+- Im Zustand „Fehler“ schweigt `joint_states`: Der `controller_manager` schaltet mit dem Bahnregler auch den `joint_state_broadcaster` ab. `arm/freigeben` schaltet ihn wieder ein. Gelingt das nicht, bleibt der Arm aus, denn TF und Bahnplanung sähen sonst die Stellung von vor dem Fehler.
 - Nach einem abgelehnten Sollwert hinter der Grenze lässt sich die Hardware erst nach einem Neustart der Steuerung wieder freigeben; der Treiber behält den Sollwert. `arm/freigeben` meldet dann einen Fehlschlag.
 - Lesewerkzeug und Treiber laufen nie zugleich.
 
@@ -46,7 +47,7 @@ Regeln dazu:
 | `arm_controller/follow_joint_trajectory` | Aktion | Bahn mit Rückmeldung, für die Bahnplanung |
 | `move_action` | Aktion | MoveIt: planen, auf Wunsch gleich fahren |
 | `execute_trajectory` | Aktion | MoveIt: genau eine vorher geprüfte Bahn fahren |
-| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. true: Momentgrenzen schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren. false: Hardware deaktivieren. Nur durch eine Person. |
+| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. true: Momentgrenzen schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren, zuletzt die Gelenkwinkel melden lassen. false: Hardware deaktivieren. Nur durch eine Person. |
 | `arm/waechter` | Thema `std_msgs/String`, JSON | Wächter: fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler (seit der Freigabe, bis der Bahnregler läuft), ohne_moment (so viele Sollwerte gingen ohne Moment weiter), momentgrenzen (bei der letzten Freigabe bestätigt, Nm am Motor), alter_ms (größtes Alter eines Rahmens bei Ankunft, letzte 1 bis 2 s) |
 | `controller_manager/set_hardware_component_state` | Dienst | Hardware deaktivieren. Aktivieren hierüber scheitert am Wächter. |
 | `controller_manager/switch_controller` | Dienst | Bahnregler ein- und ausschalten |

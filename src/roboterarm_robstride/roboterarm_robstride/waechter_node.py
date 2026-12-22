@@ -10,7 +10,9 @@ Schnittstellen:
                     true: schreibt jedem Motor seine Momentgrenze und liest sie zurück, aktiviert dann die
                     Hardware über den controller_manager und lässt dabei die Freigabebefehle durch. Fehlt
                     eine Bestätigung, bleibt alles aus. Ist die Hardware 0,3 s danach nicht mehr aktiv,
-                    meldet er einen Fehlschlag. false: deaktiviert die Hardware.
+                    meldet er einen Fehlschlag. Zuletzt schaltet er den joint_state_broadcaster wieder ein,
+                    den der controller_manager nach einem Hardwarefehler abschaltet. false: deaktiviert die
+                    Hardware.
   arm/waechter      Thema std_msgs/String, JSON, gehalten: fenster_offen, durchgelassen, gesperrt,
                     letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment, momentgrenzen, alter_ms
 
@@ -129,6 +131,7 @@ class WaechterNode(Node):
         super().__init__('arm_waechter', parameter_overrides=WANDUHR)
         self.declare_parameter('hardware', 'RoboterarmRobstride')
         self.declare_parameter('regler', 'arm_controller')
+        self.declare_parameter('melder', 'joint_state_broadcaster')
         self.declare_parameter('vorrang', 50)              # SCHED_FIFO für die Weiterleitung, wie ros2_control_node
         self.declare_parameter('zum_bus', 'to_can_bus')
         self.declare_parameter('vom_bus', 'from_can_bus')
@@ -247,37 +250,56 @@ class WaechterNode(Node):
 
     # ---- Freigabe --------------------------------------------------------------------------------
 
+    def rufe(self, client, request, frist):
+        """Einen Dienst des controller_manager rufen. None, wenn er fehlt oder nicht rechtzeitig antwortet."""
+        if not client.wait_for_service(timeout_sec=2.0):
+            return None
+        future = client.call_async(request)
+        end = time.monotonic() + frist
+        while not future.done() and time.monotonic() < end:
+            time.sleep(0.01)
+        return future.result() if future.done() else None
+
+    def setze_hardware(self, aktiv, frist):
+        """Hardware aktivieren oder deaktivieren. Gibt zurück, ob das gelang."""
+        ziel = State(id=State.PRIMARY_STATE_ACTIVE, label='active') if aktiv else \
+            State(id=State.PRIMARY_STATE_INACTIVE, label='inactive')
+        result = self.rufe(self.cm, SetHardwareComponentState.Request(name=self.get_parameter('hardware').value,
+                                                                      target_state=ziel), frist)
+        return result is not None and result.ok
+
     def noch_aktiv(self, nach_s=0.3):
         """Ist die Hardware kurz nach dem Aktivieren noch aktiv? Der Treiber kann im ersten Takt scheitern."""
         time.sleep(nach_s)
-        if not self.cm_list.wait_for_service(timeout_sec=2.0):
-            return False
-        future = self.cm_list.call_async(ListHardwareComponents.Request())
-        end = time.monotonic() + 2.0
-        while not future.done() and time.monotonic() < end:
-            time.sleep(0.01)
-        result = future.result() if future.done() else None
+        result = self.rufe(self.cm_list, ListHardwareComponents.Request(), 2.0)
         name = self.get_parameter('hardware').value
         return result is not None and any(c.name == name and c.state.label == 'active' for c in result.component)
 
-    def regler_aus(self):
-        """Den Bahnregler ausschalten, falls er läuft. Gibt zurück, ob das gelang."""
-        if not self.cm_switch.wait_for_service(timeout_sec=2.0):
-            return False
-        req = SwitchController.Request(deactivate_controllers=[self.get_parameter('regler').value],
-                                       strictness=SwitchController.Request.BEST_EFFORT, timeout=Duration(sec=2))
-        future = self.cm_switch.call_async(req)
-        end = time.monotonic() + 5.0
-        while not future.done() and time.monotonic() < end:
-            time.sleep(0.01)
-        result = future.result() if future.done() else None
+    def schalte(self, an=(), aus=()):
+        """Regler ein- oder ausschalten. Gibt zurück, ob der controller_manager das angenommen hat."""
+        result = self.rufe(self.cm_switch, SwitchController.Request(
+            activate_controllers=list(an), deactivate_controllers=list(aus),
+            strictness=SwitchController.Request.BEST_EFFORT, timeout=Duration(sec=2)), 5.0)
         return result is not None and result.ok
+
+    def melder_an(self):
+        """Lässt die Gelenkwinkel melden. Gibt zurück, ob der joint_state_broadcaster läuft.
+
+        Nach einem Hardwarefehler schaltet der controller_manager mit dem Bahnregler auch ihn ab, und niemand sonst
+        schaltet ihn wieder ein. TF und Bahnplanung sähen weiter die Stellung von vor dem Fehler.
+        """
+        name = self.get_parameter('melder').value
+
+        def laeuft():
+            result = self.rufe(self.cm_regler, ListControllers.Request(), 2.0)
+            return result is not None and any(c.name == name and c.state == 'active' for c in result.controller)
+        return laeuft() or (self.schalte(an=[name]) and laeuft())
 
     def on_release(self, request, response):
         if not self.cm.wait_for_service(timeout_sec=2.0):
             response.success, response.message = False, 'controller_manager antwortet nicht'
             return response
-        if not self.regler_aus():
+        if not self.schalte(aus=[self.get_parameter('regler').value]):
             response.success, response.message = False, 'Bahnregler ließ sich nicht abschalten, keine Änderung'
             self.get_logger().error(response.message)
             return response
@@ -288,34 +310,31 @@ class WaechterNode(Node):
                 response.success, response.message = False, text
                 self.get_logger().error(text)
                 return response
-        active = State(id=State.PRIMARY_STATE_ACTIVE, label='active')
-        inactive = State(id=State.PRIMARY_STATE_INACTIVE, label='inactive')
-        req = SetHardwareComponentState.Request(name=self.get_parameter('hardware').value,
-                                                target_state=active if request.data else inactive)
-        if request.data:
             with self.lock:
                 self.w.oeffnen()
             self.publish()
-        result = None
+        ok = False
         try:
-            future = self.cm.call_async(req)
-            end = time.monotonic() + self.w.fenster_max_s
-            while not future.done() and time.monotonic() < end:
-                time.sleep(0.01)
-            result = future.result() if future.done() else None
+            ok = self.setze_hardware(request.data, self.w.fenster_max_s)
         finally:
             with self.lock:
                 self.w.schliessen()
             self.publish()
-        ok = result is not None and result.ok
-        if request.data and ok and not self.noch_aktiv():
+        if not request.data:
+            response.message = 'Hardware deaktiviert, die Motoren sind in Reset' if ok else 'Deaktivieren gescheitert'
+        elif not ok:
+            response.message = 'Freigabe gescheitert, die Motoren bleiben in Reset'
+        elif not self.noch_aktiv():
             ok = False
             response.message = ('Die Hardware fiel gleich nach dem Aktivieren in einen Fehler. Lehnt der Treiber einen '
                                 'alten Sollwert hinter der Grenze ab, hilft nur ein Neustart der Steuerung.')
-        elif request.data:
-            response.message = 'Hardware freigegeben' if ok else 'Freigabe gescheitert, die Motoren bleiben in Reset'
+        elif not self.melder_an():
+            ok = False
+            aus = self.setze_hardware(False, 5.0)
+            response.message = ('Die Gelenkwinkel werden nicht gemeldet, der joint_state_broadcaster startet nicht. ' +
+                                ('Die Hardware ist wieder aus.' if aus else 'Die Hardware ließ sich nicht abschalten.'))
         else:
-            response.message = 'Hardware deaktiviert, die Motoren sind in Reset' if ok else 'Deaktivieren gescheitert'
+            response.message = 'Hardware freigegeben'
         response.success = ok
         # Je Stufe eine eigene Zeile: rclpy bricht ab, wenn dieselbe Zeile mal als Info und mal als Fehler loggt
         # („Logger severity cannot be changed between calls“), und mit ihm der ganze Wächter.

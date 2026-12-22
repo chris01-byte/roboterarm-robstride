@@ -128,6 +128,12 @@ Ein Fehler im Wächter selbst fiel dabei auch auf, er stammte aus A4: Meldete `a
 
 Besser wäre, der Treiber verwürfe beim Aktivieren alte Sollwerte. Darum könnte man das Projekt bitten, zusammen mit dem Abschalten der Wiederfreigabe.
 
+## Stumme Gelenkwinkel nach einem Fehler (A4)
+
+Gefunden am 22.12.2026 bei Absturzversuchen in der Simulation, vorhanden seit A4: Nach jedem Hardwarefehler und neuer Freigabe liefen Motoren und Bahnregler wieder, aber `joint_states` blieb stumm. Der `controller_manager` schaltet nach einem Hardwarefehler alle Regler ab, die Werte der Hardware benutzen, also auch den `joint_state_broadcaster`, und niemand schaltete ihn wieder ein. TF, RViz und MoveIt sahen weiter die Stellung von vor dem Fehler, obwohl der Arm inzwischen hing.
+
+Abhilfe: `arm/freigeben` schaltet ihn nach dem Aktivieren wieder ein und prüft, dass er läuft. Sonst schaltet es die Hardware wieder ab und meldet einen Fehlschlag. `ablauf_sim.py` prüft nach jeder neuen Freigabe, dass frische Winkel kommen und mit der Attrappe übereinstimmen; gegen den alten Wächter schlägt das zweimal fehl.
+
 ## Offene Punkte für A4 und A5
 
 | Punkt | Bedeutung |
