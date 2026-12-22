@@ -73,7 +73,7 @@ Die Haltungen stehen im SRDF `src/roboterarm_moveit_config/config/roboterarm.srd
 | Bereit | `bereit` | 0, 35, 0, 90, 90, −20 | vor der Arbeit am Tisch |
 | Tragen am Tisch | `tragen_am_tisch` | −55, 88, 134, 107, 161, 41 | nach dem Anheben, solange der Roboter am Tisch steht |
 
-Aus der Ruhe hebt der Arm erst J4 auf 50° an und dreht dann J5 auf 90°, zurück umgekehrt (Entscheidung vom 21.12.2026). J5 dreht sich nie, solange der Arm hängt: Die Finger stehen offen bis 7 cm nach jeder Seite und streifen dann die Glocke des Roboters, auch bei der schlankeren Glocke. Am HomeMy bleiben mit offenem Greifer:
+Aus der Ruhe hebt der Arm erst J4 auf 50° an und dreht dann J5 auf 90°, zurück umgekehrt (Entscheidung vom 21.12.2026). J5 dreht sich nie, solange der Arm hängt: Die Finger stehen offen bis 7 cm nach jeder Seite und kommen der Glocke des Roboters bis auf 2 mm nahe, auch der schlankeren. MoveIt rechnet mit gröberen Hüllen und lehnt das ab. Am HomeMy bleiben mit offenem Greifer, gerechnet mit diesen Hüllen:
 
 | Schritt | Abstand zum Körper | Abstand zum Tisch |
 | --- | --- | --- |
@@ -82,6 +82,8 @@ Aus der Ruhe hebt der Arm erst J4 auf 50° an und dreht dann J5 auf 90°, zurüc
 | „Kamera vorn“ | 40 mm | 9 cm |
 
 Bis zum 21.12.2026 stand J4 in „Kamera vorn“ auf 0°. Dort hätte MoveIt die Haltung abgelehnt.
+
+Fällt in „Kamera vorn“ der Strom aus, fällt J4 auf 0° zurück, J5 bleibt bei 90°, und die Finger stehen quer vor der Glocke. Abstand der genauen Form zur schlankeren Glocke des HomeMy, gerechnet am 22.12.2026, nicht am Arm gemessen: 2 mm mit ganz offenem Greifer, 16 mm halb offen, 36 mm geschlossen. An der V2-Glocke aus der STEP stecken ganz offene Finger 14 mm tief.
 
 Regeln am Tisch, entschieden am 20.12.2026:
 
