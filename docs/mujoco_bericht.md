@@ -368,7 +368,7 @@ Darf `mujoco/m2-greifer` nach `main`, als Vorspulen ohne Zusammenführungscommit
 
 ## M3: Einbindung in Startdateien und Abläufe
 
-Stand: 22.12.2026, Zweig `mujoco/m3-ablaeufe` von `main` mit Commit 62e6405. T12 bis T16 bestehen, alle im Gleichtakt. Damit ist M3 nach Abschnitt 6 fertig.
+Stand: 22.12.2026, Zweig `mujoco/m3-ablaeufe` von `main` mit Commit 62e6405. T12 bis T16 bestehen, alle im Gleichtakt. Damit ist M3 nach Abschnitt 6 fertig. Den beiden Abweichungen vom Konzept hat die Person am 22.12.2026 zugestimmt.
 
 ### Was gemacht ist
 
@@ -444,4 +444,4 @@ Dauer der Läufe ohne `physik`: `sim` 106 s, `lesen` 13 s, `planung` 250 s, `nac
 
 ### Frage an die Person
 
-Darf `mujoco/m3-ablaeufe` nach `main`, als Vorspulen ohne Zusammenführungscommit?
+Darf `mujoco/m3-ablaeufe` nach `main`, als Vorspulen ohne Zusammenführungscommit? Antwort vom 22.12.2026: ja.
