@@ -11,6 +11,7 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/joints.py` | Umrechnung zwischen Gelenk und Motor, wie im Treiber `robstride_ros2`. |
 | `roboterarm_robstride/reader.py` | Kern des Lesewerkzeugs. Ohne ROS. |
 | `roboterarm_robstride/reader_node.py` | Das Lesewerkzeug als ROS-Knoten `lesen`. |
+| `roboterarm_robstride/usb_board.py` | Format des RobStride-USB-Boards am seriellen Anschluss. Ohne ROS. Benutzt vom [Tischtest](../../tools/tischtest/README.md). |
 | `roboterarm_robstride/waechter.py` | Kern des Wächters: Freigabebefehle nur während einer Freigabe durch eine Person, Momentgrenzen vor jeder Freigabe, Sollwerte ohne Moment ab der Freigabe, bis der Bahnregler läuft. Ohne ROS. |
 | `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`. |
 | `test/test_protocol.py` | 46 Prüfungen, ohne ROS und ohne Hardware. |
@@ -50,6 +51,6 @@ Er reicht die Rahmen in einem eigenen Thread mit eigenem Executor weiter, mit Ec
 
 ## Bekannte Grenzen
 
-- Am echten Motor ist noch nichts geprüft. Das folgt mit A2.
+- Am echten Motor ist noch nichts geprüft. Das folgt mit A2, zuerst einzeln mit dem [Tischtest](../../tools/tischtest/README.md).
 - Ob ein Motor in Reset auf Lesefragen antwortet, steht so im Handbuch, ist aber noch nicht gemessen.
 - Eine Brücke vom RobStride-Board (serieller Anschluss) zu den CAN-Themen fehlt noch. Mit einem SocketCAN-Adapter gibt es sie fertig als `ros2_socketcan`.

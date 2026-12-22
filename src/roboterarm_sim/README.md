@@ -53,7 +53,7 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 | --- | --- |
 | Mit gesetztem Fehler lässt sich der Motor nicht freigeben. | A4 |
 | Geschriebene Werte gehen beim Ausschalten verloren, die Überwachung ist danach wieder aus. | A2 |
-| Der Motor meldet nach dem Einschalten denselben Winkel wie vorher. | A2, das ist dort die Hauptfrage |
+| Der Motor meldet nach dem Einschalten denselben Winkel wie vorher. Laut Handbuch gilt das nur bis auf ganze Umdrehungen, und ab Werk zählt er dann von 0 bis 360°. | A2, das ist dort die Hauptfrage |
 
 ## Prüfstand
 

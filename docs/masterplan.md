@@ -47,7 +47,7 @@ Empfohlen, aber noch nicht bestätigt:
 | Thema | Empfehlung |
 | --- | --- |
 | Bahnplanung | MoveIt 2 mit dem Pilz-Planer, OMPL nur als Ausweg |
-| CAN unter Linux | Ein SocketCAN-Adapter nach CANable-Art für beide Roboter. Das RobStride-Board bleibt für das PC-Programm von RobStride |
+| CAN unter Linux | Ein SocketCAN-Adapter nach CANable-Art für beide Roboter. Das RobStride-Board bleibt für den Tischtest und das PC-Programm von RobStride |
 | Fertiger Motortreiber | Den freien Treiber robstride_ros2 prüfen, bevor ein eigener entsteht |
 
 Die Entscheidung zur Tiefe ändert eine frühere Festlegung. Im HomeMy-Repo steht seit dem 31.08.2026, dass die Tiefe für den Griff von der OAK kommt. Dieser Text ist noch nicht angepasst.
@@ -112,7 +112,7 @@ Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und 
 | Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
 | --- | --- | --- | --- | --- |
 | A1 | **Arm-Repo, Schnittstellen und Testgerüst.** Repo anlegen, Regeln und Verträge festschreiben: Gelenknamen, Nullstellung, Grenzen, Zustände, Aktionen. Eine CAN-Attrappe für Tests. | Alle Tests laufen ohne Hardware. Kein Test öffnet einen echten Bus. | Gerechnet | Fertig |
-| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | Offen |
+| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2. Programm: `tools/tischtest`. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | In Arbeit |
 | A3 | **Armmodell.** Achsen, Grenzen, Greifpunkt, Kameralage und Kollisionskörper aus der STEP-Datei. Je Roboter kommen Anbaulage und Körper dazu. | Der von Hand bewegte Arm deckt sich am Bildschirm mit dem echten. | Ohne Bewegung | In Arbeit |
 | A4 | **Sicherheitskette.** Not-Halt, der den Motorstrom trennt. Freigabe, Momenten- und Geschwindigkeitsgrenzen im Motor, Softgrenzen. Verhalten bei Busausfall und Stromausfall. | Alle Fehlertests sind bestanden, erst mit der Attrappe, dann am Arm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | A5 | **Einzelachsen.** Jede Achse einzeln mit kleiner Momentengrenze bewegen. Richtung, Regelart und Grenzen festhalten. J3 hat seinen Anschlag. | Sechs Achsprotokolle liegen vor. Die Haltemomente passen zu Nachtrag 14. | Beaufsichtigt | Offen |
@@ -200,7 +200,7 @@ flowchart LR
 
 Der kürzeste Weg zum ersten Griff führt durch Abschnitt A, die Meilensteine B1 bis B5 und C1 bis C5. A7 und A9 laufen neben der Kalibrierung. B6 bis B8 und Abschnitt D folgen danach und brauchen OAK, Hub und eine fahrende Basis.
 
-Der nächste Schritt ist A1 und A2: Schnittstellen festschreiben und einen Motor am Tisch nur lesen.
+Der nächste Schritt ist A2: einen Motor am Tisch nur lesen.
 
 ## Voraussetzungen und Regeln
 
