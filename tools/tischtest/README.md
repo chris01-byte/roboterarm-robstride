@@ -4,7 +4,10 @@ Prüft am Tisch einen einzelnen RobStride-Motor (Meilenstein A2) und den Servo d
 
 ## Einmal vorbereiten
 
-Das Programm läuft mit dem Python von Ubuntu, ohne ROS und ohne Zusatzpakete. Dein Benutzer braucht Zugriff auf USB-Seriell-Geräte. Danach einmal ab- und wieder anmelden:
+Das Programm läuft unter macOS und Linux, ohne ROS. `tischtest.pyz` bringt alles mit (siehe unten). Aus dem Repo heraus braucht es `pyserial`, unter Ubuntu `sudo apt install python3-serial`.
+
+- **Mac:** Fehlt Python, bietet macOS beim ersten `python3` die Entwicklerwerkzeuge zur Installation an. Fragt der Mac beim Einstecken, ob sich das Zubehör verbinden darf: erlauben.
+- **Linux:** Dein Benutzer braucht Zugriff auf USB-Seriell-Geräte. Danach einmal ab- und wieder anmelden:
 
 ```bash
 sudo usermod -aG dialout $USER
@@ -46,6 +49,14 @@ python3 tools/tischtest xl330
 
 Das Programm sucht den Servo bei allen üblichen Baudraten und liest Modell, Spannung, Temperatur und Fehler.
 
+## Nur kurz lesen
+
+`--kurz` stellt keine Rückfragen und lässt das Drehen weg: suchen, alle Werte lesen, speichern. Gut als erster Versuch und für den Zugriff aus der Ferne.
+
+```bash
+python3 tools/tischtest rs02 --kurz
+```
+
 ## Was die Auswertung sagt
 
 | Frage | Wofür |
@@ -72,11 +83,11 @@ pytest tools/tischtest/test
 - Am echten Motor und mit dem echten Board noch nicht gelaufen. Das Format des Boards stammt aus den Handbüchern von RS00 und RS02, die Baudrate 921600 aus dem offenen Treiber `robstride` 0.3.6.
 - Ob der Motor die Rohwerte ab 0x2000 und 0x3000 über die Leseanfrage herausgibt, steht nicht im Handbuch. Zwei offene Treiber lesen dort einzelne Werte. Fehlen sie, kommen sie über „Export“ aus dem RobStride-Programm.
 - Ein Motor, der auf CANopen oder das MIT-Protokoll umgestellt wurde, antwortet nicht.
-- Läuft unter Linux. Geprüft mit Python 3.13 und 3.14.
+- Geprüft unter Linux mit Python 3.9 (wie am Mac) und 3.14. Auf einem Mac ist es noch nicht gelaufen; den USB-Zugriff macht dort wie unter Linux pyserial 3.5.
 
 ## In einer Datei
 
-Ohne Git auf dem PC am Tisch: `tischtest.pyz` enthält das Programm und die beiden Module, die es braucht. Es startet mit `python3 tischtest.pyz rs02`. So entsteht es, im Hauptordner:
+Ohne Git auf dem Rechner am Tisch: `tischtest.pyz` enthält das Programm, die Module aus diesem Repo und pyserial 3.5 (BSD, siehe [`LIZENZ.pyserial.txt`](LIZENZ.pyserial.txt)). Es startet mit `python3 tischtest.pyz rs02`. So entsteht es, im Hauptordner:
 
 ```bash
 python3 tools/tischtest/packen.py tischtest.pyz
@@ -89,7 +100,7 @@ python3 tools/tischtest/packen.py tischtest.pyz
 | `__main__.py` | Auswahl, Dialog, Speichern |
 | `motor.py` | Fragen an den Motor, Ablauf und Auswertung |
 | `servo.py` | dasselbe für den XL330 |
-| `anschluss.py` | serieller Anschluss, Suche nach dem richtigen Adapter |
+| `anschluss.py` | serieller Anschluss über pyserial, Suche nach dem richtigen Adapter |
 | `packen.py` | packt alles in eine Datei |
 | `winkelscheibe.py` | zeichnet `winkelscheibe.pdf` (braucht matplotlib) |
 

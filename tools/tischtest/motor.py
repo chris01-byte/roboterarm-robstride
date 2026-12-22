@@ -267,6 +267,7 @@ def grundwerte(modell, grund):
             wert = p.param_unpack(index, grund[index]) if index in p.PARAMS else \
                 struct.unpack('<h', grund[index][:2])[0] / 10.0
             zeilen.append((name, text(wert), 'gut' if gut(wert) else 'offen'))
+    zeile(p.PARAM_MECH_POS, 'Winkel beim Start', lambda v: f'{zahl(math.degrees(v), 2)}°', lambda v: True)
     zeile(p.PARAM_VBUS, 'Spannung am Motor', lambda v: f'{zahl(v)} V', lambda v: 22 <= v <= 60)
     zeile(p.PARAM_LIMIT_TORQUE, 'Momentgrenze ab Werk', lambda v: f'{zahl(v)} Nm (erwartet {spitze:g})',
           lambda v: abs(v - spitze) < 0.1)
@@ -343,11 +344,14 @@ def _warte(motor, dialog, da, geduld=30.0):
         time.sleep(TAKT)
 
 
-def ablauf(motor, modell, dialog, sichern):
-    """Der ganze Test. sichern(ergebnis) schreibt den Zwischenstand."""
-    dialog.sagen(VORHER)
-    dialog.weiter('\nNetzteil einschalten.')
+def ablauf(motor, modell, dialog, sichern, kurz=False):
+    """Der ganze Test. sichern(ergebnis) schreibt den Zwischenstand. kurz: ohne Rückfragen und ohne Drehen."""
+    if not kurz:
+        dialog.sagen(VORHER)
+        dialog.weiter('\nNetzteil einschalten.')
     while not (da := motor.suchen()):
+        if kurz:
+            raise AnschlussFehler(STUMM)
         dialog.sagen(STUMM)
         dialog.weiter('Dann noch einmal suchen.')
         motor.neu_verbinden()
@@ -363,9 +367,11 @@ def ablauf(motor, modell, dialog, sichern):
     indizes = sorted(grund)
     ergebnis = {'modell': modell, 'can_nummer': motor.nummer, 'kennung': f'{motor.kennung:016X}', 'antwortzeit_ms': zeit,
                 'grund': grund, 'mit_strom': [], 'nach_pause': [], 'zeilen': grundwerte(modell, grund)}
+    dialog.sagen(f'{len(grund)} Werte lesbar')
+    if kurz:
+        return _fertig(motor, ergebnis, sichern)
     for name, text, urteil in ergebnis['zeilen']:
         dialog.sagen(f'{name}: {text}' + ('' if urteil == 'gut' else '  (anders als erwartet)'))
-    dialog.sagen(f'{len(grund)} Werte lesbar')
 
     dialog.sagen('\nTeil 1 von 2: drehen mit Strom. Dreh langsam und immer GEGEN den Uhrzeigersinn, '
                  'von vorn auf den Abtrieb gesehen.')
@@ -402,6 +408,10 @@ def ablauf(motor, modell, dialog, sichern):
         sichern(ergebnis)
 
     ergebnis['zeilen'] = ergebnis['zeilen'] + auswerten(modell, grund, ergebnis['mit_strom'], halte)
+    return _fertig(motor, ergebnis, sichern)
+
+
+def _fertig(motor, ergebnis, sichern):
     ergebnis['gesendet'] = {p.TYPE_NAMES[t]: n for t, n in motor.sperre.sent.items()}
     ergebnis['unverlangt'] = {p.TYPE_NAMES.get(t, str(t)): daten for t, daten in motor.unverlangt.items()}
     if motor.unverlangt:

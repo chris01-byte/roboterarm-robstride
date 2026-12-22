@@ -1,6 +1,7 @@
 """Prüft den Tischtest ohne Hardware: Ein nachgebildetes Board am Pseudo-Terminal, dahinter ein Motor am Tisch, den
 eine nachgebildete Person dreht und ein- und ausschaltet. Beim Servo ist es die Greifer-Attrappe."""
 import copy
+import errno
 import importlib.util
 import json
 import math
@@ -10,10 +11,12 @@ import struct
 import threading
 import tty
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
+pytest.importorskip('serial')
 import anschluss
 import motor as m
 import servo
@@ -330,6 +333,28 @@ def test_pointer_instructions():
     assert m.zeigertext(0, 0) == 'Zeiger bleibt auf 0°'
 
 
+class Stumm(haupt.Dialog):
+    """Niemand da, der antwortet."""
+
+    def sagen(self, text=''):
+        pass
+
+    def weiter(self, text):
+        raise AssertionError('der kurze Lauf darf nicht nachfragen')
+
+
+def test_short_run_asks_nothing(board, tmp_path):
+    motor = TischMotor()
+    motor.strom(True)
+    b = board(motor)
+    assert haupt.main(['rs02', '--kurz', '--anschluss', b.pfad, '--ordner', str(tmp_path)], Stumm()) == 0
+    daten = json.loads(next(tmp_path.glob('*.json')).read_text(encoding='utf-8'))
+    assert daten['mit_strom'] == [] and dict((n, t) for n, t, _ in daten['zeilen'])['Winkel beim Start'] == '219,00°'
+    assert set(daten['gesendet']) == {'get_id', 'read_param'} and motor.verboten == []
+    motor.strom(False)
+    assert haupt.main(['rs02', '--kurz', '--anschluss', b.pfad, '--ordner', str(tmp_path)], Stumm()) == 1
+
+
 # ---- Servo -----------------------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -350,6 +375,7 @@ def test_servo_is_found_and_read(servo_attrappe, tmp_path):
     assert z['Spannung'][1] == z['Temperatur'][1] == z['Fehler'][1] == z['Moment'][1] == 'gut'
     assert servo_attrappe.greifer.servo.writes == [], 'nichts darf geschrieben werden'
     assert person.text[-1] == servo.NACHHER, 'der Servo muss ab, bevor das Netzteil auf 26 V geht'
+    assert haupt.main(['xl330', '--kurz', '--anschluss', servo_attrappe.device, '--ordner', str(tmp_path)], Stumm()) == 0
 
 
 def test_servo_ignores_damaged_packets():
@@ -386,32 +412,38 @@ def test_servo_commands_can_only_read(art):
 
 # ---- Anschluss -------------------------------------------------------------------------------------------------------
 
-def test_adapters_are_told_apart(tmp_path):
-    for nr, (chip, name) in enumerate([('1a86', 'USB Serial'), ('0403', 'USB <-> Serial Converter')]):
-        geraet = tmp_path / 'devices' / f'1-{nr}'
-        (geraet / f'1-{nr}:1.0' / f'ttyUSB{nr}').mkdir(parents=True)
-        (geraet / 'idVendor').write_text(chip + '\n')
-        (geraet / 'product').write_text(name + '\n')
-        tty_ordner = tmp_path / 'tty' / f'ttyUSB{nr}'
-        tty_ordner.mkdir(parents=True)
-        (tty_ordner / 'device').symlink_to(geraet / f'1-{nr}:1.0' / f'ttyUSB{nr}')
-    liste = anschluss.gefunden(tmp_path / 'tty')
-    assert anschluss.suche(anschluss.BOARD_CHIPS, 'Board', liste) == '/dev/ttyUSB0'
-    assert anschluss.suche(anschluss.SERVO_CHIPS, 'U2D2', liste) == '/dev/ttyUSB1'
+def test_adapters_are_told_apart(monkeypatch):
+    def port(device, vid, location=None, product='USB'):
+        return SimpleNamespace(device=device, vid=vid, location=location, product=product)
+    # wie am Mac: zwei Treiber melden dasselbe Board an, dazu der U2D2 und ein Anschluss ohne USB
+    ports = [port('/dev/cu.wchusbserial1410', 0x1A86, '20-1'), port('/dev/cu.usbserial-1410', 0x1A86, '20-1'),
+             port('/dev/cu.usbserial-FT1', 0x0403, '20-2'), port('/dev/cu.Bluetooth-Incoming-Port', None)]
+    monkeypatch.setattr(anschluss.list_ports, 'comports', lambda: ports)
+    liste = anschluss.gefunden()
+    assert [g for g, _, _ in liste] == ['/dev/cu.usbserial-1410', '/dev/cu.usbserial-FT1']
+    assert anschluss.suche(anschluss.BOARD_CHIPS, 'Board') == '/dev/cu.usbserial-1410'
+    assert anschluss.suche(anschluss.SERVO_CHIPS, 'U2D2') == '/dev/cu.usbserial-FT1'
     for falsch, meldung in ((liste[1:], 'nicht gefunden'), (liste[:1] * 2, 'Mehrere'), ([], 'kein USB')):
         with pytest.raises(anschluss.AnschlussFehler, match=meldung):
             anschluss.suche(anschluss.BOARD_CHIPS, 'Board', falsch)
 
 
-def test_errors_say_what_to_do(monkeypatch, tmp_path):
-    with pytest.raises(anschluss.AnschlussFehler, match='Steckt das Kabel'):
-        anschluss.Anschluss(str(tmp_path / 'fehlt'), 57600)
-
-    def verboten(*_):
-        raise PermissionError
-    monkeypatch.setattr(anschluss.os, 'open', verboten)
-    with pytest.raises(anschluss.AnschlussFehler, match='dialout'):
+@pytest.mark.parametrize('nummer, meldung', [(errno.EACCES, 'dialout'), (errno.EBUSY, 'belegt'), (errno.EAGAIN, 'belegt'),
+                                             (errno.ENOENT, 'Steckt das Kabel')])
+def test_errors_say_what_to_do(monkeypatch, nummer, meldung):
+    def geht_nicht(*_, **__):
+        raise anschluss.serial.SerialException(nummer, 'x')
+    monkeypatch.setattr(anschluss.serial, 'Serial', geht_nicht)
+    with pytest.raises(anschluss.AnschlussFehler, match=meldung):
         anschluss.Anschluss('/dev/ttyUSB0', 57600)
+
+
+def test_a_port_is_used_only_once(board):
+    b = board()
+    erster = anschluss.Anschluss(b.pfad, usb_board.BAUD)
+    with pytest.raises(anschluss.AnschlussFehler, match='belegt'):
+        anschluss.Anschluss(b.pfad, usb_board.BAUD)
+    erster.schliessen()
 
 
 def test_single_file_contains_everything(tmp_path):

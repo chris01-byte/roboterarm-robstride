@@ -89,10 +89,14 @@ WERTE = {'modell': x.MODEL, 'firmware': x.FIRMWARE, 'betriebsart': x.OPERATING_M
          'stellung': x.PRESENT_POSITION, 'spannung': x.PRESENT_VOLTAGE, 'temperatur': x.PRESENT_TEMPERATURE}
 
 
-def ablauf(geraet, dialog, sichern, baudraten=BAUDRATEN):
-    dialog.sagen(VORHER)
-    dialog.weiter('\nNetzteil einschalten.')
-    while not (fund := suchen(geraet, baudraten)):
+def ablauf(geraet, dialog, sichern, kurz=False):
+    """kurz: ohne Rückfragen."""
+    if not kurz:
+        dialog.sagen(VORHER)
+        dialog.weiter('\nNetzteil einschalten.')
+    while not (fund := suchen(geraet)):
+        if kurz:
+            raise AnschlussFehler(STUMM)
         dialog.sagen(STUMM)
         dialog.weiter('Dann noch einmal suchen.')
     anschluss, baud, da = fund
