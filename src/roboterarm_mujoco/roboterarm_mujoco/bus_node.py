@@ -6,6 +6,7 @@ Programm attrappe_mujoco, siehe attrappe_mujoco.py.
 
 Mit dem Parameter ansicht (Startargument ansicht:=true) öffnet er ein Fenster mit dem Arm, siehe ansicht.py.
 """
+import mujoco
 from roboterarm_robstride import protocol as p
 from roboterarm_sim import fake_bus_node
 
@@ -16,14 +17,17 @@ LINKS = '\n'.join(['Physik', 'Strom', 'Bus', 'Motoren in Run', 'Nutzlast', 'Zeit
 
 class MujocoBusNode(fake_bus_node.FakeBusNode):
     ARM = MujocoArm
+    INHALT = 'nur der Arm'
+    ANSICHT = {}            # Blickwinkel des Fensters, siehe Ansicht
 
     def __init__(self):
         super().__init__()
+        self.get_logger().info(f'Dahinter rechnet MuJoCo {mujoco.__version__}: {self.INHALT}.')
         self.declare_parameter('ansicht', False)
         self.ansicht = None
         if self.get_parameter('ansicht').value:
             from .ansicht import Ansicht
-            self.ansicht = Ansicht(self.arm, self.lock, self.ansicht_texte)
+            self.ansicht = Ansicht(self.arm, self.lock, self.ansicht_texte, **self.ANSICHT)
             self.get_logger().info('Ansicht offen. Nur zum Ansehen, nicht für Prüfungen.')
 
     def ansicht_texte(self):

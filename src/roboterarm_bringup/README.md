@@ -54,6 +54,8 @@ ros2 launch roboterarm_bringup greifen_sim.launch.py
 
 Wie das Nachmessen, dazu die Greifer-Attrappe und der Greifer-Treiber. Die Attrappe ist ein XL330 an einem Pseudo-Terminal, der Treiber öffnet es wie den echten USB-Adapter. Gegenstände setzt man über `sim/gegenstaende_setzen`. Die Attrappe meldet auf `sim/gegenstaende`, wo sie wirklich stehen, und gibt die Masse eines gehaltenen Gegenstands an die Motor-Attrappe weiter.
 
+Mit `physik:=mujoco` rechnet MuJoCo Arm, Greifer, Tisch, Körper und Gegenstände in einem Modell mit echtem Kontakt, mit `ansicht:=true` dazu in einem Fenster. Treiber, Wächter, Bahnplanung und Kamera-Attrappe bleiben gleich. Vorgabe bleibt die Attrappe. Einzelheiten: [`roboterarm_mujoco`](../roboterarm_mujoco/README.md).
+
 Der Greifer startet ohne Moment. Freigabe und Referenzfahrt sind Schritte einer Person:
 
 ```bash

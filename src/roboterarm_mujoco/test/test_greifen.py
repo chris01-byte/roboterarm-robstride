@@ -160,6 +160,36 @@ def test_neue_gegenstaende_ersetzen_alte_und_mehr_als_platz_ist_ein_fehler():
     assert [z[1] for z in welt.listing()] == ['b']
     with pytest.raises(ValueError, match='kein Platz'):
         welt.place([['dose', f'd{i}', 0.3 + 0.1 * i, 0.0, 0.0] for i in range(5)])
+    with pytest.raises(ValueError, match='kein Platz'):
+        welt.place([['vase', 'v', 0.45, 0.0, 0.0]])
+    assert [z[1] for z in welt.listing()] == ['b'], 'nach einem Fehler steht noch, was vorher da war'
+
+
+def test_gemeldet_wird_nur_was_sich_bewegt():
+    welt = MujocoWelt(CFG, URDF, SIM, netze=False)
+    welt.place([['dose', 'd', 0.45, 0.0, 0.3]])
+    assert welt.changed
+    welt.changed = False
+    for _ in range(500):
+        welt.step(0.001)
+    assert not welt.changed, 'sie steht still'
+    _a, v = welt._adressen(welt.objects['d'].koerper)
+    welt.data.qvel[v] = 0.1
+    for _ in range(20):
+        welt.step(0.001)
+    assert welt.changed, 'sie rutscht'
+    (art, name, x, y, z, qx, qy, qz, qw, zustand), t = welt.lagen()[0], welt.lage('d')
+    assert (art, name, zustand) == ('dose', 'd', 'steht') and [x, y, z] == pytest.approx(t[:3, 3], abs=1e-5)
+    assert 2 * math.atan2(qz, qw) == pytest.approx(0.3, abs=1e-3) and [qx, qy] == pytest.approx([0, 0], abs=1e-3)
+
+
+def test_tiefenkamera_und_physik_kennen_dieselben_masse():
+    """Die Kamera-Attrappe zeichnet nach nachmessen.yaml, MuJoCo rechnet nach pruefszene.yaml."""
+    from roboterarm_nachmessen import kuenstlich
+    kamera, physik = kuenstlich.config()['gegenstaende'], planung.load().objects
+    assert set(kamera) == set(physik) == set(MASSEN)
+    for art, form in physik.items():
+        assert {k: v for k, v in form.items() if k != 'form'}.items() <= kamera[art].items(), art
 
 
 @pytest.mark.parametrize('faktor, zustand', [(0.9, 'steht'), (1.1, 'gefallen')])
@@ -345,6 +375,29 @@ def test_t11_strom_bei_20_n_wie_in_der_regel_attrappe():
     g = welt.greifer
     assert g.input_current(g.need(g.s_jetzt)) == pytest.approx(soll, rel=0.10), 'Strom für genau 20 N'
     assert g.s_jetzt == pytest.approx(s_regel, abs=0.15), 'bei fast gleicher Stellung'
+
+
+# ---- T15: Rechenzeit --------------------------------------------------------------------------------------
+
+def test_t15_mindestens_dreimal_so_schnell_wie_die_echtzeit():
+    """Arm, Greifer, Tisch und drei Gegenstände beim Greifen und Heben, also unter 3,3 ms je Reglertakt.
+    Gezählt wird die Rechenzeit dieses Prozesses. Last daneben macht die Prüfung deshalb nicht falsch."""
+    welt = MujocoWelt(CFG, URDF, SIM, netze=True)
+    welt.place([['dose', 'ziel', *PLATZ, 0.0], ['becher', 'b', 0.44, 0.20, 0.0], ['schachtel', 's', 0.44, -0.25, 1.57]])
+    p = Pruefstand(welt)
+    wege = p.griff_fuer('ziel')
+    welt.q[:] = wege['vorgriff'][-1]
+    welt.aktualisieren()
+    p.freigeben()
+    p.servo_ein()
+    p.oeffne()
+    zeit, rechenzeit = welt.time, time.process_time()
+    p.fahre(wege['anfahrt'], 1.5)
+    p.greife(20.0)
+    p.fahre(wege['heben'], 1.0)
+    p.halte(1.0)
+    faktor = (welt.time - zeit) / (time.process_time() - rechenzeit)
+    assert welt.held == 'ziel' and faktor > 3.0, f'{faktor:.1f}-fache Echtzeit'
 
 
 # ---- T10: gleiche Läufe ------------------------------------------------------------------------------------

@@ -9,7 +9,8 @@ Mit gleichtakt:=true (Vorgabe) gibt die Motor-Attrappe die Uhr vor (/clock), und
 use_sim_time. Ist der Rechner überlastet, läuft alles gemeinsam langsamer. gleichtakt:=false: Wanduhr wie früher.
 
 Mit physik:=mujoco rechnet MuJoCo den Arm hinter den Motor-Attrappen (Paket roboterarm_mujoco).
-Vorgabe ist physik:=attrappe.
+Vorgabe ist physik:=attrappe. Ist dazu greifer_geraet gesetzt, wie in planung_sim.launch.py und allem darüber,
+kommen Greifer, Tisch, Körper des Roboters und Gegenstände in dasselbe Modell.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, RegisterEventHandler
@@ -35,8 +36,13 @@ def generate_launch_description():
                               'gleichtakt': ParameterValue(LaunchConfiguration('gleichtakt'), value_type=bool),
                               'use_sim_time': False}]        # sie ist die Uhr
 
-    def physik(name):
-        return IfCondition(PythonExpression(["'", LaunchConfiguration('physik'), "' == '" + name + "'"]))
+    def physik(name, greifer=None):
+        """Bedingung für ein Programm. greifer: ob greifer_geraet gesetzt sein muss oder leer; None: egal."""
+        ausdruck = ["'", LaunchConfiguration('physik'), "' == '" + name + "'"]
+        if greifer is not None:
+            ausdruck += [" and '", LaunchConfiguration('greifer_geraet'), "' != ''" if greifer else "' == ''"]
+        return IfCondition(PythonExpression(ausdruck))
+    mujoco = attrappe + [{'ansicht': ParameterValue(LaunchConfiguration('ansicht'), value_type=bool)}]
     return LaunchDescription([
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
         DeclareLaunchArgument('gleichtakt', default_value='true',
@@ -46,15 +52,24 @@ def generate_launch_description():
                               description='Eingebaute Nullpunktfehler der Motor-Attrappe in Grad'),
         DeclareLaunchArgument('physik', default_value='attrappe', choices=['attrappe', 'mujoco'],
                               description='Physik hinter den Motor-Attrappen: attrappe (Vorgabe) oder mujoco'),
+        DeclareLaunchArgument('greifer_geraet', default_value='',
+                              description='Nur mit physik:=mujoco: Pfad für den Servo des Greifers. Gesetzt rechnet '
+                                          'MuJoCo auch Greifer, Tisch, Körper und Gegenstände.'),
+        DeclareLaunchArgument('tisch', default_value='true',
+                              description='Nur mit greifer_geraet: ob der Tisch der Prüfszene in der Physik steht'),
         Node(package='roboterarm_sim', executable='attrappe', output='screen', parameters=attrappe,
              condition=physik('attrappe')),
         # Derselbe Knoten roboterarm_attrappe, nur rechnet MuJoCo den Arm. Ohne MuJoCo bricht er ab.
         DeclareLaunchArgument('ansicht', default_value='false',
                               description='Nur mit physik:=mujoco: MuJoCo-Fenster mit dem Arm. Braucht einen '
                                           'Bildschirm, nie in Prüfungen.'),
-        Node(package='roboterarm_mujoco', executable='attrappe_mujoco', output='screen',
-             parameters=attrappe + [{'ansicht': ParameterValue(LaunchConfiguration('ansicht'), value_type=bool)}],
-             condition=physik('mujoco')),
+        Node(package='roboterarm_mujoco', executable='attrappe_mujoco', output='screen', parameters=mujoco,
+             condition=physik('mujoco', greifer=False)),
+        # Motor- und Greifer-Attrappe in einem Programm: Zwei Prozesse können sich kein MuJoCo-Modell teilen.
+        Node(package='roboterarm_mujoco', executable='welt_mujoco', output='screen',
+             parameters=mujoco + [{'geraet': ParameterValue(LaunchConfiguration('greifer_geraet'), value_type=str),
+                                   'tisch': ParameterValue(LaunchConfiguration('tisch'), value_type=bool)}],
+             condition=physik('mujoco', greifer=True)),
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
         Node(package='roboterarm_robstride', executable='waechter', output='screen'),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),

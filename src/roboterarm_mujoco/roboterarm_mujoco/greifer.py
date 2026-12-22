@@ -24,6 +24,7 @@ from .arm import MujocoArm
 GREIFER_TAKT = 5            # so viele Schritte von 1 ms je Schritt der Spindel, wie die Attrappe mit 200 Hz
 KIPPGRENZE = math.radians(20.0)     # so weit aus der Senkrechten gilt ein Gegenstand als umgefallen
 KONTAKT_N = 0.3             # ab dieser Normalkraft liegt ein Pad an
+BEWEGT = 1e-4               # ab so viel m oder rad gilt ein Gegenstand als bewegt und wird neu gemeldet
 ZUG_M_S = 0.25              # so schnell zieht lose() einen Gegenstand aus den Backen
 ZUG_S = 0.02                # Zeitkonstante dieses Zugs
 
@@ -99,7 +100,7 @@ class MujocoWelt(MujocoArm):
         self.greifer = MujocoGreifer(self.greifer_cfg, close_dir=self.greifer_cfg['servo']['richtung'])
         self.objects = {}
         self.held = None
-        self.changed = True
+        self._geaendert, self._gemeldet = True, {}
         super().__init__(config, urdf_xml, sim, start, werte, netze)
         m = self.model
         self._pads = np.array([m.geom(n + '_pad').id for n in modell.FINGER])
@@ -209,6 +210,11 @@ class MujocoWelt(MujocoArm):
 
     def place(self, placements):
         """Neue Gegenstände, [Art, Name, x, y, Drehung] und auf Wunsch die Unterkante. Alle alten sind weg."""
+        platz = {art: len(namen) for art, namen in self._namen.items()}
+        for p in placements:
+            platz[p[0]] = platz.get(p[0], 0) - 1
+            if platz[p[0]] < 0:                              # vor dem Aufräumen: Ein Fehler lässt alles, wie es war
+                raise ValueError(f'kein Platz im Modell für {p[0]} {p[1]}, siehe plaetze_je_art in mujoco.yaml')
         self._verloren()
         alle = [n for namen in self._namen.values() for n in namen]
         for k, name in enumerate(alle):
@@ -218,8 +224,6 @@ class MujocoWelt(MujocoArm):
         for p in placements:
             art, name, x, y, drehung = p[:5]
             unten = float(p[5]) if len(p) > 5 else self.szene.table_top_z
-            if not self._frei.get(art):
-                raise ValueError(f'kein Platz im Modell für {art} {name}, siehe plaetze_je_art in mujoco.yaml')
             koerper = self._frei[art].pop(0)
             a, _v = self._adressen(koerper)
             self.data.qpos[a:a + 3] = [float(x), float(y), unten + self.szene.objects[art]['hoehe'] / 2]
@@ -281,6 +285,30 @@ class MujocoWelt(MujocoArm):
             out.append([o.kind, o.name, round(float(t[0, 3]), 5), round(float(t[1, 3]), 5),
                         round(math.atan2(t[1, 0], t[0, 0]), 5), round(self.unterkante(o.name), 5)])
         return out
+
+    def lagen(self):
+        """Volle Lage je Gegenstand: [Art, Name, x, y, z, qx, qy, qz, qw, Zustand], die Mitte in arm_base_link."""
+        out = []
+        for o in self.objects.values():
+            if o.state != 'weg':
+                k = self.model.body(o.koerper).id
+                w, x, y, z = (float(v) for v in self.data.xquat[k])
+                out.append([o.kind, o.name, *(round(float(v), 5) for v in self.data.xpos[k]),
+                            *(round(v, 6) for v in (x, y, z, w)), o.state])
+        return out
+
+    @property
+    def changed(self):
+        """Hat sich seit der letzten Meldung etwas geändert oder bewegt? Auf False setzen heißt: ist gemeldet."""
+        if self._geaendert:
+            return True
+        return any(np.abs(self.lage(n) - alt).max() > BEWEGT for n, alt in self._gemeldet.items())
+
+    @changed.setter
+    def changed(self, wert):
+        self._geaendert = bool(wert)
+        if not wert:
+            self._gemeldet = {n: self.lage(n) for n, o in self.objects.items() if o.state != 'weg'}
 
     def held_mass(self):
         """Masse des gehaltenen Gegenstands. Er hängt wirklich an den Fingern, als Nutzlast zählt er nicht."""
