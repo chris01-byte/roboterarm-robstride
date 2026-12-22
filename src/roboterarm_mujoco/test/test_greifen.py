@@ -3,6 +3,7 @@
 Braucht mujoco, xacro, numpy, scipy und pytest, kein ROS und keine Hardware. Ohne mujoco (Jetson) übersprungen.
 """
 import math
+import multiprocessing
 import threading
 import time
 from pathlib import Path
@@ -280,31 +281,71 @@ def test_verlieren_zieht_den_gegenstand_wirklich_aus_den_backen(art):
 
 # ---- T9 und T11: der echte Treiber am Pseudo-Terminal -----------------------------------------------------
 
+def _welt_im_eigenen_prozess(leitung, tempo):
+    """Welt und Servo am Pseudo-Terminal. Die Hand steht vor der Dose. Rechnet tempo-mal so schnell wie echt und nimmt
+    über leitung Befehle an: (Name, Werte ...)."""
+    welt, sperre = MujocoWelt(CFG, URDF, SIM, netze=False), threading.Lock()
+    welt.place([['dose', 'ziel', *PLATZ, 0.0]])
+    stand, g = Pruefstand(welt), welt.greifer
+    wege, schritt = stand.griff_fuer('ziel'), stand.schritt
+    welt.q[:] = wege['vorgriff'][-1]
+    welt.aktualisieren()
+    stand.freigeben()
+
+    def gesperrt():                                     # nur je Schritt, dazwischen antwortet der Servo
+        with sperre:
+            schritt()
+    stand.schritt = gesperrt
+
+    def zustand(strom_a=0.0):
+        """Was wirklich ist, und die Kraft, mit der die Regel-Attrappe bei diesem Servostrom drückte."""
+        return dict(gehalten=welt.held, finger_mm=[1000 * float(v) for v in welt.data.qpos[welt._finger_q]],
+                    kraft_n=g.finger_force(), regel_n=kin.force_per_finger(g.motor_current(strom_a), g.s_jetzt))
+    befehle = {'fahre': lambda weg, sekunden: stand.fahre(wege[weg], sekunden), 'verlieren': welt.lose, 'zustand': zustand}
+    anschluss = ServoAnschluss(g, sperre)
+    leitung.send(anschluss.device)
+    letzte = time.monotonic()
+    while True:
+        if leitung.poll():
+            name, *werte = leitung.recv()
+            if name == 'ende':
+                break
+            leitung.send(befehle[name](*werte))
+        jetzt = time.monotonic()
+        for _ in range(min(int(1000 * tempo * (jetzt - letzte)), 80)):
+            stand.schritt()
+        letzte = jetzt
+        time.sleep(0.002)
+    anschluss.close()
+
+
 class Kette:
-    """Die Welt rechnet in einem Faden, davor homemy_gripper am Pseudo-Terminal. Viermal so schnell wie echt."""
+    """Der Treiber hier, Welt und Servo in einem eigenen Prozess, wie in der echten Kette.
 
-    def __init__(self, welt, stand, tempo=4.0):
-        self.welt, self.stand, self.tempo = welt, stand, tempo
-        self.lock, self.laeuft = threading.Lock(), True
-        self.anschluss = ServoAnschluss(welt.greifer, self.lock)
-        self.faden = threading.Thread(target=self._rechne, daemon=True)
-        self.faden.start()
+    Im selben Prozess blieb dem Treiber ab und zu die Antwort aus: Er wartet nur etwa 35 ms, und Python lässt immer nur
+    einen Faden rechnen.
+    """
 
-    def _rechne(self):
-        letzte = time.monotonic()
-        while self.laeuft:
-            jetzt = time.monotonic()
-            schritte = min(int(1000 * self.tempo * (jetzt - letzte)), 80)
-            letzte = jetzt
-            with self.lock:
-                for _ in range(schritte):
-                    self.stand.schritt()
-            time.sleep(0.002)
+    def __init__(self, tempo=4.0):
+        ctx = multiprocessing.get_context('spawn')
+        self.leitung, ende = ctx.Pipe()
+        self.prozess = ctx.Process(target=_welt_im_eigenen_prozess, args=(ende, tempo), daemon=True)
+        self.prozess.start()
+        self.geraet = self._antwort(60.0)
+
+    def _antwort(self, sekunden=20.0):
+        assert self.leitung.poll(sekunden), 'die Welt antwortet nicht'
+        return self.leitung.recv()
+
+    def __call__(self, *befehl):
+        self.leitung.send(befehl)
+        return self._antwort()
 
     def close(self):
-        self.laeuft = False
-        self.faden.join(timeout=2.0)
-        self.anschluss.close()
+        self.leitung.send(('ende',))
+        self.prozess.join(timeout=5.0)
+        if self.prozess.is_alive():
+            self.prozess.kill()
 
 
 def test_t9_und_t11_mit_dem_treiber_leer_greifen_dann_die_dose_und_sie_verlieren():
@@ -312,51 +353,40 @@ def test_t9_und_t11_mit_dem_treiber_leer_greifen_dann_die_dose_und_sie_verlieren
     pytest.importorskip('dynamixel_sdk')
     from homemy_gripper.gripper import Gripper, GripState
     from roboterarm_greifer import anbindung
-    welt = MujocoWelt(CFG, URDF, SIM, netze=False)
-    welt.place([['dose', 'ziel', *PLATZ, 0.0]])
-    stand = Pruefstand(welt)
-    wege = stand.griff_fuer('ziel')
-    welt.q[:] = wege['vorgriff'][-1]
-    welt.aktualisieren()
-    stand.freigeben()
-    kette = Kette(welt, stand)
-    s = GREIFER['servo']
-    servo = anbindung.ArmServo(kette.anschluss.device, s['id'], s['baud'], s['watchdog_s'])
+    kette, servo, s = Kette(), None, GREIFER['servo']
     try:
+        servo = anbindung.ArmServo(kette.geraet, s['id'], s['baud'], s['watchdog_s'])
         greifer = Gripper(servo, anbindung.gripper_config(GREIFER))
         greifer.start()
         assert greifer.reference().state == GripState.IDLE
 
         leer = greifer.grasp(force_n=20.0)                      # T9: vor der Dose, nichts dazwischen
         assert leer.state == GripState.EMPTY and leer.opening_mm <= 1.5, leer
-        with kette.lock:
-            assert 1000 * welt.data.qpos[welt._finger_q] == pytest.approx([0.0, 0.0], abs=0.1), 'Pad an Pad'
+        assert kette('zustand')['finger_mm'] == pytest.approx([0.0, 0.0], abs=0.1), 'Pad an Pad'
         assert greifer.open(85.0).state == GripState.IDLE
 
-        with kette.lock:
-            stand.fahre(wege['anfahrt'], 1.5)
+        kette('fahre', 'anfahrt', 1.5)
         griff = greifer.grasp(force_n=20.0)
         assert griff.state == GripState.GRASPED, griff.detail
         assert griff.opening_mm == pytest.approx(65.0, abs=2.0) and griff.force_n == pytest.approx(20.0, rel=0.05)
-        with kette.lock:
-            # Der Treiber schätzt 20 N mit seinem noch nicht kalibrierten Kraftmodell. Mit seinem Strom drückt
-            # auch die Regel-Attrappe fester zu (22,6 N). MuJoCo muss dieselbe Kraft liefern.
-            g = welt.greifer
-            regel = kin.force_per_finger(g.motor_current(griff.grasp_current_ma / 1000.0), g.s_jetzt)
-            assert welt.held == 'ziel' and g.finger_force() == pytest.approx(regel, rel=0.10)
-            stand.fahre(wege['heben'], 1.0)
+        # Der Treiber schätzt 20 N mit seinem noch nicht kalibrierten Kraftmodell. Mit seinem Strom drückt auch die
+        # Regel-Attrappe fester zu (22,6 N). MuJoCo muss dieselbe Kraft liefern.
+        z = kette('zustand', griff.grasp_current_ma / 1000.0)
+        assert z['gehalten'] == 'ziel' and z['kraft_n'] == pytest.approx(z['regel_n'], rel=0.10)
+        kette('fahre', 'heben', 1.0)
         assert greifer.monitor().state == GripState.GRASPED
-        with kette.lock:
-            assert welt.lose()
+        assert kette('verlieren')
         ende = time.monotonic() + 3.0
         while time.monotonic() < ende and greifer.monitor().state != GripState.LOST:
             time.sleep(0.05)
         assert greifer.state == GripState.LOST
     finally:
         try:
-            servo.set_torque(False)
+            if servo is not None:
+                servo.set_torque(False)
         finally:
-            servo.close()
+            if servo is not None:
+                servo.close()
             kette.close()
 
 
