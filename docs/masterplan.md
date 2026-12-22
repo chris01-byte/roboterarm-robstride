@@ -167,7 +167,7 @@ Auch C5 ist in der Simulation durchgelaufen, mit dem Greifer-Treiber an einer At
 
 Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe. Jede Bewegung gibt eine anwesende Person frei.
 
-Die Greifer-Attrappe hält Gegenstände nach einer festen Regel. Ob ein Griff beim Anheben und Tragen wirklich hält, rutscht oder kippt, zeigt sie nicht. Dafür kommt MuJoCo als zweite, freiwillige Physik dazu (`physik:=mujoco`), hinter der unveränderten Kette aus Treiber, Wächter und CAN-Protokoll. Die Attrappe bleibt Vorgabe. Auftrag, Stufen und Abnahme: [`docs/mujoco_konzept.md`](mujoco_konzept.md). Seit dem 21.12.2026 läuft der Arm so (M1), und er greift in MuJoCo Dose, Becher und Schachtel mit echtem Kontakt, bisher ohne ROS (M2). Der gemeinsame Knoten für die Abläufe folgt mit M3. Ergebnisse: [`docs/mujoco_bericht.md`](mujoco_bericht.md).
+Die Greifer-Attrappe hält Gegenstände nach einer festen Regel. Ob ein Griff beim Anheben und Tragen wirklich hält, rutscht oder kippt, zeigt sie nicht. Dafür kommt MuJoCo als zweite, freiwillige Physik dazu (`physik:=mujoco`), hinter der unveränderten Kette aus Treiber, Wächter und CAN-Protokoll. Die Attrappe bleibt Vorgabe. Auftrag, Stufen und Abnahme: [`docs/mujoco_konzept.md`](mujoco_konzept.md). Seit dem 22.12.2026 rechnen Arm, Greifer, Tisch und Gegenstände so in einem Modell, und `ablauf_greifen.py` schafft mit echtem Kontakt 20 von 20 Griffen (M3). Es fehlt die Auswertung zu Greifkraft und Reserve (M4). Ergebnisse: [`docs/mujoco_bericht.md`](mujoco_bericht.md).
 
 ## Abschnitt D: Von der OAK bis zum Griff
 

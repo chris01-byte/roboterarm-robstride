@@ -253,7 +253,7 @@ Während M1 lief, kamen drei Commits nach `main`: das Körpermodell aus A9 (b305
 
 ### Offene Punkte
 
-- **Gleichtakt auf diesem Rechner:** Die Freigabe scheitert im Gleichtakt, auch auf `main` ohne MuJoCo, siehe oben. Das gehört zum Gleichtakt. Die Person gibt es weiter.
+- **Gleichtakt auf diesem Rechner:** Die Freigabe scheitert im Gleichtakt, auch auf `main` ohne MuJoCo, siehe oben. Das gehört zum Gleichtakt. Die Person gibt es weiter. *Erledigt am 22.12.2026: Der Wächter läuft jetzt immer nach der Wanduhr (8a4027b). `ablauf_sim.py` besteht hier im Gleichtakt mit Attrappe und MuJoCo, 1,0-fache Echtzeit, längste Lücke 21 und 19 ms bei erlaubten 250 ms.*
 - Zustimmung zu Abweichung 1 (T4) und zum Vorschlag in Abweichung 3 (`grasp_point`).
 - Die Trägheitstensoren sind Annahmen. Die Person hat angeboten, die Massen der Glieder zu liefern. Masse und Schwerpunkt gehen nach `sim.yaml`, das braucht ihre Zustimmung. Trägheitstensoren gehen nach `mujoco.yaml`.
 - Absturz beim Beenden, siehe Befunde.
@@ -365,3 +365,83 @@ Genommen ist die letzte Zeile. Das Konzept erlaubt `noslip_iterations`, wenn das
 ### Frage an die Person
 
 Darf `mujoco/m2-greifer` nach `main`, als Vorspulen ohne Zusammenführungscommit? Antwort vom 21.12.2026: ja.
+
+## M3: Einbindung in Startdateien und Abläufe
+
+Stand: 22.12.2026, Zweig `mujoco/m3-ablaeufe` von `main` mit Commit 62e6405. T12 bis T16 bestehen, alle im Gleichtakt. Damit ist M3 nach Abschnitt 6 fertig.
+
+### Was gemacht ist
+
+| Commit | Inhalt |
+| --- | --- |
+| 7d91dd5 | `welt_node.py`, Programm `welt_mujoco`, Haken in `attrappe_node.py`, Startdateien, Prüfungen |
+
+- **Ein Programm, zwei Knoten.** `welt_mujoco` ersetzt beim Greifen `attrappe` und `greifer_attrappe`. Darin laufen beide Knoten unter ihren bisherigen Namen, mit denselben Themen, Diensten und Parametern. `WeltNode` erbt von der Motor-Attrappe, `GreiferSeite` von der Greifer-Attrappe. Sie teilen sich eine `MujocoWelt` und eine Sperre. Eine Prüfung vergleicht alle Namen mit denen der Attrappen.
+- **Haken in `attrappe_node.py`:** Servo, Spindel und Gegenstände baut jetzt die Methode `mechanik()`, und `NUTZLAST_MELDEN` sagt, ob die Masse auf `sim/nutzlast` geht. Sonst ist der Knoten gleich.
+- **`sim/nutzlast`:** Der Greifer sendet dort mit MuJoCo nichts, der Gegenstand hängt wirklich an den Fingern. Das Thema wirkt weiter, wenn es jemand anderes sendet. `ablauf_sim.py` tut das.
+- **`sim/gegenstaende_lage`** ist neu: `[Art, Name, x, y, z, qx, qy, qz, qw, Zustand]`, die Mitte im Rahmen `arm_base_link`.
+- **Welches Programm startet:** Wo die Planung einen Tisch kennt, steht er mit MuJoCo auch in der Physik. Entscheidend ist `greifer_geraet`, das diese Startdateien setzen.
+
+| Startdatei | ohne `physik` | mit `physik:=mujoco` |
+| --- | --- | --- |
+| `sim`, `kalibrierung_sim` | `attrappe` | `attrappe_mujoco`, nur der Arm |
+| `planung_sim`, `nachmessen_sim` | `attrappe` | `welt_mujoco` |
+| `greifen_sim` | `attrappe` und `greifer_attrappe` | `welt_mujoco` |
+
+### Prüfungen
+
+| Nr. | Prüfung | Ergebnis |
+| --- | --- | --- |
+| T12 | `ablauf_sim.py` mit `welt_mujoco`, ohne Tisch, und mit `attrappe_mujoco` | mit beiden „alles in Ordnung“, 104 und 105 s. Bestanden. |
+| T13 | `ablauf_greifen.py` mit `physik:=mujoco` | zwei Durchgänge, je 10 von 10 Griffen, beide Fehlerfälle erkannt. Bestanden. |
+| T14 | `ablauf_planung.py` und `ablauf_nachmessen.py` mit `physik:=mujoco` | `planung`: 22 von 30 Stellen greifbar wie mit der Attrappe, 243 s. `nachmessen`: 2 von 3 Läufen bestehen, die Lage liegt im Mittel 0,44 mm daneben, mit der Attrappe 0,45 mm. Der dritte Lauf fand an einem von 8 Plätzen keine Bahn, das liegt an der Zufallsplanung und nicht an der Physik, siehe Befunde. Bestanden. |
+| T15 | Physik allein mindestens dreimal so schnell wie Echtzeit | 18- bis 21-mal so schnell mit Arm, Greifer, Tisch und drei Gegenständen, also etwa 0,5 ms je Reglertakt statt der erlaubten 3,3 ms. Eine Prüfung hält das fest. Bestanden. |
+| T16 | alle Abläufe ohne `physik` | `sim`, `lesen`, `planung`, `nachmessen`, `kalibrierung` und `greifen` bestehen. Eine Prüfung liest dazu aus den Startdateien, dass ohne `physik` genau die beiden Attrappen starten. Bestanden. |
+
+Dauer der Läufe ohne `physik`: `sim` 106 s, `lesen` 13 s, `planung` 250 s, `nachmessen` 381 s, `kalibrierung` 255 s, `greifen` 911 s. Alle liefen nacheinander und ohne Last daneben.
+
+`colcon test-result`: 402 Prüfungen, 0 Fehler, 0 Fehlschläge, 0 übersprungen. `pytest`: 400 bestanden.
+
+### T13: Greifen mit Kontakt neben der Regel-Attrappe
+
+| Messwert | Regel-Attrappe | MuJoCo, 1. Lauf | MuJoCo, 2. Lauf |
+| --- | --- | --- | --- |
+| Griffe | 10 von 10 | 10 von 10 | 10 von 10 |
+| „nichts gegriffen“ und „verloren“ erkannt | ja | ja | ja |
+| Lage gemessen, Mittel und höchstens | 0,23 und 0,33 mm | 0,25 und 0,31 mm | 0,24 und 0,34 mm |
+| Versatz quer vor dem Schließen | 0,27 und 0,47 mm | 0,24 und 0,35 mm | 0,21 und 0,39 mm |
+| Dose beim Schließen verschoben | 0,90 und 1,30 mm | 0,00 und 0,01 mm | 0,01 und 0,01 mm |
+| Dose nach dem Absetzen versetzt | 0,82 und 1,14 mm | 0,82 und 0,86 mm | 0,81 und 0,86 mm |
+| Dose über dem Tisch nach 30 mm Hub | 24,6 bis 25,2 mm | 24,4 bis 24,6 mm | 24,3 bis 24,5 mm |
+| Weite der Backen im Griff | 63,5 mm | 63,3 mm | 63,3 mm |
+
+- **Der Griff hält auch beim Tragen.** Die Dose hängt nur an der Reibung der Pads, fährt nach „Tragen am Tisch“ und zurück und steht danach wieder.
+- **Beim Schließen gibt der Arm nach, nicht die Dose.** Bis etwa 1 mm Versatz weicht die Hand aus, und die Dose bleibt stehen. Bei 3 mm rutscht die Dose 0,6 mm und die Hand weicht 2,3 mm, bei 10 mm sind es 6,9 und 2,9 mm. Danach steht die Dose jedes Mal auf 0,03 mm in der Mitte. In der Regel-Attrappe rutscht immer die Dose.
+
+### Gleichtakt und Wanduhr
+
+- **Tempo:** Alle Läufe rechnen mit 0,996- bis 1,000-facher Echtzeit, mit MuJoCo genauso wie mit der Attrappe.
+- **Der Greifer-Treiber nach der Wanduhr stört hier nicht.** Ohne ROS mit gebremster Physik geprüft: Mit halber Geschwindigkeit findet er die Referenz, meldet „leer“, greift und merkt den Verlust. Mit 0,35- und 0,25-facher Echtzeit scheitert schon die Referenzfahrt: Er findet den Anschlag nicht rechtzeitig oder hält den langsam drehenden Servo für stehend. Auf einem Rechner, der weniger als etwa die halbe Echtzeit schafft, laufen die Greifabläufe mit MuJoCo also nicht. Die Regel-Attrappe hat diese Grenze nicht, ihr Greifer rechnet nach der Wanduhr.
+- **Lücken zwischen zwei Sollwerten:** meist unter 32 ms. In den Greifabläufen gab es je eine größere: 114 ms mit der Attrappe, 118 und 281 ms mit MuJoCo. Zwei davon lagen bei derselben Simulationszeit, 709,5 s, einmal mit und einmal ohne MuJoCo. Die Ursache ist offen. Der Treiber hält erst nach 500 ms an.
+
+### Abweichungen vom Konzept
+
+1. **Bei `sim` und `kalibrierung_sim` bleibt es beim Programm aus M1.** Das Konzept lässt `welt_node` mit `physik:=mujoco` starten, ohne die Startdateien zu unterscheiden. In diesen beiden steht kein Tisch vor dem Arm.
+2. **T12 ohne Tisch.** `ablauf_sim.py` lässt den Arm ohne Strom fallen und prüft, dass er danach frei hängt. Mit Tisch läge er auf der Platte. Der neue Schalter `tisch:=false` lässt ihn weg, wie es die Prüfszene der Planung schon kann. Körper des Roboters und Finger sind dabei.
+
+### Befunde
+
+- **Absturz beim Beenden, siehe M1.** Er trifft auch die Attrappe ohne MuJoCo, abgeschottet in 2 von 3 Versuchen (Exit −6). `attrappe_mujoco` und `welt_mujoco` beenden sich jetzt selbst, sobald alles aufgeräumt ist, auch wenn Strg+C zweimal kommt, wie von der Startdatei. Übrig bleibt eine Meldung aus dem Busfaden von `fake_bus_node.py`: `bus_executor.spin()` fängt dort `ExternalShutdownException` nicht ab. Die Fäden dieser Datei fasst dieser Auftrag nicht an.
+- **Die Zufallsplanung kann einen Ablauf scheitern lassen, mit beiden Physiken.**
+  - OMPL sucht eine Bahn, MoveIt prüft sie danach feiner und verwirft sie, wenn ein Zwischenpunkt den Tisch streift. Dann versucht es der Planer neu, höchstens dreimal (`OMPL_ATTEMPTS`).
+  - Gezählt über acht Läufe: mit der Attrappe 20 von 105 Versuchen verworfen, mit MuJoCo 13 von 113. Dreimal hintereinander traf es bei beiden je eine Fahrt. Mit der Attrappe war es in der Griffkarte, dort nimmt der Planer einfach die nächste Greiflage.
+  - Ein Ablauf mit 25 solchen Fahrten dürfte daran in etwa 5 bis 20 % der Fälle scheitern. Vorschlag: OMPL feiner prüfen lassen (`longest_valid_segment_fraction`) oder mehr Versuche. Die MoveIt-Konfiguration ändert dieser Auftrag nicht.
+
+### Offene Punkte
+
+- Aus M1 sind die Zustimmung zu T4 und der Vorschlag zu `grasp_point` noch offen.
+- Nächste Stufe: M4, die kurze Studie zu Greifkraft, Rutschgrenze, Reibwert und Masse, und der Abschluss des Berichts.
+
+### Frage an die Person
+
+Darf `mujoco/m3-ablaeufe` nach `main`, als Vorspulen ohne Zusammenführungscommit?
