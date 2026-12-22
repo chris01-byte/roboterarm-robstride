@@ -412,20 +412,38 @@ def test_servo_commands_can_only_read(art):
 
 # ---- Anschluss -------------------------------------------------------------------------------------------------------
 
-def test_adapters_are_told_apart(monkeypatch):
-    def port(device, vid, location=None, product='USB'):
-        return SimpleNamespace(device=device, vid=vid, location=location, product=product)
-    # wie am Mac: zwei Treiber melden dasselbe Board an, dazu der U2D2 und ein Anschluss ohne USB
-    ports = [port('/dev/cu.wchusbserial1410', 0x1A86, '20-1'), port('/dev/cu.usbserial-1410', 0x1A86, '20-1'),
-             port('/dev/cu.usbserial-FT1', 0x0403, '20-2'), port('/dev/cu.Bluetooth-Incoming-Port', None)]
+def port(device, vid, pid=None, location=None, product='USB'):
+    return SimpleNamespace(device=device, vid=vid, pid=pid, location=location, product=product)
+
+
+BOARD_PORT = port('/dev/cu.usbserial-1410', 0x1A86, 0x7523, '20-1')
+WAVESHARE = port('/dev/cu.usbmodem575E0031751', 0x1A86, 0x55D3, '20-3')
+U2D2 = port('/dev/cu.usbserial-FT1', 0x0403, 0x6014, '20-2')
+
+
+@pytest.mark.parametrize('servo_port', [WAVESHARE, U2D2])
+def test_adapters_are_told_apart(monkeypatch, servo_port):
+    # wie am Mac: zwei Treiber melden dasselbe Board an, dazu der Adapter des Servos und ein Anschluss ohne USB
+    ports = [servo_port, port('/dev/cu.wchusbserial1410', 0x1A86, 0x7523, '20-1'), BOARD_PORT,
+             port('/dev/cu.Bluetooth-Incoming-Port', None)]
     monkeypatch.setattr(anschluss.list_ports, 'comports', lambda: ports)
-    liste = anschluss.gefunden()
-    assert [g for g, _, _ in liste] == ['/dev/cu.usbserial-1410', '/dev/cu.usbserial-FT1']
-    assert anschluss.suche(anschluss.BOARD_CHIPS, 'Board') == '/dev/cu.usbserial-1410'
-    assert anschluss.suche(anschluss.SERVO_CHIPS, 'U2D2') == '/dev/cu.usbserial-FT1'
-    for falsch, meldung in ((liste[1:], 'nicht gefunden'), (liste[:1] * 2, 'Mehrere'), ([], 'kein USB')):
-        with pytest.raises(anschluss.AnschlussFehler, match=meldung):
-            anschluss.suche(anschluss.BOARD_CHIPS, 'Board', falsch)
+    assert len(anschluss.gefunden()) == 2
+    assert anschluss.suche(anschluss.BOARD_CHIPS, 'Board') == BOARD_PORT.device
+    assert anschluss.suche(anschluss.SERVO_CHIPS, 'Adapter') == servo_port.device
+
+
+@pytest.mark.parametrize('ports, meldung', [([], 'kein USB'), ([WAVESHARE], 'nicht gefunden'), ([U2D2], 'nicht gefunden'),
+                                            ([BOARD_PORT, port('/dev/cu.usbserial-1420', 0x1A86, 0x7523, '20-4')], 'Mehrere')])
+def test_the_motor_program_never_takes_another_adapter(monkeypatch, ports, meldung):
+    monkeypatch.setattr(anschluss.list_ports, 'comports', lambda: ports)
+    with pytest.raises(anschluss.AnschlussFehler, match=meldung):
+        anschluss.suche(anschluss.BOARD_CHIPS, 'Board')
+
+
+def test_the_servo_program_never_takes_the_motor_board(monkeypatch):
+    monkeypatch.setattr(anschluss.list_ports, 'comports', lambda: [BOARD_PORT])
+    with pytest.raises(anschluss.AnschlussFehler, match='nicht gefunden'):
+        anschluss.suche(anschluss.SERVO_CHIPS, 'Adapter')
 
 
 @pytest.mark.parametrize('nummer, meldung', [(errno.EACCES, 'dialout'), (errno.EBUSY, 'belegt'), (errno.EAGAIN, 'belegt'),

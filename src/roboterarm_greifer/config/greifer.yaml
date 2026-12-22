@@ -3,7 +3,8 @@
 # Was hier nicht steht, nimmt homemy_gripper aus seinen Vorgaben (GripperConfig).
 
 servo:
-  geraet: /dev/ttyUSB0       # U2D2 oder OpenRB-150. In der Simulation setzt die Startdatei den Pfad der Attrappe.
+  geraet: /dev/ttyACM0       # Waveshare Bus Servo Adapter (A). /dev/ttyUSB0 wäre das RobStride-Board.
+                             # In der Simulation setzt die Startdatei den Pfad der Attrappe.
   baud: 57600                # Werkseinstellung des XL330
   id: 1
   richtung: 1                # +1: positive Servo-Drehung schließt. Am echten Greifer in G2 bestimmen.

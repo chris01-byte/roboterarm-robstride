@@ -41,7 +41,15 @@ Bewegt sich der Motor von selbst, Netzteil ausschalten.
 
 ## Servo Dynamixel XL330
 
-**Der Servo verträgt höchstens 6 V.** Am besten kommt er deshalb vor den Motoren dran: Am Netzteil 5,0 V und 0,5 A einstellen, nachmessen, dann erst den Servo anstecken. Nach einem RobStride-Motor steht das Netzteil noch auf 26 V. Der U2D2 selbst gibt keinen Strom ab.
+**Der Servo verträgt höchstens 6 V.** Nach einem RobStride-Motor steht das Netzteil noch auf 26 V: erst umstellen und nachmessen, dann den Servo anstecken.
+
+| Teil | So |
+| --- | --- |
+| Netzteil | 5,0 V, auf 0,5 A begrenzt |
+| Adapter | Waveshare Bus Servo Adapter (A), Artikel 25514. Beide Jumper auf B (USB). Die 5 V an die Schraubklemme, er reicht sie direkt an den Servo weiter. Angegeben sind 9 bis 12,6 V, laut Hersteller gehen auch 5 V |
+| Servokabel | Am Adapter steht D, V, G für Daten, Plus und Minus. Am Servo ist Pin 1 Minus, Pin 2 Plus, Pin 3 Daten. Am freien Kabelende nachmessen, bevor der Servo dranhängt |
+
+Ein U2D2 oder ein OpenRB-150 geht auch.
 
 ```bash
 python3 tools/tischtest xl330
@@ -80,7 +88,7 @@ pytest tools/tischtest/test
 
 ## Grenzen
 
-- Am echten Motor und mit dem echten Board noch nicht gelaufen. Das Format des Boards stammt aus den Handbüchern von RS00 und RS02, die Baudrate 921600 aus dem offenen Treiber `robstride` 0.3.6.
+- Am echten Motor, mit dem echten Board und mit dem Waveshare-Adapter noch nicht gelaufen. Dass der Adapter mit dem XL330-M077 bei 5 V läuft, zeigt das Projekt `low_cost_robot` von Alexander Koch. Das Format des Boards stammt aus den Handbüchern von RS00 und RS02, die Baudrate 921600 aus dem offenen Treiber `robstride` 0.3.6.
 - Ob der Motor die Rohwerte ab 0x2000 und 0x3000 über die Leseanfrage herausgibt, steht nicht im Handbuch. Zwei offene Treiber lesen dort einzelne Werte. Fehlen sie, kommen sie über „Export“ aus dem RobStride-Programm.
 - Ein Motor, der auf CANopen oder das MIT-Protokoll umgestellt wurde, antwortet nicht.
 - Geprüft unter Linux mit Python 3.9 (wie am Mac) und 3.14. Auf einem Mac ist es noch nicht gelaufen; den USB-Zugriff macht dort wie unter Linux pyserial 3.5.

@@ -13,6 +13,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
 - Die OAK findet, die Gemini greift. Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini sucht nicht, sie misst an dieser Stelle nach und führt den Griff. In Abschnitt C wird die Stelle von Hand gemeldet.
 - Der Greifer-Treiber ist `homemy_gripper` aus dem HomeMy-Repo (Entscheidung des Besitzers vom 20.12.2026), übernommen nach [`src/homemy_gripper`](src/homemy_gripper/HERKUNFT.md). Er erkennt gegriffen, leer, verloren und Fehler aus Lage und Strom des Servos, ohne zusätzlichen Sensor, und schätzt die Kraft je Finger. Dieses Repo bindet ihn an: Modellprüfung, Bus-Watchdog 0,5 s, Knoten `greifer`. Nach dem Griff sinkt der Strom auf 0,15 A, die Spindel hält. Verträge: [`contracts/zustaende.md`](contracts/zustaende.md), Abschnitt Greifer, und im HomeMy-Repo `contracts/hardware/gripper-force-feedback.md` mit den Stufen G0 bis G5.
+- Adapter des Greifers ist der Waveshare Bus Servo Adapter (A), Artikel 25514, einer je Arm (Entscheidung vom 22.12.2026, der U2D2 war zu teuer). Er reicht die Spannung direkt an den Servo weiter, also immer 5 V. Unter Linux heißt er `/dev/ttyACM*` (`1a86:55d3`), das RobStride-Board `/dev/ttyUSB*` (`1a86:7523`). Mit dem XL330 hier noch nicht geprüft, das folgt mit G1.
 - Nachmessen über die Oberseite des Gegenstands, nach einem Suchblick aus 26 bis 32 cm und einem näheren Blick aus 18 bis 22 cm. Rechenweg: [`src/roboterarm_nachmessen`](src/roboterarm_nachmessen/README.md).
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
@@ -79,7 +80,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 3. Kontaktphysik mit MuJoCo nach [`docs/mujoco_konzept.md`](docs/mujoco_konzept.md), durch einen zweiten Agenten auf dem Linux-PC.
 4. A4 am echten Motor ohne Bewegung, nach A2: Der Wächter lässt einen Freigabebefehl ohne `arm/freigeben` nicht zum Motor. `limit_torque` schreiben und zurücklesen, nach Aus- und Einschalten wieder lesen, und prüfen, dass der Motor danach weiter dem Treiber antwortet.
 5. A3 am gebauten Arm: ohne Strom von Hand bewegen, mit dem Lesewerkzeug die Winkel ablesen, Bild und Arm vergleichen, die Berührwinkel von J4 und J6 nachmessen.
-6. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, mit `python3 tools/tischtest xl330` am U2D2: Modell, Spannung, Temperatur, Fehler. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
+6. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, mit `python3 tools/tischtest xl330` am Waveshare-Adapter: Modell, Spannung, Temperatur, Fehler. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
 7. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

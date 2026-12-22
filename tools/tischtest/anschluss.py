@@ -6,9 +6,11 @@ import time
 import serial
 from serial.tools import list_ports
 
-# USB-Hersteller des Chips im Adapter
-BOARD_CHIPS = {0x1A86}                      # CH340: RobStride-Board
-SERVO_CHIPS = {0x0403, 0x2F5D}              # FTDI: U2D2; ROBOTIS: OpenRB-150
+# USB-Kennung des Chips im Adapter: (Hersteller, Produkt). None: jedes Produkt dieses Herstellers.
+# Das RobStride-Board und der Waveshare-Adapter haben denselben Hersteller, WCH.
+BOARD_CHIPS = {(0x1A86, 0x7523)}            # CH340: RobStride-Board
+SERVO_CHIPS = {(0x1A86, 0x55D3),            # CH343: Waveshare Bus Servo Adapter (A)
+               (0x0403, None), (0x2F5D, None)}      # FTDI: U2D2; ROBOTIS: OpenRB-150
 
 
 class AnschlussFehler(Exception):
@@ -63,18 +65,18 @@ class Anschluss:
 
 
 def gefunden():
-    """Alle USB-Seriell-Adapter: [(Gerät, Hersteller, Name)]. Jeder nur einmal, auch wenn ihn am Mac zwei Treiber anmelden."""
+    """Alle USB-Seriell-Adapter: [(Gerät, Kennung, Name)]. Jeder nur einmal, auch wenn ihn am Mac zwei Treiber anmelden."""
     adapter = {}
     for a in sorted(list_ports.comports(), key=lambda a: a.device):
         if a.vid is not None:
-            adapter.setdefault(a.location or a.device, (a.device, a.vid, a.product or 'USB-Seriell'))
+            adapter.setdefault(a.location or a.device, (a.device, (a.vid, a.pid), a.product or 'USB-Seriell'))
     return list(adapter.values())
 
 
 def suche(chips, was, liste=None):
     """Das eine Gerät mit passendem Chip. Sonst eine Meldung, was steckt."""
     liste = gefunden() if liste is None else liste
-    passend = [g for g, chip, _ in liste if chip in chips]
+    passend = [g for g, (vid, pid), _ in liste if (vid, pid) in chips or (vid, None) in chips]
     if len(passend) == 1:
         return passend[0]
     if not liste:

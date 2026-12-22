@@ -85,7 +85,7 @@ def main(argv=None, dialog=None):
         datei.write_text(json.dumps(inhalt, ensure_ascii=False, indent=1), encoding='utf-8')
     try:
         if args.geraet == 'xl330':
-            geraet = args.anschluss or a.suche(a.SERVO_CHIPS, 'U2D2 für den Servo')
+            geraet = args.anschluss or a.suche(a.SERVO_CHIPS, 'Adapter für den Servo')
             ergebnis = s.ablauf(geraet, dialog, sichern, args.kurz)
         else:
             def oeffnen():
