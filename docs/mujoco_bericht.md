@@ -422,7 +422,7 @@ Dauer der Läufe ohne `physik`: `sim` 106 s, `lesen` 13 s, `planung` 250 s, `nac
 
 - **Tempo:** Alle Läufe rechnen mit 0,996- bis 1,000-facher Echtzeit, mit MuJoCo genauso wie mit der Attrappe.
 - **Der Greifer-Treiber nach der Wanduhr stört hier nicht.** Ohne ROS mit gebremster Physik geprüft: Mit halber Geschwindigkeit findet er die Referenz, meldet „leer“, greift und merkt den Verlust. Mit 0,35- und 0,25-facher Echtzeit scheitert schon die Referenzfahrt: Er findet den Anschlag nicht rechtzeitig oder hält den langsam drehenden Servo für stehend. Auf einem Rechner, der weniger als etwa die halbe Echtzeit schafft, laufen die Greifabläufe mit MuJoCo also nicht. Die Regel-Attrappe hat diese Grenze nicht, ihr Greifer rechnet nach der Wanduhr.
-- **Lücken zwischen zwei Sollwerten:** meist unter 32 ms. In den Greifabläufen gab es je eine größere: 114 ms mit der Attrappe, 118 und 281 ms mit MuJoCo. Zwei davon lagen bei derselben Simulationszeit, 709,5 s, einmal mit und einmal ohne MuJoCo. Die Ursache ist offen. Der Treiber hält erst nach 500 ms an.
+- **Lücken zwischen zwei Sollwerten:** meist unter 32 ms. In den Greifabläufen gab es je eine größere: 114 ms mit der Attrappe, 118 und 281 ms mit MuJoCo. Zwei davon lagen bei derselben Simulationszeit, 709,5 s, einmal mit und einmal ohne MuJoCo. Der Treiber hält erst nach 500 ms an. *Ursache in M4 gefunden: ein Rundungsfehler der Simulationsuhr, siehe dort. Am Roboter gibt es ihn nicht.*
 
 ### Abweichungen vom Konzept
 
@@ -524,6 +524,15 @@ Bei der Studie fiel auf, dass Gegenstände beim Tragen im Griff wandern, auch mi
 - **Jetzt:** 2 ms an den Pads, der kleinste Wert, den das Konzept bei 1 ms Zeitschritt erlaubt. Es bleiben 0,2 bis 0,3 mm in 9 s. Bei langem Tragen ist das im Kopf zu behalten.
 - **Geprüft:** T6 bis T11 bestehen damit. `ablauf_greifen.py` mit `physik:=mujoco`: wieder 10 von 10 Griffen und beide Fehlerfälle. Nach dem Absetzen steht die Dose jetzt im Mittel 0,46 mm neben ihrem alten Platz, vorher waren es 0,82 mm.
 
+### Die Lücke bei 709,5 s kommt von der Simulationsuhr
+
+In jedem Greifablauf blieb einmal für rund 115 ms der Sollwert aus, immer bei 709,5 s Simulationszeit und mit beiden Physiken.
+
+- **Ursache:** `fake_bus_node.py` zählt die Zeit als Kommazahl in Schritten von 0,01 s hoch. Die Rundungsfehler summieren sich, und nach 709,33 s geht der Zeitstempel auf `/clock` zum ersten Mal 1 ns nach. ros2_control wartet auf den genauen Zeitpunkt und lässt diesen Takt aus. Die Attrappe wartet dann 0,1 s vergeblich auf die Sollwerte und rechnet weiter. Danach ist alles wieder normal.
+- **Beleg:** Die Lücke kommt auch, wenn der Arm nur hält. Beginnt die Uhr bei 680 s, kommt sie nach 29,5 s. Zählt die Uhr ganze Schritte, bleibt sie aus, die längste Pause ist dann 21 ms. Speicherbereinigung (höchstens 19 ms) und wachsender Speicher scheiden aus.
+- **Bedeutung:** Nur die Simulation ist betroffen und nur Läufe über 11 Minuten 49 Sekunden. Am Roboter läuft die echte Uhr.
+- Die 281 ms im ersten Greifablauf passen zum Freigeben der Motoren. Dort gab es im Haltelauf eine Lücke von 343 ms.
+
 ### Empfehlungen
 
 | Wert | heute | Vermerk | Empfehlung |
@@ -552,7 +561,7 @@ Was am echten Greifer zu messen ist, immer mit einer anwesenden Person:
 - **Die Zufallsplanung** lässt gelegentlich einen Ablauf scheitern, mit beiden Physiken (M3).
 - **Der Busfaden von `fake_bus_node.py`** meldet beim Beenden eine nicht abgefangene Ausnahme, und die Attrappe endet dabei oft mit Exit −6 (M3).
 - **`test_greifer.py` fällt unter Last selten aus:** Treiber und Attrappe teilen sich dort einen Prozess, und dem Treiber fehlt dann eine Antwort innerhalb von 35 ms. Gesehen einmal in etwa zehn vollen Durchgängen. In `test_greifen.py` war es genauso, dort läuft die Welt jetzt in einem eigenen Prozess, seitdem 36 von 36 Läufen bestanden, 24 davon unter Volllast. Vorschlag: dort ebenso.
-- **Lücken von über 100 ms** zwischen zwei Sollwerten, einmal je Greifablauf, mit beiden Physiken (M3). Am Roboter wäre das ein spürbarer Ruck. Die Ursache ist zu suchen, bevor A5 beginnt.
+- **Die Simulationsuhr im Gleichtakt** geht nach 709,33 s um 1 ns nach, siehe oben. Vorschlag: In `fake_bus_node.py` gibt `jetzt_ns()` ganze Schritte zurück, `int(round(self.sim_time / self.dt)) * int(round(self.dt * 1e9))`. Das ist geprüft, aber nicht eingebaut: Den Taktgeber fasst dieser Auftrag nicht an.
 
 ### Frage an die Person
 
