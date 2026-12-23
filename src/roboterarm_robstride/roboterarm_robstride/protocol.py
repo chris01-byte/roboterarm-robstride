@@ -75,6 +75,7 @@ PARAM_ZERO_STA = 0x7029
 WATCHDOG_TICKS_PER_SECOND = 20000
 
 BROADCAST_REPLY = 0xFE
+SAVE_DATA = bytes(range(1, 9))      # the motor stores its settings only with exactly these bytes
 
 
 @dataclass(frozen=True)
@@ -198,6 +199,17 @@ def make_set_zero(motor_id, host_id):
     return Frame(_id(TYPE_SET_ZERO, host_id, motor_id), bytes([1]) + bytes(7))
 
 
+def make_set_can_id(motor_id, host_id, new_id):
+    """Takes effect at once. The motor answers from its new number, like to make_get_id."""
+    return Frame(_id(TYPE_SET_CAN_ID, new_id << 8 | host_id, motor_id))
+
+
+def make_save(motor_id, host_id):
+    """Store the settings so that they survive without power. In old manuals type 22 sets the baud rate instead;
+    these bytes then ask for 1 Mbit/s, the factory value."""
+    return Frame(_id(TYPE_SAVE, host_id, motor_id), SAVE_DATA)
+
+
 def make_motion(motor_id, profile, position, velocity, torque, kp, kd):
     area = encode_u16(torque, -profile.torque, profile.torque)
     data = struct.pack('>HHHH',
@@ -247,6 +259,11 @@ def decode_feedback(frame, profile):
 def make_param_reply(motor_id, host_id, index, value):
     return Frame(_id(TYPE_READ_PARAM, motor_id, host_id),
                  struct.pack('<H', index) + bytes(2) + param_pack(index, value))
+
+
+def make_param_refusal(motor_id, host_id, index):
+    """Reply of a motor that does not know a parameter: status 1 in bits 16 to 23."""
+    return Frame(_id(TYPE_READ_PARAM, 1 << 8 | motor_id, host_id), struct.pack('<H', index) + bytes(6))
 
 
 def decode_param_reply(frame):

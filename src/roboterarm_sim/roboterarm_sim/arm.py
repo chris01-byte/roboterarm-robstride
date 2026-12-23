@@ -97,7 +97,7 @@ class FakeArm:
     def count_like_factory(self, on):
         """From the next power-on the motors count 0 to 360 degrees as delivered, or -180 to 180 as set up."""
         for motor in self.motors:
-            motor.zero_sta = 0 if on else 1
+            motor.stored[p.PARAM_ZERO_STA] = 0 if on else 1
 
     def set_fault(self, joint_name, bits):
         self.motors[[j.name for j in self.joints].index(joint_name)].set_fault(bits)

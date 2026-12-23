@@ -6,10 +6,11 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 
 ## Was die Attrappe kann
 
-- Sie beantwortet die Nachrichten des Treibers und des Lesewerkzeugs: Freigabe, Halt, Sollwert, Werte lesen und schreiben, Nullpunkt, Kennung.
+- Sie beantwortet die Nachrichten des Treibers und des Lesewerkzeugs: Freigabe, Halt, Sollwert, Werte lesen und schreiben, Nullpunkt, Kennung, CAN-Nummer, Speichern.
 - Sie kennt Reset und Run. Ohne Freigabe wirkt kein Sollwert.
 - Sie hat die Überwachung des Motors: Ohne Sollwert geht er nach der eingestellten Zeit in Reset.
 - Sie rechnet je Gelenk Schwerkraft, Reibung, Trägheit und Anschläge. Ohne Freigabe sackt der Arm in die Hängestellung.
+- Nummer, Nullpunkt und geschriebene Werte überstehen einen Stromausfall nur, wenn sie vorher gespeichert wurden.
 - Ohne Strom vergisst sie ihre Umdrehungen. Danach zählt sie von −180 bis 180° (`zero_sta` 1 in `sim.yaml`), nach `sim/werkszaehlung` wie ab Werk von 0 bis 360°.
 - Am Prüfstand lassen sich Motorstrom und Busleitung trennen, Fehler setzen und eine Nutzlast anhängen.
 
@@ -53,7 +54,7 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 | Annahme | Klärung |
 | --- | --- |
 | Mit gesetztem Fehler lässt sich der Motor nicht freigeben. | A4 |
-| Geschriebene Werte gehen beim Ausschalten verloren, die Überwachung ist danach wieder aus. | A2 |
+| Nummer, Nullpunkt und geschriebene Werte gehen beim Ausschalten verloren, wenn sie nicht gespeichert sind. Die Überwachung ist danach wieder aus. | beim Einrichten |
 | Der Motor kennt nach dem Einschalten seinen Winkel innerhalb einer Umdrehung, vergisst ganze Umdrehungen und zählt so, wie `zero_sta` es sagt. | A2, das ist dort die Hauptfrage |
 
 ## Prüfstand

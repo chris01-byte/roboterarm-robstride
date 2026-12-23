@@ -146,6 +146,30 @@ def test_set_zero_and_id():
     assert p.decode_id_reply(m.handle(p.make_get_id(1, HOST), 0.0)[0])[0] == 1
 
 
+@pytest.mark.parametrize('data, stored', [(p.SAVE_DATA, True), (bytes(8), False), (None, False)])
+def test_settings_survive_without_power_only_after_saving(data, stored):
+    m = FakeMotor(127, RS02, unique_id=99, zero_sta=0)
+    m.position = 0.5
+    m.handle(p.make_set_zero(127, HOST), 0.0)
+    m.handle(p.make_write_param(127, HOST, p.PARAM_ZERO_STA, 1), 0.0)
+    m.handle(p.make_write_param(127, HOST, p.PARAM_LIMIT_TORQUE, 4.0), 0.0)
+    answer, = m.handle(p.make_set_can_id(127, HOST, 2), 0.0)
+    assert p.decode_id_reply(answer) == (2, 99) and m.handle(p.make_get_id(127, HOST), 0.0) == []
+    if data is not None:
+        m.handle(p.Frame(p.make_save(2, HOST).can_id, data), 0.0)
+    m.set_power(False)
+    m.set_power(True)
+    assert (m.can_id, m.params[p.PARAM_ZERO_STA], m.params[p.PARAM_LIMIT_TORQUE]) == \
+        ((2, 1, 4.0) if stored else (127, 0, 17.0))
+    assert m.reported_position == pytest.approx(0.0 if stored else 0.5)
+
+
+def test_an_unknown_parameter_is_refused():
+    m = FakeMotor(1, RS02)
+    answer, = m.handle(p.make_read_param(1, HOST, 0x2005), 0.0)
+    assert p.decode_param_reply(answer) is None and answer.area >> 8 == 1 and answer.area & 0xFF == 1
+
+
 @pytest.mark.parametrize('zero_sta, expected', [(1, -2.5), (0, 357.5)])
 def test_after_power_on_the_motor_knows_only_the_angle_within_one_turn(zero_sta, expected):
     m = FakeMotor(2, RS02, zero_sta=zero_sta)

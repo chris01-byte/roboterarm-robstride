@@ -19,6 +19,8 @@ def test_id_layout():
     assert p.make_stop(5, 0xFD).can_id == 0x0400FD05 and p.make_stop(5, 0xFD).data == bytes(8)
     assert p.make_stop(5, 0xFD, clear_fault=True).data[0] == 1
     assert p.make_set_zero(5, 0xFD).can_id == 0x0600FD05 and p.make_set_zero(5, 0xFD).data[0] == 1
+    assert p.make_set_can_id(127, 0xFD, 2) == p.Frame(0x0702FD7F)
+    assert p.make_save(2, 0xFD) == p.Frame(0x1600FD02, bytes.fromhex('0102030405060708'))
     assert p.make_get_id(5, 0xFD).can_id == 0x0000FD05
 
 

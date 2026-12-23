@@ -7,9 +7,12 @@ After power-on it knows its angle only within one turn, like the real one, and c
 Where that turn begins is zero_sta: 0 (factory) 0 to 360 degrees, 1 -180 to 180 degrees.
 A new FakeMotor has had power since the arm hung at zero, so it still knows its turns.
 
+Number, zero and written parameters apply at once, but without power only what the save command stored survives.
+
 Assumptions that the manual does not settle and hardware has to confirm:
   - with a fault set the motor is in Reset and an enable frame does not start it
-  - written parameters are lost at power-off, the watchdog is then off again
+  - number, zero and written parameters are lost at power-off, the watchdog is then off again
+  - the save command stores all of them, also a lowered torque limit
   - only the operation control mode (run_mode 0) is modelled
   - zero_sta works as the manual describes it (A2 measures how the motor counts)
 """
@@ -29,9 +32,10 @@ class FakeMotor:
         self.position = 0.0        # motor output angle as the encoder sees it, rad
         self.velocity = 0.0
         self.torque = 0.0          # torque applied in the last physics step, Nm
-        self.zero = 0.0            # encoder angle that is reported as zero
         self.lost = 0.0            # whole turns the motor forgot when it was switched off, rad
-        self.zero_sta = zero_sta   # stored in the motor, takes effect at the next power-on
+        self.stored_id = can_id    # these three survive without power
+        self.stored_zero = 0.0     # encoder angle that is reported as zero
+        self.stored = {p.PARAM_CAN_TIMEOUT: 0, p.PARAM_LIMIT_TORQUE: profile.torque, p.PARAM_ZERO_STA: zero_sta}
         self.counts = {}
         self._reset_volatile()
 
@@ -41,8 +45,8 @@ class FakeMotor:
         self.command = None
         self.last_host = 0xFD
         self.last_command_time = 0.0
-        self.params = {p.PARAM_RUN_MODE: 0, p.PARAM_CAN_TIMEOUT: 0, p.PARAM_LIMIT_TORQUE: self.profile.torque,
-                       p.PARAM_ZERO_STA: self.zero_sta}
+        self.can_id, self.zero = self.stored_id, self.stored_zero
+        self.params = {p.PARAM_RUN_MODE: 0, **self.stored}
 
     # ---- what the test bench can do to the motor ---------------------------------------
 
@@ -50,7 +54,7 @@ class FakeMotor:
         if on and not self.powered:
             self._reset_volatile()
             turns = (self.position - self.zero) / math.tau
-            self.lost = math.tau * math.floor(turns + (0.5 if self.zero_sta else 0.0))
+            self.lost = math.tau * math.floor(turns + (0.5 if self.stored[p.PARAM_ZERO_STA] else 0.0))
         if not on:
             self.mode = p.MODE_RESET
             self.command = None
@@ -83,6 +87,8 @@ class FakeMotor:
             return [p.make_id_reply(self.can_id, self.unique_id)]
         if kind == p.TYPE_READ_PARAM:
             index = int.from_bytes(frame.data[:2], 'little')
+            if index not in p.PARAMS:
+                return [p.make_param_refusal(self.can_id, host, index)]
             return [p.make_param_reply(self.can_id, host, index, self._read(index))]
         if kind == p.TYPE_MOTION:
             if self.mode == p.MODE_RUN:
@@ -102,6 +108,13 @@ class FakeMotor:
                 self.faults = 0
         elif kind == p.TYPE_SET_ZERO:
             self.zero, self.lost = self.position, 0.0
+        elif kind == p.TYPE_SET_CAN_ID:
+            self.can_id = frame.area >> 8
+            return [p.make_id_reply(self.can_id, self.unique_id)]
+        elif kind == p.TYPE_SAVE:
+            if frame.data == p.SAVE_DATA:
+                self.stored_id, self.stored_zero = self.can_id, self.zero
+                self.stored = {index: self.params[index] for index in self.stored}
         elif kind == p.TYPE_WRITE_PARAM:
             index = int.from_bytes(frame.data[:2], 'little')
             if index in p.PARAMS and p.PARAMS[index][2]:
