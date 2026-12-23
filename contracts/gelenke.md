@@ -23,9 +23,18 @@ Die Nullstellung ist die Stellung, in der der Arm ohne Strom hängt und in der d
 
 So steht nichts seitlich über die Schulter hinaus, und der Roboter bleibt beim Fahren nicht an der Kamera hängen.
 
+### CAN-Nummern
+
+| Arm | J1 | J2 | J3 | J4 | J5 | J6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| rechts | 1 | 2 | 3 | 4 | 5 | 6 |
+| links, vorgeschlagen am 23.12.2026 | 11 | 12 | 13 | 14 | 15 | 16 |
+
+Am HomeMy sollen beide Arme an einem CAN-Bus hängen, dann darf keine Nummer doppelt sein. `motoren.yaml` beschreibt bisher nur den rechten Arm. Der linke braucht eine eigene Datei mit seinen Nummern und Drehrichtungen.
+
 ### Nullpunkt der Motoren
 
-Jeder Motor wird beim Einrichten in der Nullstellung auf null gesetzt, **nur J5 bei +90°** (Kamera vorn). Das steht als `position_offset` in `motoren.yaml` und geht an den Treiber. Nach dem Einschalten kennt ein Motor nur Winkel von −180° bis 180°. J5 dreht bis 200° und steht bei den Kamerablicken am Tisch bis 192°. Mit dem Nullpunkt in der Mitte seines Bereichs bleibt sein Winkel trotzdem eindeutig.
+Jeder Motor wird beim Einrichten in der Nullstellung auf null gesetzt, **nur J5 bei +90°** (Kamera vorn). Das macht [`tools/einrichten`](../tools/einrichten/README.md). Das steht als `position_offset` in `motoren.yaml` und geht an den Treiber. Nach dem Einschalten kennt ein Motor nur Winkel von −180° bis 180°. J5 dreht bis 200° und steht bei den Kamerablicken am Tisch bis 192°. Mit dem Nullpunkt in der Mitte seines Bereichs bleibt sein Winkel trotzdem eindeutig.
 
 Nach dem Einrichten mit dem Lesewerkzeug prüfen: Hängt der Arm mit der Kamera innen, melden alle sechs Gelenke etwa 0°. Wäre J5 versehentlich hängend genullt, meldete es 90°, und kein Programm würde das merken.
 

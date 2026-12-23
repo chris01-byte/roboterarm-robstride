@@ -52,6 +52,7 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `tools/nachmessen/` | Studie zur Genauigkeit des Nachmessens | vorhanden |
 | `tools/greifer/` | Suche nach einer Haltung zum Tragen am Tisch | vorhanden |
 | `tools/tischtest/` | Einzelnen Motor oder Servo am Tisch nur lesen, geführt und mit Auswertung (A2, G1) | vorhanden |
+| `tools/einrichten/` | Motoren einrichten: CAN-Nummer, Zählung, Drehrichtung, Nullpunkt, ohne Freigabe (A4, B1) | vorhanden |
 
 ## Einbinden in einen Roboter
 

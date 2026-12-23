@@ -9,9 +9,7 @@ Läuft unter macOS und Linux, ohne ROS. Braucht pyserial, in tischtest.pyz steck
 tools/tischtest/README.md
 """
 import argparse
-import json
 import sys
-import time
 from pathlib import Path
 
 HIER = Path(__file__).resolve().parent
@@ -26,40 +24,10 @@ except ImportError:
 import anschluss as a  # noqa: E402
 import motor as m  # noqa: E402
 import servo as s  # noqa: E402
+from dialog import Dialog, ablage, zeigen  # noqa: E402
 from roboterarm_robstride import usb_board  # noqa: E402
 
 GERAETE = {'rs02': 'Motor RS02', 'rs00': 'Motor RS00', 'xl330': 'Servo Dynamixel XL330'}
-MARKE = {'gut': '  ok   ', 'schlecht': ' FEHLER', 'offen': ' offen '}
-
-
-class Dialog:
-    """Gespräch mit der Person am Tisch."""
-
-    def sagen(self, text=''):
-        print(text, flush=True)
-
-    def weiter(self, text):
-        input(f'{text} [Enter] ')
-
-    def frage(self, text, antworten):
-        while (antwort := input(f'{text} ').strip().lower()) not in tuple(antworten):
-            print('Bitte ' + ' oder '.join(antworten) + ' eingeben.')
-        return antwort
-
-    def drehen(self, text, soll, ein=False):
-        self.weiter(text)
-
-    def ausschalten(self, text):
-        self.sagen(text)
-
-
-def als_json(wert):
-    """Rohbytes als Hex, Nummern der Werte als 0x...."""
-    if isinstance(wert, dict):
-        return {f'0x{k:04X}' if isinstance(k, int) else k: als_json(v) for k, v in wert.items()}
-    if isinstance(wert, (list, tuple)):
-        return [als_json(v) for v in wert]
-    return wert.hex() if isinstance(wert, bytes) else wert
 
 
 def main(argv=None, dialog=None):
@@ -77,12 +45,7 @@ def main(argv=None, dialog=None):
             dialog.sagen(f'  {nr}  {GERAETE[name]}')
         args.geraet = namen[int(dialog.frage('Was ist angeschlossen? Nummer:', '123')) - 1]
         dialog.sagen()
-    datei = args.ordner / f'{time.strftime("%Y-%m-%d_%H%M%S")}_{args.geraet}.json'
-
-    def sichern(ergebnis):
-        args.ordner.mkdir(parents=True, exist_ok=True)
-        inhalt = {'geraet': args.geraet, 'zeit': time.strftime('%Y-%m-%dT%H:%M:%S%z'), **als_json(ergebnis)}
-        datei.write_text(json.dumps(inhalt, ensure_ascii=False, indent=1), encoding='utf-8')
+    datei, sichern = ablage(args.ordner, args.geraet, geraet=args.geraet)
     try:
         if args.geraet == 'xl330':
             geraet = args.anschluss or a.suche(a.SERVO_CHIPS, 'Adapter für den Servo')
@@ -106,12 +69,10 @@ def main(argv=None, dialog=None):
         if datei.exists():
             dialog.sagen(f'Bis hier gesichert: {datei}')
         return 1
-    dialog.sagen(f'\nErgebnis {GERAETE[args.geraet]}')
-    for name, text, urteil in ergebnis['zeilen']:
-        dialog.sagen(f'[{MARKE[urteil]}] {name} {text}' if name.endswith('?') else f'[{MARKE[urteil]}] {name}: {text}')
+    gut = zeigen(dialog, GERAETE[args.geraet], ergebnis['zeilen'])
     dialog.sagen(f'\nGespeichert: {datei}\nSchick Claude diese Datei.')
     dialog.sagen(s.NACHHER if args.geraet == 'xl330' else 'Schalte jetzt das Netzteil aus.')
-    return 1 if any(urteil == 'schlecht' for *_, urteil in ergebnis['zeilen']) else 0
+    return 0 if gut else 1
 
 
 if __name__ == '__main__':

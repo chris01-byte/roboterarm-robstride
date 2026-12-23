@@ -52,16 +52,28 @@ def rest(grad):
 class Motor:
     """Ein Motor am RobStride-Board. Kann nur fragen."""
 
-    def __init__(self, oeffnen, frist=0.1):
-        self.oeffnen, self.frist = oeffnen, frist
+    def __init__(self, oeffnen, frist=0.1, absender=ABSENDER, sperre=ReadOnlyGate):
+        self.oeffnen, self.frist, self.absender = oeffnen, frist, absender
         self.nummer = self.kennung = None
         self.unverlangt = {}                # Nachrichten, nach denen niemand gefragt hat: Typ -> Daten
-        self.sperre = ReadOnlyGate(lambda rahmen: self.anschluss.senden(usb_board.pack(rahmen)))
+        self.sperre = sperre(lambda rahmen: self.anschluss.senden(usb_board.pack(rahmen)))
         self.anschluss, self.entpacker = oeffnen(), usb_board.Unpacker()
 
     def neu_verbinden(self):
         self.anschluss.schliessen()
         self.anschluss, self.entpacker = self.oeffnen(), usb_board.Unpacker()
+
+    def sicher(self, frage):
+        """Das Ergebnis von frage(). None, wenn die Verbindung weg ist; dann wird sie neu gesucht."""
+        try:
+            return frage()
+        except AnschlussFehler:
+            try:
+                time.sleep(0.5)
+                self.neu_verbinden()
+            except AnschlussFehler:
+                pass
+            return None
 
     def _rahmen(self, frist):
         ende = time.monotonic() + frist
@@ -71,13 +83,13 @@ class Motor:
     def _kennungen(self, frist):
         """Antworten auf „Wer bist du?“. Laut Handbuch gehen sie an 0xFE; hier zählt nur, dass sie ein Motor schickt."""
         return {(r.area & 0xFF, int.from_bytes(r.data, 'little')) for r in self._rahmen(frist)
-                if r.type == p.TYPE_GET_ID and r.area & 0xFF != ABSENDER}
+                if r.type == p.TYPE_GET_ID and r.area & 0xFF != self.absender}
 
     def suchen(self, nummern=range(128), pause=0.004):
         """Fragt jede CAN-Nummer nach ihrer Kennung: {(Nummer, Kennung)}."""
         da = set()
         for nummer in nummern:
-            self.sperre.send(p.make_get_id(nummer, ABSENDER))
+            self.sperre.send(p.make_get_id(nummer, self.absender))
             da |= self._kennungen(pause)
         return da | self._kennungen(self.frist)
 
@@ -87,9 +99,9 @@ class Motor:
     def fragen(self, index, versuche=3):
         """Die vier Rohbytes eines Werts. None: Der Motor kennt ihn nicht. KeineAntwort: Er schweigt."""
         for _ in range(versuche):
-            self.sperre.send(p.make_read_param(self.nummer, ABSENDER, index))
+            self.sperre.send(p.make_read_param(self.nummer, self.absender, index))
             for r in self._rahmen(self.frist):
-                if r.type == p.TYPE_READ_PARAM and r.destination == ABSENDER and r.area & 0xFF == self.nummer:
+                if r.type == p.TYPE_READ_PARAM and r.destination == self.absender and r.area & 0xFF == self.nummer:
                     if r.data[:2] == struct.pack('<H', index):
                         return None if r.area >> 8 else r.data[4:]
                 elif r.type != p.TYPE_GET_ID:
@@ -126,6 +138,12 @@ class Motor:
         zeiten.sort()
         return {'meist': statistics.median(zeiten), 'fast_immer': zeiten[int(0.99 * len(zeiten))],
                 'hoechstens': zeiten[-1], 'verloren': anzahl - len(zeiten)}
+
+    def frist_anpassen(self):
+        """Misst die Antwortzeit und wartet danach nur noch dreimal so lange wie nötig."""
+        zeit = self.antwortzeit()
+        self.frist = min(0.1, max(0.02, 3 * zeit['fast_immer'] / 1000))
+        return zeit
 
     def halt(self, name, soll, indizes, anzahl=12):
         """Winkel im Stillstand und alle Rohwerte. None, wenn sich der Abtrieb dabei bewegt."""
@@ -328,15 +346,7 @@ def _warte(motor, dialog, da, geduld=30.0):
     """Wartet, bis der Motor antwortet (da) oder schweigt. Wird das USB-Kabel neu gesteckt, geht es weiter."""
     bis, folge = time.monotonic() + geduld, 0
     while folge < 3:
-        try:
-            antwort = motor.antwortet()
-        except AnschlussFehler:
-            antwort = False
-            try:
-                time.sleep(0.5)
-                motor.neu_verbinden()
-            except AnschlussFehler:
-                pass
+        antwort = bool(motor.sicher(motor.antwortet))
         folge = folge + 1 if antwort == da else 0
         if time.monotonic() > bis:
             dialog.sagen(STUMM if da else '      Der Motor antwortet noch. Ist das Netzteil aus?')
@@ -359,9 +369,8 @@ def ablauf(motor, modell, dialog, sichern, kurz=False):
         raise AnschlussFehler(f'Es antworten {len(da)} Motoren. Lass nur einen am Board und starte neu.')
     (motor.nummer, motor.kennung), = da
     dialog.sagen(f'\nMotor gefunden: CAN-Nummer {motor.nummer}, Kennung {motor.kennung:016X}')
-    zeit = motor.antwortzeit()
+    zeit = motor.frist_anpassen()
     dialog.sagen(f'Antwortzeit: meist {zahl(zeit["meist"])} ms, höchstens {zahl(zeit["hoechstens"])} ms')
-    motor.frist = min(0.1, max(0.02, 3 * zeit['fast_immer'] / 1000))
     dialog.sagen('Ich lese alle Werte, das dauert bis zu 20 Sekunden.')
     grund = motor.alles()
     indizes = sorted(grund)

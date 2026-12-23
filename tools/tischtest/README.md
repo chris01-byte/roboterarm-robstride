@@ -71,7 +71,7 @@ python3 tools/tischtest rs02 --kurz
 | --- | --- |
 | Kennt der Motor seinen Winkel nach dem Einschalten? | Dann braucht der Arm keine Referenzfahrt. |
 | Vergisst er ohne Strom ganze Umdrehungen? | Betrifft nur J2 mit seinem 5:1-Getriebe. |
-| Wie zählt er nach dem Einschalten? | Ab Werk laut Handbuch 0 bis 360° (`zero_sta` 0). Der Arm braucht −180 bis 180°, siehe [`docs/treiber.md`](../../docs/treiber.md), Abschnitt „Winkel nach dem Einschalten“. Umstellen ist ein Schreibbefehl und gehört nicht hierher. |
+| Wie zählt er nach dem Einschalten? | Ab Werk laut Handbuch 0 bis 360° (`zero_sta` 0). Der Arm braucht −180 bis 180°, siehe [`docs/treiber.md`](../../docs/treiber.md), Abschnitt „Winkel nach dem Einschalten“. Umstellen ist ein Schreibbefehl, das macht [`tools/einrichten`](../einrichten/README.md). |
 | Ist der Encoder vor dem Getriebe lesbar? | Grundlage für den Nonius an J2. |
 | Erkennt der Nonius die Umdrehung? | Probe an fünf Stellungen. Die Abnahme mit 20 Stellungen und montiertem Getriebe folgt am Arm. |
 | Spannung, Momentgrenze, Halt bei Funkstille | Vergleich mit den Annahmen der Motor-Attrappe. |
@@ -109,7 +109,9 @@ python3 tools/tischtest/packen.py tischtest.pyz
 | `motor.py` | Fragen an den Motor, Ablauf und Auswertung |
 | `servo.py` | dasselbe für den XL330 |
 | `anschluss.py` | serieller Anschluss über pyserial, Suche nach dem richtigen Adapter |
-| `packen.py` | packt alles in eine Datei |
+| `dialog.py` | Fragen, Ansagen und Ablage, auch für das Einrichtprogramm |
+| `packen.py` | packt dieses oder das Einrichtprogramm in eine Datei |
+| `board_attrappe.py` | das Board ohne Hardware, für die Prüfungen |
 | `winkelscheibe.py` | zeichnet `winkelscheibe.pdf` (braucht matplotlib) |
 
 Das Format des Boards steht in `src/roboterarm_robstride/roboterarm_robstride/usb_board.py`.

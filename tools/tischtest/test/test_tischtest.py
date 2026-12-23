@@ -5,11 +5,7 @@ import errno
 import importlib.util
 import json
 import math
-import os
-import select
 import struct
-import threading
-import tty
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +16,7 @@ pytest.importorskip('serial')
 import anschluss
 import motor as m
 import servo
+from board_attrappe import Board
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride import usb_board
 from roboterarm_robstride.reader import NotReadOnly
@@ -71,34 +68,6 @@ class TischMotor:
             return []
         kopf = p.TYPE_READ_PARAM << 24 | (wert is None) << 16 | self.nummer << 8 | rahmen.area & 0xFF
         return [p.Frame(kopf, struct.pack('<HH', index, 0) + (wert or bytes(4)))]
-
-
-class Board:
-    """Das RobStride-Board: USB am Pseudo-Terminal, CAN zu den Motoren."""
-
-    def __init__(self, *motoren):
-        self.motoren, self.laeuft = motoren, True
-        self.master, self.slave = os.openpty()
-        tty.setraw(self.slave)
-        self.pfad = os.ttyname(self.slave)
-        os.write(self.master, b'\x00AT\xff')            # Reste vom Einschalten
-        self.faden = threading.Thread(target=self._laufen, daemon=True)
-        self.faden.start()
-
-    def _laufen(self):
-        entpacker = usb_board.Unpacker()
-        while self.laeuft:
-            if select.select([self.master], [], [], 0.02)[0]:
-                for rahmen in entpacker.feed(os.read(self.master, 4096)):
-                    for motor in self.motoren:
-                        for r in motor.antwort(rahmen):
-                            os.write(self.master, usb_board.pack(r))
-
-    def close(self):
-        self.laeuft = False
-        self.faden.join(1.0)
-        os.close(self.master)
-        os.close(self.slave)
 
 
 class Person(haupt.Dialog):
@@ -471,7 +440,7 @@ def test_single_file_contains_everything(tmp_path):
     sys.path.insert(0, str(ORDNER))
     import packen
     ziel = tmp_path / 'tischtest.pyz'
-    packen.packen(ziel)
+    packen.packen(ziel, 'tischtest')
     lauf = subprocess.run([sys.executable, '-I', '-S', str(ziel), 'rs02', '--anschluss', str(tmp_path / 'fehlt'),
                            '--ordner', str(tmp_path)], cwd=tmp_path, capture_output=True, text=True, timeout=30)
     assert lauf.returncode == 1 and 'Steckt das Kabel' in lauf.stdout, lauf.stderr

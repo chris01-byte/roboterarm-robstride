@@ -45,6 +45,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 ## Empfohlen, noch nicht bestätigt
 
 - CAN unter Linux über einen SocketCAN-Adapter nach CANable-Art, für beide Roboter derselbe.
+- CAN-Nummern: rechter Arm 1 bis 6, linker Arm 11 bis 16 (23.12.2026). Am HomeMy sollen beide Arme an einem Bus hängen ([`contracts/gelenke.md`](contracts/gelenke.md)).
 
 ## Offen
 
@@ -84,7 +85,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 
 1. A2: RS02 und RS00 einzeln am Tisch nur lesen, mit [`tools/tischtest`](tools/tischtest/README.md). Kein Motor wird dabei freigegeben. Die Aufzeichnungen zeigen, ob die Attrappe sich wie der echte Motor verhält.
 2. B2: ChArUco-Brett 200 × 150 mm drucken, steif aufziehen, Feldmaß nachmessen. Die Werkswerte der Gemini auslesen und in `kalibrierung.yaml` eintragen.
-3. A4 am echten Motor ohne Bewegung, nach A2: Vorher jeden Motor einrichten: CAN-Nummer, Nullpunkt (J5 bei 90°, die anderen hängend), `zero_sta` 1, speichern. Der Wächter lässt einen Freigabebefehl ohne `arm/freigeben` nicht zum Motor. `limit_torque` schreiben und zurücklesen, nach Aus- und Einschalten wieder lesen (sie muss weg sein, daran erkennt der Wächter den Stromausfall), und prüfen, dass der Motor danach weiter dem Treiber antwortet.
+3. A4 am echten Motor ohne Bewegung, nach A2: Vorher jeden Motor mit [`tools/einrichten`](tools/einrichten/README.md) einrichten: am Tisch CAN-Nummer und Zählung, am hängenden Arm Drehrichtung und Nullpunkt (J5 bei 90°). Es prüft dabei auch, dass der Motor `limit_torque` annimmt und ohne Strom vergisst; daran erkennt der Wächter den Stromausfall. Die gemessenen Drehrichtungen in `motoren.yaml` eintragen. Danach: Der Wächter lässt einen Freigabebefehl ohne `arm/freigeben` nicht zum Motor, und der Motor antwortet nach dem Schreiben von `limit_torque` weiter dem Treiber.
 4. A3 am gebauten Arm: ohne Strom von Hand bewegen, mit dem Lesewerkzeug die Winkel ablesen (hängend mit der Kamera innen alle etwa 0°, auch J5), Bild und Arm vergleichen, die Berührwinkel von J4 und J6 nachmessen.
 5. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, mit `python3 tools/tischtest xl330` am Waveshare-Adapter: Modell, Spannung, Temperatur, Fehler. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
 6. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.

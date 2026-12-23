@@ -152,7 +152,7 @@ Abhilfe:
 
 1. **Prüfung im Wächter:** Vor jeder Freigabe liest er Winkel (`mechPos`) und Momentgrenze jedes Motors (`winkel_einwand` in `waechter.py`). Steht im Motor noch die Grenze der letzten Freigabe, hatte er seitdem Strom, und seine Umdrehungen stimmen. Sonst muss der Arm frei hängen: J2 und J4 höchstens 15° neben null und in Ruhe. In der Simulation hält die Reibung ihn bis 8° daneben fest. Die Antwort nennt Gelenk, Grund und Abhilfe.
 2. **Nullpunkt von J5 bei 90°:** So verlässt kein direktes Gelenk −180 bis 180° ([`contracts/gelenke.md`](../contracts/gelenke.md)). Nebenbei fällt eine Zählung ab Werk sofort auf: In der Ruhestellung meldet J5 dann 360° statt 0°. `joints.py` lehnt eine Einstellung ab, mit der ein Winkel mehrdeutig bliebe.
-3. **`zero_sta` auf 1 und speichern**, in jedem Motor einmal beim Einrichten. Das ist am Motor noch nicht ausprobiert.
+3. **`zero_sta` auf 1 und speichern**, in jedem Motor einmal beim Einrichten, mit [`tools/einrichten`](../tools/einrichten/README.md). Am echten Motor noch nicht ausprobiert.
 
 Geprüft: Bei 6000 zufälligen Stellungen, in denen der Strom wiederkam und der Arm danach hing, ging kein falscher Winkel durch. `ablauf_sim.py` lässt den Strom bei gehobenem Arm 0,15 s ausfallen und prüft Ablehnung und Abhilfe.
 
@@ -160,8 +160,8 @@ Bekannte Lücke: Liegt der gestreckte Arm bei J2 66 bis 87° auf und kommt der S
 
 Am echten Motor zu prüfen:
 
-- **A2:** wie er nach dem Einschalten zählt, ob er in Reset weiterzählt, und dass die Momentgrenze ohne Strom verloren geht. Darauf beruht die Erkennung des Stromausfalls.
-- **Beim Einrichten:** Der Speicherbefehl (Typ 22) sichert womöglich alle Werte, auch die Momentgrenze. Dann bemerkte der Wächter einen Stromausfall nicht mehr. Deshalb nur speichern, bevor er die Momentgrenze zum ersten Mal geschrieben hat, und sie danach stromlos gegenprüfen.
+- **A2:** wie er nach dem Einschalten zählt und ob er in Reset weiterzählt.
+- **Beim Einrichten:** dass die Momentgrenze ohne Strom verloren geht. Darauf beruht die Erkennung des Stromausfalls. `tools/einrichten` prüft das bei jedem Motor. Der Speicherbefehl (Typ 22) sichert womöglich alle Werte, auch die Momentgrenze; deshalb speichert das Programm nicht, solange die Werte von Wächter oder Treiber im Motor stehen.
 - **A5:** wie weit neben null die Reibung den stromlosen Arm wirklich festhält.
 
 ## Offene Punkte für A4 und A5
