@@ -242,3 +242,37 @@ def test_the_watchdog_runs_on_the_wall_clock_even_in_lockstep():
             node.destroy_node()
     finally:
         rclpy.shutdown()
+
+
+@pytest.mark.parametrize('erlaubt', [False, True])
+@pytest.mark.parametrize('lage, wort', [(['move_group (Prozess 7)'], 'move_group (Prozess 7)'),
+                                        (OSError('keine Tabelle'), 'nicht feststellen (keine Tabelle)'), ([], None)])
+def test_no_release_while_another_computer_could_reach_the_arm(monkeypatch, erlaubt, lage, wort):
+    """Auch wenn es sich nicht feststellen lässt. Nur eine Simulation darf das mit heimnetz_erlaubt übergehen."""
+    rclpy = pytest.importorskip('rclpy')
+    import threading
+    from types import SimpleNamespace
+    from std_srvs.srv import SetBool
+    from roboterarm_robstride import waechter_node as wn
+
+    def erreichbare(domaene):
+        if isinstance(lage, OSError):
+            raise lage
+        return lage
+    monkeypatch.setattr(wn.netz, 'erreichbare', erreichbare)
+    rclpy.init(args=['--ros-args', '-p', f'heimnetz_erlaubt:={str(erlaubt).lower()}'])
+    try:
+        weg = wn.Weiterleitung(Waechter(MOTOREN), threading.Lock())
+        dienst = wn.WaechterNode(weg.w, weg.lock, weg, SimpleNamespace(joints=()))
+        angefasst = []
+        dienst.cm = SimpleNamespace(wait_for_service=lambda timeout_sec: angefasst.append('controller_manager'))
+        for freigeben in (True, False):
+            angefasst.clear()
+            antwort = dienst.on_release(SetBool.Request(data=freigeben), SetBool.Response())
+            gesperrt = freigeben and wort is not None and not erlaubt
+            assert antwort.success is False and (wort is not None and wort in antwort.message) == gesperrt
+            assert angefasst == ([] if gesperrt else ['controller_manager']), 'abschalten geht immer'
+        for node in (weg, dienst):
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()

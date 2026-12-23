@@ -35,6 +35,7 @@ from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
 from roboterarm_planning import griff, griffablauf
 from roboterarm_planning.planer import Planer
+from roboterarm_robstride import netz
 from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
@@ -148,6 +149,7 @@ def one_place(c, looker, planer, sc, kind, x, y, hint, entry, scene, place_all, 
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     c = Check()
     world = kuenstlich.World()

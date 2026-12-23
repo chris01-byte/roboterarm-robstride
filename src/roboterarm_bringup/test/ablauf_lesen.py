@@ -19,10 +19,13 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
 from std_msgs.msg import String
 
+from roboterarm_robstride import netz
+
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     node = Node('ablauf_lesen')
     got = {}

@@ -43,6 +43,7 @@ from roboterarm_kalibrierung.lagen import SEEDS_DEG
 from roboterarm_kalibrierung.modell import JOINTS
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import check_path
+from roboterarm_robstride import netz
 from roboterarm_sim import uhr
 
 # eingebaute Fehler, wie in kalibrierung_sim.launch.py
@@ -96,6 +97,7 @@ class Check(Node):
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     c = Check()
     setup = aufbau.Setup()

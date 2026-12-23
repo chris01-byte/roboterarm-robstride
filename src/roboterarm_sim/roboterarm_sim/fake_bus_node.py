@@ -44,7 +44,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 
-from roboterarm_robstride import joints
+from roboterarm_robstride import joints, netz
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.can_topics import from_msg, to_msg
 
@@ -266,6 +266,7 @@ class BusNode(Node):
 
 
 def main(node_class=FakeBusNode):
+    netz.nur_dieser_rechner()
     rclpy.init()
     node = node_class()
     bus = BusNode(node)
