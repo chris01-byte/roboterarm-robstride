@@ -14,7 +14,7 @@ hand in section C, by the OAK in section D, to 5 cm) and measures it there:
 The top face is used because a camera looking down sees it whole, while the
 sides are only seen from one side.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import ndimage
@@ -34,6 +34,14 @@ class Measurement:
     table_z: float = 0.0
     points: int = 0
     details: dict = field(default_factory=dict)
+
+
+def median_of(results):
+    """One measurement from several images: medians of place, size and table height, the rest from the first."""
+    def middle(name):
+        return float(np.median([getattr(r, name) for r in results]))
+    return replace(results[0], center=np.median([r.center for r in results], axis=0), width=middle('width'),
+                   height=middle('height'), table_z=middle('table_z'))
 
 
 def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):

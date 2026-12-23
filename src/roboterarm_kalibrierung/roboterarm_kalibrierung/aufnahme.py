@@ -11,6 +11,7 @@ import time
 
 import numpy as np
 import rclpy
+from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
 from . import ausgleich, bild, lagen
@@ -46,7 +47,7 @@ class Recorder:
             self.joint_state = (time.time(), np.array([msg.position[msg.name.index(n)] for n in JOINTS]))
 
     def _on_image(self, msg):
-        self.last_image = (time.time(), msg)
+        self.last_image = msg
 
     def spin(self, seconds):
         end = time.time() + seconds
@@ -73,15 +74,19 @@ class Recorder:
         return True, f'{label}: {result.pipeline.split("_")[0]}, {result.duration:.1f} s'
 
     def capture(self, settle, count, min_share=1.0):
-        """Stand still, take count images, average corners and joint angles."""
+        """Stand still, take count images, average corners and joint angles.
+
+        Only images taken after settling count, by their time stamp: one that arrives late shows the arm on its way.
+        """
         self.spin(settle)
-        frames, angles, seen = [], [], self.last_image[0] if self.last_image else 0.0
+        frames, angles, seen = [], [], self.node.get_clock().now().nanoseconds
         end = time.time() + 10.0 + count
         while len(frames) < count and time.time() < end:
             rclpy.spin_once(self.node, timeout_sec=0.02)
-            if self.last_image and self.last_image[0] > seen:
-                seen = self.last_image[0]
-                ids, uv = self.images.detect(gray_of(self.last_image[1]))
+            taken = Time.from_msg(self.last_image.header.stamp).nanoseconds if self.last_image else 0
+            if taken > seen:
+                seen = taken
+                ids, uv = self.images.detect(gray_of(self.last_image))
                 frames.append(dict(zip(ids.tolist(), uv)))
                 angles.append(self.current())
         if not frames:

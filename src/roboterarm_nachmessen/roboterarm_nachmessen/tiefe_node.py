@@ -51,12 +51,13 @@ class DepthFake(Node):
     def on_timer(self):
         if self.q is None:
             return
+        stamp = self.get_clock().now().to_msg()                 # Aufnahmezeit. Das Zeichnen dauert 0,5 bis 1,5 s
         cam = self.world.arm.camera(self.q)
         depth, _, _ = self.world.view(cam, self.bodies, self.rng)
         mm = np.clip(np.round(depth * 1000), 0, 65535).astype(np.uint16)
         c = self.world.camera
         img = Image(height=c.height, width=c.width, encoding='16UC1', is_bigendian=0, step=2 * c.width)
-        img.header.stamp = self.get_clock().now().to_msg()
+        img.header.stamp = stamp
         img.header.frame_id = 'gemini_depth_optical'
         img.data = mm.tobytes()
         info = CameraInfo(height=c.height, width=c.width, distortion_model='plumb_bob', d=[0.0] * 5,

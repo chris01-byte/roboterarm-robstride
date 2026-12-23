@@ -15,7 +15,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: Blickstellung anfahren, Tiefenbilder holen, messen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 18 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_nachmessen.py` | 19 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 
 ## Wie gemessen wird
 
@@ -29,6 +30,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
    - Becher: Kreis durch den Rand.
    - Schachtel: kleinstes Rechteck um den Deckel, daraus Breite, Länge und Drehung.
 7. Die Höhe ist der Abstand der Oberseite vom Tisch.
+8. Das Ganze für drei Bilder, die nach dem Halt aufgenommen sind. Ergebnis ist der Median von Lage, Maßen und Tischhöhe.
 
 Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung.
 
@@ -62,4 +64,5 @@ Der ganze Ablauf mit Arm, Bahnplanung und Griff steht in `roboterarm_bringup`, s
 - Nur drei Formen: Dose, Becher, Schachtel. Andere Gegenstände brauchen eigene Regeln für die Oberseite.
 - Gegenstände, die sich berühren, sind eine Gruppe. Dann gibt es keine Messung oder eine falsche Breite.
 - Glänzende, durchsichtige und schwarze Gegenstände geben in der echten Kamera Löcher. Das bilden die künstlichen Bilder nicht ab.
+- Ob ein Bild nach dem Halt aufgenommen ist, sagt sein Zeitstempel. Der Kameratreiber (A8) muss dafür die Aufnahmezeit in der Uhr des Rechners stempeln. Mit einem Stempel in Gerätezeit gibt es keine Messung. Vorher zählte die Ankunft: Auf einem langsamen Rechner stammte das erste Bild manchmal noch aus der Fahrt, die Tischhöhe lag bis zu 21 cm daneben, und 4 von 20 Griffen ließen sich nicht planen (23.12.2026).
 - Die Werte der Kamera (Brennweite, Mitte, Rauschen) sind Annahmen bis A8.

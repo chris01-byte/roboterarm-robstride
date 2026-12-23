@@ -117,6 +117,15 @@ def test_nothing_there(world):
     assert not r.ok
 
 
+def test_one_bad_image_does_not_move_the_result():
+    """Ein Bild aus der Fahrt zieht weder Lage noch Maße noch Tischhöhe mit, wenn zwei gute dabei sind."""
+    def measured(x, table):
+        return messen.Measurement(True, '', np.array([x, -0.1, table]), 0.115, 0.065, 0.065, table_z=table)
+    result = messen.median_of([measured(0.62, -0.520), measured(0.401, -0.307), measured(0.400, -0.306)])
+    assert result.table_z == pytest.approx(-0.307)
+    assert result.center == pytest.approx([0.401, -0.1, -0.307])
+
+
 def test_gripper_points_are_filtered(world):
     x, y = spot(world)
     cam = look(world, x, y)

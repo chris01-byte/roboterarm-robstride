@@ -10,6 +10,7 @@ import time
 
 import numpy as np
 import rclpy
+from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
 from roboterarm_planning.pruefung import check_path
@@ -35,7 +36,7 @@ class Looker:
         self.world = world
         self.depth = None
         self.joints = None
-        node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', (time.time(), m)), 2)
+        node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self.skip = {('arm_base_link', b.name) for b in world.scene.obstacles}
 
@@ -73,25 +74,26 @@ class Looker:
         return code == MoveItErrorCodes.SUCCESS, f'{result.pipeline.split("_")[0]}, {result.duration:.1f} s'
 
     def measure(self, hint, kind, frames=3):
-        """Measure at hint from where the arm stands now, median over a few depth images."""
+        """Measure at hint from where the arm stands now, median over a few depth images.
+
+        Only images taken after the arm came to rest count, by their time stamp. An image can arrive a second
+        late, and seen from the new joint angles an old one puts the table centimetres off.
+        """
         self.spin(1.0)
-        results, seen = [], self.depth[0] if self.depth else 0.0
-        end = time.time() + 10.0
+        results, seen = [], self.node.get_clock().now().nanoseconds
+        end = time.time() + 20.0
         while len(results) < frames and time.time() < end:
             rclpy.spin_once(self.node, timeout_sec=0.02)
-            if self.depth and self.depth[0] > seen:
-                seen = self.depth[0]
+            taken = Time.from_msg(self.depth.header.stamp).nanoseconds if self.depth else 0
+            if taken > seen:
+                seen = taken
                 cam = self.world.arm.camera(self.joints)
-                pts = self.world.camera.points(depth_of(self.depth[1]))
+                pts = self.world.camera.points(depth_of(self.depth))
                 world_pts = pts @ cam[:3, :3].T + cam[:3, 3]
                 link6 = self.world.arm.link6(self.joints)
                 results.append(messen.measure(world_pts, hint, kind, self.world.cfg,
                                               self.world.gripper_filter(link6), self.world.scene.table_top_z))
         good = [r for r in results if r.ok]
         if not good:
-            return results[-1] if results else messen.Measurement(False, 'kein Tiefenbild')
-        best = good[0]
-        best.center = np.median([r.center for r in good], axis=0)
-        best.width = float(np.median([r.width for r in good]))
-        best.height = float(np.median([r.height for r in good]))
-        return best
+            return results[-1] if results else messen.Measurement(False, 'kein Tiefenbild nach dem Halt')
+        return messen.median_of(good)

@@ -53,9 +53,9 @@ class CameraFake(Node):
     def on_timer(self):
         if self.q is None:
             return
+        stamp = self.get_clock().now().to_msg()                 # Aufnahmezeit, vor dem Zeichnen
         cam = self.setup.arm.camera(self.q, self.seat)
         gray = self.images.render(self.setup.camera, cam, self.setup.board_pose, self.rng)
-        stamp = self.get_clock().now().to_msg()
         img = Image(height=gray.shape[0], width=gray.shape[1], encoding='mono8', is_bigendian=0, step=gray.shape[1])
         img.header.stamp = stamp
         img.header.frame_id = 'gemini_color_optical'
