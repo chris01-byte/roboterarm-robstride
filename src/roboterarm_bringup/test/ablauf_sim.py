@@ -7,7 +7,8 @@ Vorher in einem zweiten Fenster starten:
 
 Dann dieses Skript ausführen. Es prüft der Reihe nach:
 
-  1. Der Start gibt keinen Motor frei.
+  1. Der Start gibt keinen Motor frei. Kein Programm des Arms hängt am gemeinsamen Speicher von Fast DDS
+     (docs/netzwerk.md).
   2. Eine Freigabe am Wächter vorbei, direkt beim controller_manager, scheitert (A4).
   3. Erst die Freigabe über den Wächter gibt frei, der Arm bleibt dabei ruhig. Vorher hat jeder Motor seine
      Momentgrenze bekommen und bestätigt (A4).
@@ -34,8 +35,10 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 """
 import json
 import math
+import os
 import sys
 import time
+from pathlib import Path
 
 import rclpy
 from builtin_interfaces.msg import Duration
@@ -55,6 +58,7 @@ JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
 HARDWARE = 'RoboterarmRobstride'
 RELEASING = ('enable', 'motion', 'write_param', 'stop', 'set_zero')
+PROGRAMS = ('attrappe', 'attrappe_mujoco', 'waechter', 'ros2_control_node', 'robot_state_publisher')
 
 
 class Check(Node):
@@ -160,6 +164,26 @@ def reports_again(c):
          'keine Nachricht' if c.states is None else fmt(c.q_seen()))
 
 
+def shared_memory():
+    """Programme des Arms: alle, die am gemeinsamen Speicher von Fast DDS, und ob ihre Umgebung das verlangt."""
+    programs, users, asked = [], [], False
+    for folder in Path('/proc').glob('[0-9]*'):
+        try:
+            names = [Path(a).name for a in (folder / 'cmdline').read_text(errors='replace').split('\0')[:2]]
+            env = dict(e.split('=', 1) for e in (folder / 'environ').read_text(errors='replace').split('\0') if '=' in e)
+            maps = (folder / 'maps').read_text(errors='replace')
+        except OSError:                                                      # beendet oder fremd
+            continue
+        name = next((n for n in names if n in PROGRAMS), None)
+        if name and env.get('ROS_DOMAIN_ID', '0') == os.environ.get('ROS_DOMAIN_ID', '0'):
+            programs.append(name)
+            if '/fastrtps_' in maps or '/fastdds_' in maps:
+                users.append(name)
+                asked |= (env.get('ROS_AUTOMATIC_DISCOVERY_RANGE') == 'LOCALHOST'
+                          or env.get('FASTDDS_BUILTIN_TRANSPORTS') == 'DEFAULT')
+    return programs, users, asked
+
+
 def fmt(values):
     return ' '.join(f'{v:.1f}' for v in values)
 
@@ -209,6 +233,10 @@ def main():
 
     c.ok(c.waechter is not None and c.waechter['fenster_offen'] is False and c.blocked() == 0,
          'der Wächter läuft, sein Fenster ist zu', str(c.waechter))
+
+    programs, users, asked = shared_memory()
+    c.ok(len(programs) >= 4 and (not users or asked), 'kein Programm des Arms hängt am gemeinsamen Speicher',
+         f'{len(programs)} Programme' if not users else f"{', '.join(users)}{', von der Umgebung verlangt' if asked else ''}")
 
     print('2. Freigabe am Wächter vorbei')
     request = SetHardwareComponentState.Request(name=HARDWARE, target_state=State(id=State.PRIMARY_STATE_ACTIVE, label='active'))

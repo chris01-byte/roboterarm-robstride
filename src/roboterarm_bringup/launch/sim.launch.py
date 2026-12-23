@@ -12,10 +12,11 @@ Mit physik:=mujoco rechnet MuJoCo den Arm hinter den Motor-Attrappen (Paket robo
 Vorgabe ist physik:=attrappe.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, RegisterEventHandler
+from launch.actions import DeclareLaunchArgument, RegisterEventHandler, SetEnvironmentVariable
 from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch.substitutions import (Command, EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution,
+                                  PythonExpression)
 from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -38,6 +39,10 @@ def generate_launch_description():
     def physik(name):
         return IfCondition(PythonExpression(["'", LaunchConfiguration('physik'), "' == '" + name + "'"]))
     return LaunchDescription([
+        # Kein gemeinsamer Speicher: Nach einem Absturz bliebe er für die anderen blockiert (docs/netzwerk.md).
+        # Zurück zur Vorgabe von Fast DDS: vor dem Start FASTDDS_BUILTIN_TRANSPORTS=DEFAULT setzen.
+        SetEnvironmentVariable('FASTDDS_BUILTIN_TRANSPORTS', EnvironmentVariable(
+            'FASTDDS_BUILTIN_TRANSPORTS', default_value='UDPv4?sockets_size=4MB')),
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
         DeclareLaunchArgument('gleichtakt', default_value='true',
                               description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),

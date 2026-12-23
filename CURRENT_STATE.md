@@ -1,6 +1,6 @@
 # Aktueller Stand
 
-Stand: 21.12.2026
+Stand: 23.12.2026
 
 ## Phase
 
@@ -25,6 +25,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Treiber ist der freie `robstride_ros2` 0.3.0, kein eigener. Gründe und offene Punkte: [`docs/treiber.md`](docs/treiber.md).
 - Zustände und Aktionen des Arms: [`contracts/zustaende.md`](contracts/zustaende.md). Start, Neustart und Fehlerbehebung geben nie frei.
 - Die Motoren gibt nur der Wächter `arm_waechter` frei (A4, 20.12.2026). Er steht zwischen Treiber und Bus und lässt Freigabebefehle nur während `arm/freigeben` durch, den eine Person auslöst. Die Wiederfreigabe des Treibers ist damit gesperrt: Verlässt ein Motor im Betrieb Run, halten alle Motoren, der Treiber meldet nach 30 ms einen Fehler, und erst eine Person gibt neu frei. Befund und Prüfung: [`docs/treiber.md`](docs/treiber.md).
+- Die Arm-Programme reden über UDP statt über gemeinsamen Speicher (23.12.2026). Mit gemeinsamem Speicher hielt in der Simulation bei 7 von 231 Abstürzen eines bloßen Mithörers die Motorkette an, über UDP bei 0 von 256. Die Motorregelung stört das nicht. Die Startdateien stellen es ein, alle anderen ROS-Programme am Roboter brauchen dieselbe Einstellung: [`docs/netzwerk.md`](docs/netzwerk.md).
 - Grenzen im Motor (A4, 21.12.2026): Vor jeder Freigabe schreibt der Wächter jedem Motor seine Momentgrenze und gibt erst frei, wenn alle sechs sie bestätigt haben: J1 3, J2 4 (am Gelenk 20), J3 und J4 je 6, J5 und J6 je 3 Nm, gerechnet für 0,85 kg am Greifpunkt. Eine Geschwindigkeitsgrenze kennt der Motor in der Betriebsart des Treibers nicht. Nach einem Fehler behielt der Treiber seinen alten Sollwinkel, und der Arm sprang bei der nächsten Freigabe in seine letzte Haltung zurück. Jetzt gibt der Wächter ab jeder Freigabe die Sollwerte ohne Moment weiter, bis der Bahnregler läuft, und der hält beim Einschalten die gemessene Stellung. Werte und Befund: [`docs/treiber.md`](docs/treiber.md).
 - Bei Strom- oder Busausfall fällt der Arm in seine neutrale Lage, die Hängestellung. Das ist gewollt (Entscheidung vom 21.12.2026): Er hat keine Bremse und keine Dämpfung. Dasselbe gilt für jeden Halt des Wächters und für den Not-Halt. In der Simulation fiel er nach einem Halt mitten in einer Fahrt mit bis zu 10 rad/s.
 - Bahnplanung mit MoveIt 2: Pilz zuerst, OMPL als Ausweg, TRAC-IK für die Kinematik. Jede Bahn wird geplant, geprüft und dann genau so gefahren.
@@ -48,6 +49,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Welcher Roboter den Arm zuerst bekommt und ob er am Amadeus so sitzt wie am HomeMy.
 - ROS-Version des HomeMy-PCs und ob er eine NVIDIA-Grafikkarte hat.
 - Gleichtakt auf dem Linux-PC (Ubuntu 26.04, ROS 2 Jazzy aus RoboStack): Dort scheiterte die Freigabe am 21.12.2026, der Treiber meldete „Motor enable confirmation failed“. Die wahrscheinliche Ursache ist gefunden und behoben: Der Wächter lief auch nach der Simulationsuhr, einer seiner Fäden rechnete dauernd, und die Rahmen hingen bis 90 ms bei ihm. Hier in der Prüfumgebung hielt der Treiber deshalb an, weil ein Motor 0,5 s lang nicht antwortete. Der Wächter läuft jetzt immer nach der Wanduhr. Offen: auf dem Linux-PC nachprüfen, `ablauf_sim.py` mit dem Gleichtakt.
+- Wer im Heimnetz ROS 2 in derselben Domäne laufen hat, sieht die Dienste des Arms und könnte ihn freigeben und fahren. Vor der ersten echten Freigabe auf den Roboter-PC begrenzen. `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` taugt dafür nicht, es bringt den gemeinsamen Speicher zurück ([`docs/netzwerk.md`](docs/netzwerk.md)).
 - MuJoCo, Stufe M1: Zustimmung zu zwei Abweichungen vom Konzept, der Grenze von T4 und dem Greifpunkt der Attrappe (0,6 mm neben dem URDF). Siehe [`docs/mujoco_bericht.md`](docs/mujoco_bericht.md).
 - Der Greifer-Treiber merkt nicht, wenn ein Gegenstand beim Anheben abrutscht und wieder zwischen den Backen auf dem Tisch steht. Er meldet dann weiter „gegriffen“, weil sich die Finger nicht bewegen (MuJoCo, M2). Erst wenn die Pads oben über ihn hinausfahren, meldet er „verloren“. Zu klären in A7 und C6: höher heben oder mit der Handkamera nachsehen.
 - Lizenz dieses Repos.
