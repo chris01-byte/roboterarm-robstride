@@ -71,7 +71,8 @@ class FakeArm:
         self.chain = Chain(urdf_xml, [j.name for j in self.joints])
         self.q = np.array(start if start is not None else [0.0] * len(self.joints), float)
         self.qd = np.zeros(len(self.joints))
-        self.motors = [FakeMotor(j.can_id, j.profile, sim['temperature'], sim['supply_voltage']) for j in self.joints]
+        self.motors = [FakeMotor(j.can_id, j.profile, sim['temperature'], sim['supply_voltage'],
+                                 zero_sta=sim.get('zero_sta', 1)) for j in self.joints]
         margin = math.radians(sim['hard_stop_margin_deg'])
         self.stops = [(j.lower - margin, j.upper + margin) for j in self.joints]
         self.payload = 0.0          # extra mass at the grasp point, kg
@@ -92,6 +93,11 @@ class FakeArm:
     def set_power(self, on):
         for motor in self.motors:
             motor.set_power(on)
+
+    def count_like_factory(self, on):
+        """From the next power-on the motors count 0 to 360 degrees as delivered, or -180 to 180 as set up."""
+        for motor in self.motors:
+            motor.zero_sta = 0 if on else 1
 
     def set_fault(self, joint_name, bits):
         self.motors[[j.name for j in self.joints].index(joint_name)].set_fault(bits)

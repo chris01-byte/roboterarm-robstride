@@ -10,6 +10,7 @@ hard_stop_margin_deg: 5.0   # Anschlag so weit hinter der Vertragsgrenze
 temperature: 30.0           # gemeldete Motortemperatur in Grad Celsius
 supply_voltage: 48.0
 nullpunktfehler_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # der Motor meldet den wahren Winkel minus diesen Fehler
+zero_sta: 1                 # nach dem Einschalten zählt der Motor von -180 bis 180°, ab Werk (0) von 0 bis 360°
 
 links:                      # Masse in kg, Schwerpunkt im Rahmen des Glieds in m
   arm_link1: {mass: 0.43, com: [0.0, 0.0, -0.045]}

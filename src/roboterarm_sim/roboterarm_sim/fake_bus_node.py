@@ -10,6 +10,8 @@ Prüfstand, alles unter sim/:
                      ankommen, als JSON
   sim/strom          Dienst: Motorstrom ein oder aus (std_srvs/SetBool)
   sim/bus            Dienst: Busleitung verbunden oder getrennt (std_srvs/SetBool)
+  sim/werkszaehlung  Dienst: Ab dem nächsten Einschalten zählen die Motoren von 0 bis 360° wie ab Werk (true)
+                     oder von -180 bis 180° wie am eingerichteten Arm (false) (std_srvs/SetBool)
   sim/nutzlast       Thema: Masse am Greifpunkt in kg (std_msgs/Float64)
 
 Mit dem Parameter zero_error_deg melden die Motoren den wahren Winkel minus
@@ -92,6 +94,7 @@ class FakeBusNode(Node):
         self.state = self.create_publisher(String, 'sim/zustand', latched)
         self.create_service(SetBool, 'sim/strom', self.on_power)
         self.create_service(SetBool, 'sim/bus', self.on_bus)
+        self.create_service(SetBool, 'sim/werkszaehlung', self.on_factory_count)
         self.create_subscription(Float64, 'sim/nutzlast', self.on_payload, 10)
         self.gleichtakt = bool(self.get_parameter('gleichtakt').value)
         self.takt = None
@@ -238,6 +241,14 @@ class FakeBusNode(Node):
         with self.lock:
             self.arm.bus_connected = request.data
         response.success, response.message = True, 'Bus ' + ('verbunden' if request.data else 'getrennt')
+        self.get_logger().warning(response.message)
+        return response
+
+    def on_factory_count(self, request, response):
+        with self.lock:
+            self.arm.count_like_factory(request.data)
+        response.success, response.message = True, 'Motoren zählen nach dem nächsten Einschalten ' + \
+            ('von 0 bis 360°, wie ab Werk' if request.data else 'von -180 bis 180°')
         self.get_logger().warning(response.message)
         return response
 
