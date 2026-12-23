@@ -51,6 +51,7 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `tools/kalibrierung/` | Studie zur Brettlage, erzeugt die Aufnahmelagen | vorhanden |
 | `tools/nachmessen/` | Studie zur Genauigkeit des Nachmessens | vorhanden |
 | `tools/greifer/` | Suche nach einer Haltung zum Tragen am Tisch | vorhanden |
+| `tools/tischtest/` | Einzelnen Motor oder Servo am Tisch nur lesen, geführt und mit Auswertung (A2, G1) | vorhanden |
 
 ## Einbinden in einen Roboter
 

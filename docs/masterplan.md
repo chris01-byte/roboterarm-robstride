@@ -40,6 +40,7 @@ Seit dem 16.12.2026 steht fest:
 | Fokus der OAK | Die Farbkamera wird auf einen festen Wert gestellt |
 | Ort des Codes | Eigenes Arm-Repo, das beide Roboter einbinden |
 | Antrieb des Arms | J2 mit 5:1-Getriebe, J3 ohne Getriebe |
+| Adapter für den Greifer | Waveshare Bus Servo Adapter (A), Artikel 25514, einer je Arm. Entscheidung vom 22.12.2026, vorher war der U2D2 geplant |
 | Nutzlast | 0,85 kg dauerhaft am Greifpunkt, zusätzlich zu Greifer und Kamera |
 
 Empfohlen, aber noch nicht bestätigt:
@@ -47,7 +48,7 @@ Empfohlen, aber noch nicht bestätigt:
 | Thema | Empfehlung |
 | --- | --- |
 | Bahnplanung | MoveIt 2 mit dem Pilz-Planer, OMPL nur als Ausweg |
-| CAN unter Linux | Ein SocketCAN-Adapter nach CANable-Art für beide Roboter. Das RobStride-Board bleibt für das PC-Programm von RobStride |
+| CAN unter Linux | Ein SocketCAN-Adapter nach CANable-Art für beide Roboter. Das RobStride-Board bleibt für den Tischtest und das PC-Programm von RobStride |
 | Fertiger Motortreiber | Den freien Treiber robstride_ros2 prüfen, bevor ein eigener entsteht |
 
 Die Entscheidung zur Tiefe ändert eine frühere Festlegung. Im HomeMy-Repo steht seit dem 31.08.2026, dass die Tiefe für den Griff von der OAK kommt. Dieser Text ist noch nicht angepasst.
@@ -76,7 +77,7 @@ Der Greifer in Zahlen:
 | Merkmal | Wert |
 | --- | --- |
 | Antrieb | DYNAMIXEL XL330-M077-T, 5 V mit mindestens 2 A |
-| Bus | TTL, über U2D2 oder OpenRB-150 |
+| Bus | TTL, über den Waveshare Bus Servo Adapter (A) |
 | Öffnung | 0 bis 85 mm, die Finger bleiben parallel |
 | Spindel | Tr8×2, hält ohne Strom, 6,33 Umdrehungen für den vollen Hub |
 | Greifkraft | 27 bis 30 N je Finger bei 1,0 A |
@@ -112,7 +113,7 @@ Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und 
 | Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
 | --- | --- | --- | --- | --- |
 | A1 | **Arm-Repo, Schnittstellen und Testgerüst.** Repo anlegen, Regeln und Verträge festschreiben: Gelenknamen, Nullstellung, Grenzen, Zustände, Aktionen. Eine CAN-Attrappe für Tests. | Alle Tests laufen ohne Hardware. Kein Test öffnet einen echten Bus. | Gerechnet | Fertig |
-| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | Offen |
+| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2. Programm: `tools/tischtest`. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | In Arbeit |
 | A3 | **Armmodell.** Achsen, Grenzen, Greifpunkt, Kameralage und Kollisionskörper aus der STEP-Datei. Je Roboter kommen Anbaulage und Körper dazu. | Der von Hand bewegte Arm deckt sich am Bildschirm mit dem echten. | Ohne Bewegung | In Arbeit |
 | A4 | **Sicherheitskette.** Not-Halt, der den Motorstrom trennt. Freigabe, Momenten- und Geschwindigkeitsgrenzen im Motor, Softgrenzen. Verhalten bei Busausfall und Stromausfall. | Alle Fehlertests sind bestanden, erst mit der Attrappe, dann am Arm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | A5 | **Einzelachsen.** Jede Achse einzeln mit kleiner Momentengrenze bewegen. Richtung, Regelart und Grenzen festhalten. J3 hat seinen Anschlag. | Sechs Achsprotokolle liegen vor. Die Haltemomente passen zu Nachtrag 14. | Beaufsichtigt | Offen |
@@ -200,7 +201,7 @@ flowchart LR
 
 Der kürzeste Weg zum ersten Griff führt durch Abschnitt A, die Meilensteine B1 bis B5 und C1 bis C5. A7 und A9 laufen neben der Kalibrierung. B6 bis B8 und Abschnitt D folgen danach und brauchen OAK, Hub und eine fahrende Basis.
 
-Der nächste Schritt ist A1 und A2: Schnittstellen festschreiben und einen Motor am Tisch nur lesen.
+Der nächste Schritt ist A2: einen Motor am Tisch nur lesen.
 
 ## Voraussetzungen und Regeln
 
@@ -210,7 +211,7 @@ Vier Dinge müssen außerhalb dieses Plans vorhanden sein:
 | --- | --- |
 | Strom und Not-Halt für den Arm. Die Stromverteilung des HomeMy ist noch nicht gebaut. Bis dahin reicht ein Labornetzteil mit Strombegrenzung und ein Not-Aus in der Zuleitung. | ab A2 |
 | Rechner mit ROS 2: Jetson mit Humble im Amadeus, Linux-PC im HomeMy. Humble läuft im Mai 2027 aus. | ab A1 |
-| Adapter: SocketCAN-Adapter für die Motoren, U2D2 oder OpenRB-150 für den Greifer. | A2 und A7 |
+| Adapter: SocketCAN-Adapter für die Motoren, Waveshare Bus Servo Adapter (A) für den Greifer. | A2 und A7 |
 | Hub, OAK am Roboter, Fahrbasis und Navigation. | B7, B6 und Abschnitt D |
 
 Für jeden Meilenstein gelten fünf Regeln:

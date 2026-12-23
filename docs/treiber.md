@@ -174,7 +174,7 @@ Am echten Motor zu prüfen:
 | Wächter in Python | Sein Verzug reicht in der Simulation. Ob er am Roboter unter Last reicht, zeigt A5; sonst in C++ neu schreiben. |
 | Keine Winkel ohne Freigabe | Bei inaktiver Hardware liefert der Treiber keine Winkel. Dafür gibt es das Lesewerkzeug. |
 | Kein Ausgleich der Schwerkraft | Der Treiber gibt bei Lageregelung nur Sollwinkel und Reglerwerte vor. Unter Last bleibt eine Abweichung, in der Simulation 1,7° mit 0,85 kg. |
-| Brücke zum Bus | Für einen SocketCAN-Adapter gibt es `ros2_socketcan`. Für das RobStride-Board mit seriellem Anschluss müsste eine eigene Brücke entstehen. |
+| Brücke zum Bus | Für einen SocketCAN-Adapter gibt es `ros2_socketcan`. Für das RobStride-Board mit seriellem Anschluss müsste eine eigene Brücke entstehen; sein Format steht in `usb_board.py`. |
 | Abschaltgrenzen | Der Treiber schaltet ab, wenn ein Sollwert außerhalb liegt. Seine Grenzen liegen deshalb 3° hinter den Grenzen im Vertrag, sonst könnte schon die Ruhestellung von J2 bei 0° das Einschalten verhindern. Das ist überlegt, nicht erprobt. |
 | Humble | Auf dem Jetson noch nicht gebaut. |
 | Rechenzeit | Der Bahnregler läuft mit 100 Hz. Hängt er länger als die Überwachung im Motor (0,2 s), fällt der Arm ab. Am Roboter braucht `ros2_control_node` deshalb Vorrang beim Rechnen und genug freie Kerne. |

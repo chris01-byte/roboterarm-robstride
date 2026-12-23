@@ -102,7 +102,7 @@ class Servo:
     # --- Protocol 2.0
     def handle(self, dxl_id, inst, params):
         """Antwortpaket auf ein Befehlspaket, oder None."""
-        if dxl_id != self.id:
+        if dxl_id != self.id and not (dxl_id == x.BROADCAST_ID and inst == x.INST_PING):
             return None
         self.last_packet = time.monotonic()
         self.packets += 1

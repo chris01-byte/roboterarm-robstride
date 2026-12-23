@@ -13,6 +13,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Die Tiefe für den Griff kommt in beiden Robotern von der Handkamera Gemini 305.
 - Die OAK findet, die Gemini greift. Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini sucht nicht, sie misst an dieser Stelle nach und führt den Griff. In Abschnitt C wird die Stelle von Hand gemeldet.
 - Der Greifer-Treiber ist `homemy_gripper` aus dem HomeMy-Repo (Entscheidung des Besitzers vom 20.12.2026), übernommen nach [`src/homemy_gripper`](src/homemy_gripper/HERKUNFT.md). Er erkennt gegriffen, leer, verloren und Fehler aus Lage und Strom des Servos, ohne zusätzlichen Sensor, und schätzt die Kraft je Finger. Dieses Repo bindet ihn an: Modellprüfung, Bus-Watchdog 0,5 s, Knoten `greifer`. Nach dem Griff sinkt der Strom auf 0,15 A, die Spindel hält. Verträge: [`contracts/zustaende.md`](contracts/zustaende.md), Abschnitt Greifer, und im HomeMy-Repo `contracts/hardware/gripper-force-feedback.md` mit den Stufen G0 bis G5.
+- Adapter des Greifers ist der Waveshare Bus Servo Adapter (A), Artikel 25514, einer je Arm (Entscheidung vom 22.12.2026, der U2D2 war zu teuer). Er reicht die Spannung direkt an den Servo weiter, also immer 5 V. Unter Linux heißt er `/dev/ttyACM*` (`1a86:55d3`), das RobStride-Board `/dev/ttyUSB*` (`1a86:7523`). Mit dem XL330 hier noch nicht geprüft, das folgt mit G1.
 - Nachmessen über die Oberseite des Gegenstands, nach einem Suchblick aus 26 bis 32 cm und einem näheren Blick aus 18 bis 22 cm. Rechenweg: [`src/roboterarm_nachmessen`](src/roboterarm_nachmessen/README.md).
 - Erste Gegenstände: Dose, Becher und Schachtel bis 65 mm Breite auf einem 0,75 m hohen Tisch.
 - Antrieb: J2 mit 5:1-Getriebe, alle anderen Gelenke direkt.
@@ -63,6 +64,7 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Der Weg aus Ruhe zum Vorgriff kommt immer von OMPL und sieht jedes Mal anders aus. Zu klären ist, ob ein fester, vorab geprüfter Übergang besser ist.
 - Hängt der Regelkreis kurz, ruckt der Arm: In der voll ausgelasteten Testumgebung gab es einzelne Spitzen bis 0,78 rad/s, obwohl Bahn und Sollwert bei 0,4 rad/s bleiben. An der Attrappe ergibt eine Lücke von 100 ms in den Sollwerten 0,85 rad/s, eine von 150 ms 1,4 rad/s. Hängt er länger als 0,2 s, gehen die Motoren über ihre Überwachung in Reset und der Arm sackt ab; wieder frei gibt nur eine Person. Am Roboter braucht der Regler verlässliche Rechenzeit. Zu klären in A5. In der Simulation tritt das seit dem Gleichtakt nicht mehr auf, dort zeigen die Abläufe die Bahn ohne diese Spitzen.
 - Der Wächter ist in Python und leitet mit Echtzeit-Vorrang weiter. In der Simulation kommen die Sollwerte bei ihm im Median 2 bis 3 ms alt an, unter der Last der Greifsimulation höchstens 45 ms. Am Roboter brauchen `ros2_control_node` und der Wächter das Recht auf Echtzeit-Vorrang. Ob das unter Last reicht, zeigt A5; sonst wird er in C++ neu geschrieben.
+- Winkel nach dem Einschalten: Laut Handbuch zählt der Motor ab Werk von 0 bis 360°. In der Hängestellung kann aus −0,1° an J2 dann 71,9° werden, mitten im erlaubten Bereich. Vor der ersten echten Freigabe zu lösen, siehe [`docs/treiber.md`](docs/treiber.md), offene Punkte. Der Tischtest misst, wie der Motor zählt (A2).
 - Für A4 offen: der Not-Halt der Stromversorgung (für den Arm wie ein Stromausfall, das ist in der Simulation geprüft). Die Grenzen im Motor sind nur an der Attrappe geprüft; ob der echte Motor `limit_torque` so annimmt, zeigt A2.
 - Bei inaktiver Hardware liefert der Treiber keine Winkel. MoveIt plant dann nur mit vorgegebener Startstellung.
 - Der Regler gleicht die Schwerkraft nicht aus. J3 und J4 bleiben bis 0,6° hinter dem Sollwinkel, an der Fingerspitze sind das 4 bis 6 mm. Einmal Nachstellen behebt es in der Simulation. Besser wäre eine Vorsteuerung der Schwerkraft, zu klären in A5.
@@ -80,11 +82,11 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 
 ## Nächster sicherer Schritt
 
-1. A2: einen Motor am Tisch nur lesen. Kein Motor wird dabei freigegeben. Die Aufzeichnungen zeigen, ob die Attrappe sich wie der echte Motor verhält.
+1. A2: RS02 und RS00 einzeln am Tisch nur lesen, mit [`tools/tischtest`](tools/tischtest/README.md). Kein Motor wird dabei freigegeben. Die Aufzeichnungen zeigen, ob die Attrappe sich wie der echte Motor verhält.
 2. B2: ChArUco-Brett 200 × 150 mm drucken, steif aufziehen, Feldmaß nachmessen. Die Werkswerte der Gemini auslesen und in `kalibrierung.yaml` eintragen.
 3. A4 am echten Motor ohne Bewegung, nach A2: Vorher jeden Motor einrichten: CAN-Nummer, Nullpunkt (J5 bei 90°, die anderen hängend), `zero_sta` 1, speichern. Der Wächter lässt einen Freigabebefehl ohne `arm/freigeben` nicht zum Motor. `limit_torque` schreiben und zurücklesen, nach Aus- und Einschalten wieder lesen (sie muss weg sein, daran erkennt der Wächter den Stromausfall), und prüfen, dass der Motor danach weiter dem Treiber antwortet.
 4. A3 am gebauten Arm: ohne Strom von Hand bewegen, mit dem Lesewerkzeug die Winkel ablesen (hängend mit der Kamera innen alle etwa 0°, auch J5), Bild und Arm vergleichen, die Berührwinkel von J4 und J6 nachmessen.
-5. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, `python -m homemy_gripper status` am U2D2: Modell, Spannung, Temperatur. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
+5. A7 ohne Bewegung: G1 aus dem Vertrag von `homemy_gripper`, mit `python3 tools/tischtest xl330` am Waveshare-Adapter: Modell, Spannung, Temperatur, Fehler. Erst danach mit einer Person G2 (Richtung, zeigt auch das Vorzeichen des Stroms) und G3 (Referenzfahrt).
 6. C2 ohne Bewegung: die Gemini auf einem Stativ über Dose, Becher und Schachtel, nachmessen gegen das Zollstockmaß. Braucht den Kameratreiber aus A8.
 
 Der ganze Plan steht in [`docs/masterplan.md`](docs/masterplan.md).

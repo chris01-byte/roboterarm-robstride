@@ -5,7 +5,7 @@ ROBOTIS' Paket dynamixel_hardware_interface 1.5.2 überein. Einheiten nach dem
 ROBOTIS e-Manual des XL330: Strom 1 mA, Geschwindigkeit 0,229 U/min, Lage 4096 je
 Umdrehung. Vor dem ersten echten Einsatz (A7) am Servo nachprüfen.
 
-Das Paketformat hier dient der Attrappe. Der Treiber spricht über dynamixel_sdk.
+Das Paketformat hier dient der Attrappe und dem Tischtest (tools/tischtest). Der Treiber spricht über dynamixel_sdk.
 """
 import struct
 
@@ -56,6 +56,7 @@ WATCHDOG_UNIT = 0.020       # s
 
 # Protocol 2.0
 INST_PING, INST_READ, INST_WRITE, INST_REBOOT, INST_STATUS = 0x01, 0x02, 0x03, 0x08, 0x55
+BROADCAST_ID = 0xFE
 ERR_INSTRUCTION, ERR_CRC, ERR_DATA_RANGE, ERR_DATA_LENGTH, ERR_DATA_LIMIT, ERR_ACCESS = 0x02, 0x03, 0x04, 0x05, 0x06, 0x07
 ERR_ALERT = 0x80
 HEADER = bytes([0xFF, 0xFF, 0xFD, 0x00])
@@ -105,8 +106,7 @@ def unstuff(body):
     return bytes(out)
 
 
-def status_packet(dxl_id, error, params=b''):
-    body = bytes([INST_STATUS, error]) + bytes(params)
+def _packet(dxl_id, body):
     length_guess = len(body) + 2
     stuffed = stuff(body, bytes([length_guess & 0xFF, length_guess >> 8]))
     length = len(stuffed) + 2
@@ -116,8 +116,17 @@ def status_packet(dxl_id, error, params=b''):
     return packet + bytes([crc & 0xFF, crc >> 8])
 
 
+def status_packet(dxl_id, error, params=b''):
+    return _packet(dxl_id, bytes([INST_STATUS, error]) + bytes(params))
+
+
+def instruction_packet(dxl_id, instruction, params=b''):
+    return _packet(dxl_id, bytes([instruction]) + bytes(params))
+
+
 class PacketReader:
-    """Collects bytes and yields complete instruction packets: (id, instruction, params) or ('crc', id)."""
+    """Collects bytes and yields complete packets: (id, instruction, params) or ('crc', id). A status packet has the
+    instruction INST_STATUS and its error byte first in params."""
 
     def __init__(self):
         self.buf = bytearray()
