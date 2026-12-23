@@ -14,7 +14,7 @@ export FASTDDS_BUILTIN_TRANSPORTS='UDPv4?sockets_size=4MB'
 - **Alles andere am Roboter:** Kameratreiber, RViz und eigene Skripte bekommen die Zeile über die Umgebung des Roboter-PCs.
 - **Zurück zur Vorgabe von Fast DDS:** vor dem Start `export FASTDDS_BUILTIN_TRANSPORTS=DEFAULT`.
 - **Nicht zusammen mit `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`:** Dann übergeht ROS die Einstellung ohne Meldung und benutzt wieder gemeinsamen Speicher. So steht es zurzeit in der Umgebung auf dem Linux-PC.
-- **Prüfung:** `ablauf_sim.py` schlägt fehl, wenn ein Programm des Arms am gemeinsamen Speicher hängt, ohne dass die Umgebung es verlangt.
+- **Prüfung:** `ablauf_sim.py` schlägt fehl, wenn ein Programm der Motorkette am gemeinsamen Speicher hängt, ohne dass die Umgebung es verlangt. `test_start.py` in `roboterarm_mujoco` prüft ohne Simulation, dass jedes Programm jeder Startdatei die Einstellung bekommt, mit beiden Physiken.
 
 ## Warum
 

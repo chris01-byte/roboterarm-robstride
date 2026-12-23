@@ -10,7 +10,8 @@ pytest.importorskip('launch_ros')
 pytest.importorskip('ament_index_python')
 
 from launch import LaunchContext, LaunchDescription  # noqa: E402
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetLaunchConfiguration  # noqa: E402
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable  # noqa: E402
+from launch.actions import SetLaunchConfiguration  # noqa: E402
 from launch.launch_description_sources import PythonLaunchDescriptionSource  # noqa: E402
 from launch_ros.actions import Node  # noqa: E402
 
@@ -20,10 +21,13 @@ GREIFER = ('roboterarm_greifer', 'greifer_attrappe')
 ARM_MUJOCO = ('roboterarm_mujoco', 'attrappe_mujoco')
 WELT_MUJOCO = ('roboterarm_mujoco', 'welt_mujoco')
 PHYSIK = {MOTOR, GREIFER, ARM_MUJOCO, WELT_MUJOCO}
+NETZ = 'FASTDDS_BUILTIN_TRANSPORTS'
 
 
-def programme(datei, **argumente):
-    """[(Paket, Programm)] aller Knoten, deren Bedingung erfüllt ist. Folgt den eingebundenen Startdateien."""
+def programme(datei, netz=None, **argumente):
+    """[(Paket, Programm)] aller Knoten, deren Bedingung erfüllt ist. Folgt den eingebundenen Startdateien.
+
+    Ist netz ein dict, steht darin danach je Programm der Wert von NETZ. Das ändert os.environ."""
     context = LaunchContext()
     context.launch_configurations.update(argumente)
     gefunden = []
@@ -37,6 +41,11 @@ def programme(datei, **argumente):
                                        for s in (teil if isinstance(teil, list) else [teil]))
                                for teil in (entitaet.node_package, entitaet.node_executable))
             gefunden.append((paket, programm))
+            if netz is not None:
+                netz[programm] = context.environment.get(NETZ)
+        elif isinstance(entitaet, SetEnvironmentVariable):
+            if netz is not None:
+                entitaet.execute(context)
         elif isinstance(entitaet, (DeclareLaunchArgument, SetLaunchConfiguration)):
             entitaet.execute(context)
         elif isinstance(entitaet, IncludeLaunchDescription):
@@ -80,3 +89,16 @@ def test_alles_andere_startet_mit_beiden_physiken_gleich(datei):
     ohne = [x for x in programme(datei + '.launch.py') if x not in PHYSIK]
     assert ohne == [x for x in programme(datei + '.launch.py', physik='mujoco') if x not in PHYSIK]
     assert ('roboterarm_robstride', 'waechter') in ohne
+
+
+@pytest.mark.parametrize('vorher, erwartet', [(None, 'UDPv4?sockets_size=4MB'), ('DEFAULT', 'DEFAULT')])
+@pytest.mark.parametrize('physik', ['attrappe', 'mujoco'])
+@pytest.mark.parametrize('datei', ['lesen', 'sim', 'planung_sim', 'nachmessen_sim', 'kalibrierung_sim', 'greifen_sim'])
+def test_jedes_programm_bekommt_die_netzwerkeinstellung(datei, physik, vorher, erwartet, monkeypatch):
+    """Kein gemeinsamer Speicher, außer die Umgebung verlangt ihn (docs/netzwerk.md)."""
+    monkeypatch.setenv(NETZ, 'vorher')                       # merkt sich den Zustand für danach
+    monkeypatch.delenv(NETZ) if vorher is None else monkeypatch.setenv(NETZ, vorher)
+    netz = {}
+    p = programme(datei + '.launch.py', netz=netz, physik=physik)
+    assert len(p) >= 3 and set(netz) == {programm for _, programm in p}
+    assert set(netz.values()) == {erwartet}, netz
