@@ -13,14 +13,15 @@ Vorgabe ist physik:=attrappe. Ist dazu greifer_geraet gesetzt, wie in planung_si
 kommen Greifer, Tisch, Körper des Roboters und Gegenstände in dasselbe Modell.
 """
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, RegisterEventHandler, SetEnvironmentVariable
+from launch.actions import DeclareLaunchArgument, RegisterEventHandler
 from launch.event_handlers import OnProcessExit
 from launch.conditions import IfCondition
-from launch.substitutions import (Command, EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution,
-                                  PythonExpression)
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node, SetParameter
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+
+from roboterarm_robstride import netz
 
 
 def generate_launch_description():
@@ -45,10 +46,9 @@ def generate_launch_description():
         return IfCondition(PythonExpression(ausdruck))
     mujoco = attrappe + [{'ansicht': ParameterValue(LaunchConfiguration('ansicht'), value_type=bool)}]
     return LaunchDescription([
-        # Kein gemeinsamer Speicher: Nach einem Absturz bliebe er für die anderen blockiert (docs/netzwerk.md).
-        # Zurück zur Vorgabe von Fast DDS: vor dem Start FASTDDS_BUILTIN_TRANSPORTS=DEFAULT setzen.
-        SetEnvironmentVariable('FASTDDS_BUILTIN_TRANSPORTS', EnvironmentVariable(
-            'FASTDDS_BUILTIN_TRANSPORTS', default_value='UDPv4?sockets_size=4MB')),
+        # Nur auf diesem Rechner erreichbar und ohne gemeinsamen Speicher (docs/netzwerk.md).
+        # Rückweg, nur hier in der Simulation: vor dem Start ROBOTERARM_HEIMNETZ=offen setzen.
+        *netz.startumgebung(simulation=True),
         DeclareLaunchArgument('rviz', default_value='false', description='RViz mit starten'),
         DeclareLaunchArgument('gleichtakt', default_value='true',
                               description='Die Attrappe gibt die Uhr vor, alle Knoten folgen ihr (use_sim_time)'),
@@ -76,7 +76,9 @@ def generate_launch_description():
                                    'tisch': ParameterValue(LaunchConfiguration('tisch'), value_type=bool)}],
              condition=physik('mujoco', greifer=True)),
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
-        Node(package='roboterarm_robstride', executable='waechter', output='screen'),
+        # Die Ausnahme fürs Heimnetz gibt es nur hier. Eine Startdatei für echte Motoren darf sie nie setzen.
+        Node(package='roboterarm_robstride', executable='waechter', output='screen',
+             parameters=[{'heimnetz_erlaubt': netz.offen()}]),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
         Node(package='controller_manager', executable='ros2_control_node',
              parameters=[description, controllers], output='screen'),

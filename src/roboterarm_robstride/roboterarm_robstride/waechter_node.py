@@ -7,7 +7,10 @@ Schnittstellen:
                     auf Winkel und Momentgrenze
   arm/freigeben     Dienst std_srvs/SetBool, nur durch eine Person. Schaltet zuerst den Bahnregler ab, falls
                     er noch läuft: Er gäbe sonst nach dem Aktivieren sofort seinen letzten Sollwert vor.
-                    true: liest die Winkel aller Motoren und bricht ab, wenn sie nicht glaubwürdig sind. Waren
+                    true: bricht noch davor ab, wenn ein Programm des Arms aus dem Heimnetz erreichbar ist
+                    (netz.py), denn dann könnte auch ein anderer Rechner freigeben. Der Parameter
+                    heimnetz_erlaubt macht daraus eine Warnung; nur die Simulation darf ihn setzen. Danach
+                    liest er die Winkel aller Motoren und bricht ab, wenn sie nicht glaubwürdig sind. Waren
                     die Motoren ohne Strom, muss der Arm dafür frei hängen (winkel_einwand). Dann schreibt er
                     jedem Motor seine Momentgrenze und liest sie zurück, aktiviert die Hardware über den
                     controller_manager und lässt dabei die Freigabebefehle durch. Fehlt eine Bestätigung,
@@ -51,7 +54,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 from std_srvs.srv import SetBool
 
-from . import joints, protocol as p
+from . import joints, netz, protocol as p
 from .can_topics import from_msg, to_msg
 from .waechter import Waechter, momentgrenzen_rahmen, ohne_strom, unbestaetigt, winkel_einwand
 
@@ -138,6 +141,7 @@ class WaechterNode(Node):
         self.declare_parameter('vorrang', 50)              # SCHED_FIFO für die Weiterleitung, wie ros2_control_node
         self.declare_parameter('zum_bus', 'to_can_bus')
         self.declare_parameter('vom_bus', 'from_can_bus')
+        self.declare_parameter('heimnetz_erlaubt', False)
         self.w, self.lock, self.weg, self.cfg, self.changed = w, lock, weg, cfg, weg.changed
         self.antworten = {}                                  # (Motor, Index): (Wert, monotone Zeit)
         self.neu = threading.Condition()
@@ -291,6 +295,19 @@ class WaechterNode(Node):
 
     # ---- Freigabe --------------------------------------------------------------------------------
 
+    def heimnetz_einwand(self):
+        """Warum der Arm wegen des Heimnetzes nicht freigegeben werden darf, als Text für die Person. None: nichts."""
+        try:
+            offen = netz.erreichbare(self.context.get_domain_id())
+            text = offen and f'Aus dem Heimnetz erreichbar: {", ".join(offen)}. Dann könnte jeder Rechner im Netz ' \
+                'den Arm bewegen. Beenden und über die Startdateien des Arms neu starten, siehe docs/netzwerk.md.'
+        except OSError as fehler:
+            text = f'Ob der Arm aus dem Heimnetz erreichbar ist, lässt sich nicht feststellen ({fehler}).'
+        if text and self.get_parameter('heimnetz_erlaubt').value:
+            self.get_logger().warning(f'{text} Für die Simulation erlaubt.')
+            return None
+        return text or None
+
     def rufe(self, client, request, frist):
         """Einen Dienst des controller_manager rufen. None, wenn er fehlt oder nicht rechtzeitig antwortet."""
         if not client.wait_for_service(timeout_sec=2.0):
@@ -337,6 +354,10 @@ class WaechterNode(Node):
         return laeuft() or (self.schalte(an=[name]) and laeuft())
 
     def on_release(self, request, response):
+        if request.data and (einwand := self.heimnetz_einwand()):
+            response.success, response.message = False, f'Keine Freigabe: {einwand}'
+            self.get_logger().error(response.message)
+            return response
         if not self.cm.wait_for_service(timeout_sec=2.0):
             response.success, response.message = False, 'controller_manager antwortet nicht'
             return response
@@ -392,6 +413,7 @@ class WaechterNode(Node):
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     cfg = joints.load()
     w = Waechter([j.can_id for j in cfg.joints], profile={j.can_id: j.profile for j in cfg.joints})

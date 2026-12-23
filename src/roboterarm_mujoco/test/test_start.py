@@ -11,7 +11,7 @@ pytest.importorskip('ament_index_python')
 
 from launch import LaunchContext, LaunchDescription  # noqa: E402
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable  # noqa: E402
-from launch.actions import SetLaunchConfiguration  # noqa: E402
+from launch.actions import SetLaunchConfiguration, UnsetEnvironmentVariable  # noqa: E402
 from launch.launch_description_sources import PythonLaunchDescriptionSource  # noqa: E402
 from launch_ros.actions import Node  # noqa: E402
 
@@ -21,13 +21,14 @@ GREIFER = ('roboterarm_greifer', 'greifer_attrappe')
 ARM_MUJOCO = ('roboterarm_mujoco', 'attrappe_mujoco')
 WELT_MUJOCO = ('roboterarm_mujoco', 'welt_mujoco')
 PHYSIK = {MOTOR, GREIFER, ARM_MUJOCO, WELT_MUJOCO}
-NETZ = 'FASTDDS_BUILTIN_TRANSPORTS'
+NETZ = ('FASTRTPS_DEFAULT_PROFILES_FILE', 'FASTDDS_DEFAULT_PROFILES_FILE', 'ROS_AUTOMATIC_DISCOVERY_RANGE',
+        'ROS_LOCALHOST_ONLY', 'FASTDDS_BUILTIN_TRANSPORTS', 'ROBOTERARM_HEIMNETZ')
 
 
 def programme(datei, netz=None, **argumente):
     """[(Paket, Programm)] aller Knoten, deren Bedingung erfüllt ist. Folgt den eingebundenen Startdateien.
 
-    Ist netz ein dict, steht darin danach je Programm der Wert von NETZ. Das ändert os.environ."""
+    Ist netz ein dict, stehen darin danach je Programm die Werte von NETZ. Das ändert os.environ."""
     context = LaunchContext()
     context.launch_configurations.update(argumente)
     gefunden = []
@@ -42,8 +43,8 @@ def programme(datei, netz=None, **argumente):
                                for teil in (entitaet.node_package, entitaet.node_executable))
             gefunden.append((paket, programm))
             if netz is not None:
-                netz[programm] = context.environment.get(NETZ)
-        elif isinstance(entitaet, SetEnvironmentVariable):
+                netz[programm] = {name: context.environment.get(name) for name in NETZ}
+        elif isinstance(entitaet, (SetEnvironmentVariable, UnsetEnvironmentVariable)):
             if netz is not None:
                 entitaet.execute(context)
         elif isinstance(entitaet, (DeclareLaunchArgument, SetLaunchConfiguration)):
@@ -91,14 +92,57 @@ def test_alles_andere_startet_mit_beiden_physiken_gleich(datei):
     assert ('roboterarm_robstride', 'waechter') in ohne
 
 
-@pytest.mark.parametrize('vorher, erwartet', [(None, 'UDPv4?sockets_size=4MB'), ('DEFAULT', 'DEFAULT')])
-@pytest.mark.parametrize('physik', ['attrappe', 'mujoco'])
-@pytest.mark.parametrize('datei', ['lesen', 'sim', 'planung_sim', 'nachmessen_sim', 'kalibrierung_sim', 'greifen_sim'])
-def test_jedes_programm_bekommt_die_netzwerkeinstellung(datei, physik, vorher, erwartet, monkeypatch):
-    """Kein gemeinsamer Speicher, außer die Umgebung verlangt ihn (docs/netzwerk.md)."""
-    monkeypatch.setenv(NETZ, 'vorher')                       # merkt sich den Zustand für danach
-    monkeypatch.delenv(NETZ) if vorher is None else monkeypatch.setenv(NETZ, vorher)
+STARTDATEIEN = ['lesen', 'sim', 'planung_sim', 'nachmessen_sim', 'kalibrierung_sim', 'greifen_sim']
+
+
+def netzwerk(datei, physik, monkeypatch, **vorher):
+    """{Programm: {Variable: Wert}} einer Startdatei. vorher: was die Umgebung schon mitbringt."""
+    for name in NETZ:
+        monkeypatch.setenv(name, 'vorher')                   # merkt sich den Zustand für danach
+        monkeypatch.setenv(name, vorher[name]) if name in vorher else monkeypatch.delenv(name)
     netz = {}
     p = programme(datei + '.launch.py', netz=netz, physik=physik)
     assert len(p) >= 3 and set(netz) == {programm for _, programm in p}
-    assert set(netz.values()) == {erwartet}, netz
+    return netz
+
+
+@pytest.mark.parametrize('vorher', [{}, {'ROS_AUTOMATIC_DISCOVERY_RANGE': 'LOCALHOST', 'ROS_LOCALHOST_ONLY': '1',
+                                         'FASTRTPS_DEFAULT_PROFILES_FILE': '/anderes.xml'}])
+@pytest.mark.parametrize('physik', ['attrappe', 'mujoco'])
+@pytest.mark.parametrize('datei', STARTDATEIEN)
+def test_jedes_programm_hoert_nur_auf_diesem_rechner(datei, physik, vorher, monkeypatch):
+    """Auch gegen Einstellungen in der Umgebung, die das Profil aushebeln (docs/netzwerk.md)."""
+    for programm, werte in netzwerk(datei, physik, monkeypatch, **vorher).items():
+        profile = {werte[name] for name in NETZ[:2]}
+        assert len(profile) == 1 and Path(profile.pop()).name == 'nur_dieser_rechner.xml', programm
+        assert (werte['ROS_AUTOMATIC_DISCOVERY_RANGE'], werte['ROS_LOCALHOST_ONLY']) == ('SUBNET', None), programm
+
+
+@pytest.mark.parametrize('vorher, erwartet', [({}, 'UDPv4?sockets_size=4MB'),
+                                              ({'FASTDDS_BUILTIN_TRANSPORTS': 'DEFAULT'}, 'DEFAULT')])
+@pytest.mark.parametrize('datei', [d for d in STARTDATEIEN if d != 'lesen'])
+def test_der_rueckweg_oeffnet_jede_simulation(datei, vorher, erwartet, monkeypatch):
+    offen = netzwerk(datei, 'attrappe', monkeypatch, ROBOTERARM_HEIMNETZ='offen', **{NETZ[0]: '/profil.xml', **vorher})
+    for werte in offen.values():
+        assert werte['FASTDDS_BUILTIN_TRANSPORTS'] == erwartet and {werte[name] for name in NETZ[:2]} == {None}
+
+
+def test_der_rueckweg_oeffnet_nichts_das_am_echten_bus_haengen_kann(monkeypatch):
+    """lesen.launch.py kann mit sim:=false an echten Motoren laufen. Der Schalter gilt dort nicht."""
+    for werte in netzwerk('lesen', 'attrappe', monkeypatch, ROBOTERARM_HEIMNETZ='offen').values():
+        assert Path(werte[NETZ[0]]).name == 'nur_dieser_rechner.xml' and werte['ROBOTERARM_HEIMNETZ'] == 'zu'
+
+
+@pytest.mark.parametrize('schalter, erlaubt', [({}, False), ({'ROBOTERARM_HEIMNETZ': 'offen'}, True)])
+def test_der_waechter_erlaubt_das_heimnetz_nur_auf_wunsch(schalter, erlaubt, monkeypatch):
+    monkeypatch.delenv('ROBOTERARM_HEIMNETZ', raising=False)
+    for name, wert in schalter.items():
+        monkeypatch.setenv(name, wert)
+    beschreibung = PythonLaunchDescriptionSource(str(LAUNCH / 'sim.launch.py')).get_launch_description(LaunchContext())
+    waechter, = (e for e in beschreibung.entities if isinstance(e, Node) and e.node_executable == 'waechter')
+    context = LaunchContext()
+    context.launch_configurations['gleichtakt'] = 'true'
+    werte = [p for p in waechter._Node__parameters if isinstance(p, dict)]
+    gesetzt = {''.join(context.perform_substitution(s) for s in name) if not isinstance(name, str) else name: wert
+               for p in werte for name, wert in p.items()}
+    assert gesetzt.get('heimnetz_erlaubt') is erlaubt, gesetzt

@@ -11,7 +11,7 @@ from can_msgs.msg import Frame as CanFrame
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 
-from . import joints
+from . import joints, netz
 from .can_topics import from_msg, to_msg
 from .reader import Reader
 
@@ -59,6 +59,7 @@ class ReaderNode(Node):
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     node = ReaderNode()
     try:

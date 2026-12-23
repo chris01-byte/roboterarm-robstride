@@ -40,6 +40,7 @@ from roboterarm_nachmessen.ablauf import FIRST_LOOK, SECOND_LOOK, Looker, body_o
 from roboterarm_planning import griffablauf
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import held_surface
+from roboterarm_robstride import netz
 from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
@@ -308,6 +309,7 @@ def finish(c, looker, planer, scene, home, ctx):
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     c = Check()
     world = kuenstlich.World()

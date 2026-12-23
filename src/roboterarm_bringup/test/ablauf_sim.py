@@ -7,9 +7,10 @@ Vorher in einem zweiten Fenster starten:
 
 Dann dieses Skript ausführen. Es prüft der Reihe nach:
 
-  1. Der Start gibt keinen Motor frei. Kein Programm des Arms hängt am gemeinsamen Speicher von Fast DDS
-     (docs/netzwerk.md).
-  2. Eine Freigabe am Wächter vorbei, direkt beim controller_manager, scheitert (A4).
+  1. Der Start gibt keinen Motor frei. Kein Programm des Arms hängt am gemeinsamen Speicher von Fast DDS, und keines
+     ist aus dem Heimnetz erreichbar (docs/netzwerk.md).
+  2. Eine Freigabe am Wächter vorbei, direkt beim controller_manager, scheitert (A4). Solange ein Programm des Arms
+     auf das Heimnetz hört, verweigert auch der Wächter die Freigabe.
   3. Erst die Freigabe über den Wächter gibt frei, der Arm bleibt dabei ruhig. Vorher hat jeder Motor seine
      Momentgrenze bekommen und bestätigt (A4).
   4. Der Bahnregler hält die Stellung.
@@ -39,6 +40,7 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -54,7 +56,7 @@ from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from roboterarm_robstride import joints
+from roboterarm_robstride import joints, netz
 from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
@@ -63,6 +65,7 @@ GEHOBEN = [0.0, 85.0, 0.0, 60.0, 45.0, 0.0]          # J2 wie bei den Kamerablic
 HARDWARE = 'RoboterarmRobstride'
 RELEASING = ('enable', 'motion', 'write_param', 'stop', 'set_zero')
 PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'waechter', 'ros2_control_node', 'robot_state_publisher')
+OPEN_PROGRAM = 'import rclpy; from rclpy.node import Node; rclpy.init(); rclpy.spin(Node("offen"))'
 
 
 class Check(Node):
@@ -183,9 +186,16 @@ def shared_memory():
             programs.append(name)
             if '/fastrtps_' in maps or '/fastdds_' in maps:
                 users.append(name)
-                asked |= (env.get('ROS_AUTOMATIC_DISCOVERY_RANGE') == 'LOCALHOST'
-                          or env.get('FASTDDS_BUILTIN_TRANSPORTS') == 'DEFAULT')
+                asked |= env.get(netz.SCHALTER) == 'offen'
     return programs, users, asked
+
+
+def heard_from_outside(c, timeout=0.0):
+    """Programme des Arms, die ein anderer Rechner erreichen könnte. Wartet höchstens timeout s, bis es eines gibt."""
+    end = time.time() + timeout
+    while not (found := netz.erreichbare(c.context.get_domain_id())) and time.time() < end:
+        time.sleep(0.1)
+    return found
 
 
 def fmt(values):
@@ -227,6 +237,7 @@ def drive_to_bereit(c, target=BEREIT):
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     c = Check()
     cfg = joints.load()
@@ -258,6 +269,8 @@ def main():
     programs, users, asked = shared_memory()
     c.ok(len(programs) >= 4 and (not users or asked), 'kein Programm des Arms hängt am gemeinsamen Speicher',
          f'{len(programs)} Programme' if not users else f"{', '.join(users)}{', von der Umgebung verlangt' if asked else ''}")
+    found = heard_from_outside(c)
+    c.ok(not found or netz.offen(), 'kein Programm des Arms ist aus dem Heimnetz erreichbar', ', '.join(found))
 
     print('2. Freigabe am Wächter vorbei')
     request = SetHardwareComponentState.Request(name=HARDWARE, target_state=State(id=State.PRIMARY_STATE_ACTIVE, label='active'))
@@ -267,6 +280,18 @@ def main():
     c.ok(c.modes() == [0] * 6, 'alle Motoren bleiben in Reset', str(c.modes()))
     c.ok(sum(c.counted(['enable']).values()) == 0 and c.blocked() > 0, 'kein Freigabebefehl kam bei einem Motor an',
          f'{c.blocked()} gesperrt')
+
+    if not netz.offen():
+        closed = netz.umgebung()
+        program = subprocess.Popen([sys.executable, '-c', OPEN_PROGRAM, '/roboterarm_pruefung/offen'],
+                                   env={k: v for k, v in os.environ.items() if k not in closed},
+                                   stderr=subprocess.DEVNULL)
+        try:
+            c.ok(heard_from_outside(c, 10.0) != [], 'jemand startet ein Programm des Arms ohne die Netzwerkeinstellung')
+            refused(c, 'der Wächter verweigert die Freigabe und nennt es', 'Heimnetz', f'offen (Prozess {program.pid})')
+        finally:
+            program.terminate()
+            program.wait(10.0)
 
     print('3. Freigabe über den Wächter, wie durch eine Person')
     c.ok(c.zustand['momentgrenze'] != limits, 'vorher stehen die Momentgrenzen der Motoren ab Werk',

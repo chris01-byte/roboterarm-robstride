@@ -7,6 +7,7 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | Pfad | Inhalt |
 | --- | --- |
 | `config/motoren.yaml` | Je Gelenk: CAN-Nummer, Motortyp, Übersetzung, Drehrichtung, Grenzen, Reglerwerte, Momentgrenze im Motor. Eine Quelle für Treiber, Lesewerkzeug, Wächter und Attrappe. |
+| `config/nur_dieser_rechner.xml` | Profil für Fast DDS: Die Programme des Arms hören nur auf dem eigenen Rechner ([`docs/netzwerk.md`](../../docs/netzwerk.md)). |
 | `roboterarm_robstride/protocol.py` | Nachrichten des RobStride-Protokolls bauen und lesen. Ohne ROS. |
 | `roboterarm_robstride/joints.py` | Umrechnung zwischen Gelenk und Motor, wie im Treiber `robstride_ros2`. |
 | `roboterarm_robstride/reader.py` | Kern des Lesewerkzeugs. Ohne ROS. |
@@ -14,8 +15,10 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/usb_board.py` | Format des RobStride-USB-Boards am seriellen Anschluss. Ohne ROS. Benutzt vom [Tischtest](../../tools/tischtest/README.md) und vom [Einrichtprogramm](../../tools/einrichten/README.md). |
 | `roboterarm_robstride/waechter.py` | Kern des Wächters: Freigabebefehle nur während einer Freigabe durch eine Person, glaubwürdige Winkel und Momentgrenzen vor jeder Freigabe, Sollwerte ohne Moment ab der Freigabe, bis der Bahnregler läuft. Ohne ROS. |
 | `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`. |
+| `roboterarm_robstride/netz.py` | Setzt dieses Profil und findet Programme des Arms, die trotzdem aus dem Heimnetz erreichbar sind. Ohne ROS. |
 | `test/test_protocol.py` | 46 Prüfungen, ohne ROS und ohne Hardware. |
-| `test/test_waechter.py` | 29 Prüfungen des Wächters, ohne ROS. |
+| `test/test_waechter.py` | 35 Prüfungen des Wächters. Sieben davon brauchen ROS. |
+| `test/test_netz.py` | 28 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 
 ## Das Lesewerkzeug
 

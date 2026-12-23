@@ -13,12 +13,14 @@ from controller_manager_msgs.srv import ListControllers
 from rclpy.node import Node
 
 from roboterarm_planning.planer import Planer
+from roboterarm_robstride import netz
 
 from . import aufbau, datei
 from .aufnahme import Recorder, deg
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     node = Node('roboterarm_kalibrieren')
     node.declare_parameter('config_file', '')

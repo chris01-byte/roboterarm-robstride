@@ -46,6 +46,7 @@ from moveit_msgs.msg import MoveItErrorCodes
 
 from roboterarm_planning.planer import JOINTS, OMPL, Planer, error_name
 from roboterarm_planning.pruefung import ArmGeometry, check_path
+from roboterarm_robstride import netz
 from roboterarm_sim import uhr
 
 HARDWARE = 'RoboterarmRobstride'
@@ -137,6 +138,7 @@ def deg(q):
 
 
 def main():
+    netz.nur_dieser_rechner()
     rclpy.init()
     c = Check()
     report = {'positionen': [], 'ablehnungen': {}, 'planzeiten': []}
