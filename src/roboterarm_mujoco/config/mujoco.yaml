@@ -51,7 +51,10 @@ finger:
 kontakt:
   tisch_reibwert: {wert: 0.4, vermerk: Annahme}       # Gegenstand auf Tisch, auch gegen Boden und Gehäuse
   drehreibung_m: {wert: 0.005, vermerk: Annahme}      # um die Kontaktnormale, hält den Griff gegen Drehen
-  pad: {solref: [0.004, 1.0], solimp: [0.95, 0.99, 0.001, 0.5, 2.0], vermerk: Annahme}
+  # Pads so hart, wie es der Zeitschritt erlaubt (2 x 1 ms). MuJoCo gleicht Bewegung im Kontakt mit dieser Zeitkonstante
+  # aus. Fährt die Hand Bögen, hinkt der Gegenstand deshalb ein wenig nach und wandert im Griff, auch ohne zu rutschen:
+  # In 9 s Tragen sind es mit 4 ms 0,6 bis 0,9 mm, mit 2 ms 0,2 bis 0,3 mm. Reibwert und Kraft ändern daran nichts.
+  pad: {solref: [0.002, 1.0], solimp: [0.95, 0.99, 0.001, 0.5, 2.0], vermerk: Annahme}
   tisch: {solref: [0.004, 1.0], solimp: [0.95, 0.99, 0.001, 0.5, 2.0], vermerk: Annahme}
   impratio: {wert: 10.0, vermerk: Annahme}            # Reibung härter als die Normalkraft, gegen Schleichen
   # Durchläufe gegen Schleichen (noslip_iterations, Verfahren "primal" von MuJoCo 4). Die Haftreibung von MuJoCo

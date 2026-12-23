@@ -31,32 +31,37 @@ LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 class GreiferAttrappeNode(Node):
+    NUTZLAST_MELDEN = True          # roboterarm_mujoco: False, dort hängt der Gegenstand wirklich am Arm
+
     def __init__(self):
         super().__init__('greifer_attrappe')
         self.declare_parameter('config_file', '')
         self.declare_parameter('geraet', '/tmp/roboterarm_greifer_attrappe')
         self.declare_parameter('gegenstaende_file', '')
-        from roboterarm_kalibrierung import aufbau
-        from roboterarm_kalibrierung.modell import Arm
-        from roboterarm_nachmessen import kuenstlich
-        from roboterarm_planning import szene
-        cfg = config(self.get_parameter('config_file').value)
-        specs = kuenstlich.config(self.get_parameter('gegenstaende_file').value or None)['gegenstaende']
-        self.arm = Arm(aufbau.urdf())
         self.q = None
-        self.greifer = attrappe.Greifer(cfg, close_dir=cfg['servo']['richtung'])
-        self.welt = attrappe.Welt(specs, cfg, szene.load().table_top_z)
-        self.fake = attrappe.Attrappe(self.greifer, self.welt, link=self.get_parameter('geraet').value,
-                                      pose=self.grasp_pose)
+        self.mechanik(config(self.get_parameter('config_file').value), self.get_parameter('geraet').value)
         self.create_subscription(JointState, 'sim/joint_states', self.on_truth, 10)
         self.create_subscription(String, 'sim/gegenstaende_setzen', self.on_place, LATCHED)
         self.objects = self.create_publisher(String, 'sim/gegenstaende', LATCHED)
-        self.payload = self.create_publisher(Float64, 'sim/nutzlast', 10)
+        if self.NUTZLAST_MELDEN:
+            self.payload = self.create_publisher(Float64, 'sim/nutzlast', 10)
         self.truth = self.create_publisher(String, 'sim/greifer', 10)
         self.create_service(Trigger, 'sim/greifer/verlieren', self.on_lose)
         self.mass = None
         self.create_timer(0.05, self.publish)
         self.get_logger().info(f'Greifer-Attrappe an {self.fake.device} ({self.fake.path})')
+
+    def mechanik(self, cfg, geraet):
+        """Baut greifer, welt und fake (den Servo am Pseudo-Terminal). roboterarm_mujoco setzt hier seine Welt ein."""
+        from roboterarm_kalibrierung import aufbau
+        from roboterarm_kalibrierung.modell import Arm
+        from roboterarm_nachmessen import kuenstlich
+        from roboterarm_planning import szene
+        specs = kuenstlich.config(self.get_parameter('gegenstaende_file').value or None)['gegenstaende']
+        self.arm = Arm(aufbau.urdf())
+        self.greifer = attrappe.Greifer(cfg, close_dir=cfg['servo']['richtung'])
+        self.welt = attrappe.Welt(specs, cfg, szene.load().table_top_z)
+        self.fake = attrappe.Attrappe(self.greifer, self.welt, link=geraet, pose=self.grasp_pose)
 
     def on_truth(self, msg):
         if all(n in msg.name for n in JOINTS):
@@ -86,7 +91,7 @@ class GreiferAttrappeNode(Node):
                          zustaende={o.name: o.state for o in self.welt.objects.values()})
         if changed:
             self.objects.publish(String(data=json.dumps(listing)))
-        if mass != self.mass:
+        if self.NUTZLAST_MELDEN and mass != self.mass:
             self.mass = mass
             self.payload.publish(Float64(data=float(mass)))
         self.truth.publish(String(data=json.dumps(truth)))

@@ -58,7 +58,7 @@ JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
 HARDWARE = 'RoboterarmRobstride'
 RELEASING = ('enable', 'motion', 'write_param', 'stop', 'set_zero')
-PROGRAMS = ('attrappe', 'attrappe_mujoco', 'waechter', 'ros2_control_node', 'robot_state_publisher')
+PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'waechter', 'ros2_control_node', 'robot_state_publisher')
 
 
 class Check(Node):
