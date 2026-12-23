@@ -24,11 +24,11 @@ try:
 except ImportError:
     sys.exit('Das Paket pyserial fehlt (Ubuntu: sudo apt install python3-serial). In einrichten.pyz steckt es schon drin.')
 
-import anschluss as a  # noqa: E402
 import motor as m  # noqa: E402
 import schritte as s  # noqa: E402
 from dialog import Dialog, ablage, zeigen  # noqa: E402
 from gelenke import lade  # noqa: E402
+from roboterarm_robstride import anschluss as a  # noqa: E402
 from roboterarm_robstride import usb_board  # noqa: E402
 
 AKTIONEN = {'nummer': 'Einen Motor am Tisch nummerieren', 'nullpunkt': 'Am hängenden Arm den Nullpunkt setzen',

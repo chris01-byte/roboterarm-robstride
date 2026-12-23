@@ -14,13 +14,13 @@ import pytest
 pytest.importorskip('serial')
 import motor as m
 import schritte as s
-from board_attrappe import Board
 from dialog import Dialog
 from gelenke import lade
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.reader import NotReadOnly
 from roboterarm_robstride.waechter import ohne_strom, winkel_einwand
+from roboterarm_sim.board import Board
 from roboterarm_sim.motor import FakeMotor
 from sperre import Einrichtsperre, Verboten
 

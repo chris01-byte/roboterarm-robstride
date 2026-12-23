@@ -41,6 +41,10 @@ Prüfskripte warten im Gleichtakt in Simulationszeit, über `roboterarm_sim.uhr`
 
 Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: `gleichtakt:=false` an der Startdatei).
 
+## Das USB-Board davor
+
+`board.py` bildet das USB-Board von RobStride nach: ein Pseudo-Terminal im Format des echten Boards. Der Knoten `usb_board_attrappe` stellt es zwischen die Brücke `usb_bruecke` und die Motor-Attrappe. Jeder Rahmen braucht dort so lange wie auf der echten Leitung. Die Startdateien schalten es mit `board:=true` ein. Der Dienst `sim/usb` zieht das USB-Kabel (false) und steckt es wieder ein (true).
+
 ## Was sie nicht kann
 
 - Es ist keine Physik-Simulation. Jedes Gelenk wird für sich gerechnet, die Gelenke beeinflussen einander nicht.
@@ -75,4 +79,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-44 Prüfungen ohne ROS: 33 der Attrappe in `test_sim.py`, 11 des Gleichtakts in `test_takt.py`. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.
+61 Prüfungen: 33 der Attrappe in `test_sim.py`, 11 des Gleichtakts in `test_takt.py`, 17 der Brücke zum USB-Board in `test_bruecke.py`. Sechs der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.

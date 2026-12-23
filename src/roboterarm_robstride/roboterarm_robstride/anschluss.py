@@ -1,6 +1,7 @@
 """Serieller Anschluss über pyserial, unter macOS und Linux, und die Suche nach dem richtigen USB-Adapter."""
 import errno
 import select
+import termios
 import time
 
 import serial
@@ -29,14 +30,18 @@ def _grund(geraet, fehler):
 
 
 class Anschluss:
-    def __init__(self, geraet, baud):
+    def __init__(self, geraet, baud, schreibfrist=1.0):
         self.geraet = geraet
         try:
-            self.seriell = serial.Serial(geraet, baud, timeout=0, write_timeout=1, exclusive=True)
+            self.seriell = serial.Serial(geraet, baud, timeout=0, write_timeout=schreibfrist, exclusive=True)
         except OSError as fehler:                           # auch SerialException
             raise AnschlussFehler(_grund(geraet, fehler)) from None
         time.sleep(0.2)                                     # der Adapter kann beim Öffnen neu starten
-        self.leeren()
+        try:
+            self.leeren()
+        except (OSError, termios.error) as fehler:          # gleich wieder abgezogen
+            self.schliessen()
+            raise self._verloren(fehler) from None
 
     def _verloren(self, fehler):
         return AnschlussFehler(f'Die Verbindung zu {self.geraet} ist abgerissen ({fehler}). Steckt das USB-Kabel?')
@@ -53,6 +58,13 @@ class Anschluss:
             if not select.select([self.seriell.fileno()], [], [], max(frist, 0.0))[0]:
                 return b''
             return self.seriell.read(4096)
+        except OSError as fehler:
+            raise self._verloren(fehler) from None
+
+    def wartet(self):
+        """Wie viele Bytes noch nicht am Adapter angekommen sind."""
+        try:
+            return self.seriell.out_waiting
         except OSError as fehler:
             raise self._verloren(fehler) from None
 
@@ -73,7 +85,7 @@ def gefunden():
     return list(adapter.values())
 
 
-def suche(chips, was, liste=None):
+def suche(chips, was, liste=None, wahl='--anschluss '):
     """Das eine Gerät mit passendem Chip. Sonst eine Meldung, was steckt."""
     liste = gefunden() if liste is None else liste
     passend = [g for g, (vid, pid), _ in liste if (vid, pid) in chips or (vid, None) in chips]
@@ -81,8 +93,8 @@ def suche(chips, was, liste=None):
         return passend[0]
     if not liste:
         raise AnschlussFehler(f'{was} nicht gefunden: Am Rechner steckt kein USB-Seriell-Adapter. '
-                              'Steck das USB-Kabel ein und starte neu.')
+                              'Steck das USB-Kabel ein.')
     stecken = ', '.join(f'{g} ({name})' for g, _, name in liste)
     grund = f'Mehrere Adapter kommen als {was} in Frage' if passend else f'{was} nicht gefunden'
     raise AnschlussFehler(f'{grund}. Am Rechner steckt: {stecken}.\n'
-                          f'Wähl den Anschluss selbst, zum Beispiel mit --anschluss {liste[0][0]}')
+                          f'Wähl den Anschluss selbst, zum Beispiel mit {wahl}{liste[0][0]}')

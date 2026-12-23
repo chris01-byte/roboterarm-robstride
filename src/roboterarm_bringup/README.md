@@ -74,7 +74,9 @@ ros2 service call greifer/referenzfahrt std_srvs/srv/Trigger
 ros2 launch roboterarm_bringup lesen.launch.py rviz:=true
 ```
 
-Zeigt die Gelenkwinkel, ohne einen Motor freizugeben. Mit `sim:=false` antwortet statt der Attrappe der echte Bus. Dafür fehlt noch die Brücke zum Bus.
+Zeigt die Gelenkwinkel, ohne einen Motor freizugeben. Mit `sim:=false` liest die Brücke `usb_bruecke` die echten Motoren über das RobStride-USB-Board und lässt nur Leseanfragen durch. Das Board findet sie selbst, sonst hilft `geraet:=/dev/ttyUSB0`. Mehr dazu in [`roboterarm_robstride`](../roboterarm_robstride/README.md), Abschnitt „Die Brücke zum USB-Board“.
+
+Mit `board:=true` laufen Lesen und Simulation (`sim.launch.py` und alles darüber) über dieselbe Brücke und ein nachgebildetes Board.
 
 ## Ablaufprüfungen
 
@@ -82,7 +84,7 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 
 | Skript | Prüft |
 | --- | --- |
-| `ablauf_sim.py` | Start ohne Freigabe und ohne gemeinsamen Speicher, Freigabe am Wächter vorbei scheitert, ebenso solange ein Programm des Arms aus dem Heimnetz erreichbar ist, Freigabe über den Wächter mit bestätigten Momentgrenzen, Fahrt nach „Bereit“, 0,85 kg Last unter den Momentgrenzen, kurzer Busaussetzer und kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe, alle halten; die neue Freigabe lässt den Arm hängen statt zum alten Sollwinkel zu springen, und die Gelenkwinkel werden wieder gemeldet), Busausfall, Stromausfall bei gehobenem Arm (A4: J2 zählt danach in der falschen Motorumdrehung, der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm neu eingeschaltet ist), Sollwert hinter der Grenze, zu schwere Last (3 kg: J4 gibt an seiner Momentgrenze nach), danach keine neue Freigabe bis zum Neustart der Steuerung; Verzug durch den Wächter |
+| `ablauf_sim.py` | Start ohne Freigabe und ohne gemeinsamen Speicher, Freigabe am Wächter vorbei scheitert, ebenso solange ein Programm des Arms aus dem Heimnetz erreichbar ist, Freigabe über den Wächter mit bestätigten Momentgrenzen, Fahrt nach „Bereit“, 0,85 kg Last unter den Momentgrenzen, kurzer Busaussetzer und kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe, alle halten; die neue Freigabe lässt den Arm hängen statt zum alten Sollwinkel zu springen, und die Gelenkwinkel werden wieder gemeldet), Busausfall, Stromausfall bei gehobenem Arm (A4: J2 zählt danach in der falschen Motorumdrehung, der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm neu eingeschaltet ist), Sollwert hinter der Grenze, zu schwere Last (3 kg: J4 gibt an seiner Momentgrenze nach), danach keine neue Freigabe bis zum Neustart der Steuerung; Verzug durch den Wächter. Mit `board:=true` dasselbe über das nachgebildete USB-Board, dazu das im Betrieb gezogene USB-Kabel |
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |

@@ -21,10 +21,10 @@ try:
 except ImportError:
     sys.exit('Das Paket pyserial fehlt (Ubuntu: sudo apt install python3-serial). In tischtest.pyz steckt es schon drin.')
 
-import anschluss as a  # noqa: E402
 import motor as m  # noqa: E402
 import servo as s  # noqa: E402
 from dialog import Dialog, ablage, zeigen  # noqa: E402
+from roboterarm_robstride import anschluss as a  # noqa: E402
 from roboterarm_robstride import usb_board  # noqa: E402
 
 GERAETE = {'rs02': 'Motor RS02', 'rs00': 'Motor RS00', 'xl330': 'Servo Dynamixel XL330'}

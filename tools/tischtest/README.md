@@ -33,9 +33,10 @@ python3 tools/tischtest rs02
 Für den kleinen Motor `rs00` statt `rs02`. Das Programm sagt jeden Schritt an:
 
 1. Es sucht den Motor und liest alle Werte, die er herausgibt.
-2. Mit Strom: Du drehst den Zeiger auf zehn Stellungen, über vier Umdrehungen und zurück.
-3. Fünfmal Netzteil aus, drehen, Netzteil an. Wann der Motor aus und wieder an ist, merkt es selbst.
-4. Es wertet aus und speichert alles in `~/tischtest/`.
+2. Dauerlast: 20 Sekunden lang stellt es so viele Fragen, wie sechs Motoren im Betrieb Sollwerte bekommen, 600 in der Sekunde.
+3. Mit Strom: Du drehst den Zeiger auf zehn Stellungen, über vier Umdrehungen und zurück.
+4. Fünfmal Netzteil aus, drehen, Netzteil an. Wann der Motor aus und wieder an ist, merkt es selbst.
+5. Es wertet aus und speichert alles in `~/tischtest/`.
 
 Bewegt sich der Motor von selbst, Netzteil ausschalten.
 
@@ -59,7 +60,7 @@ Das Programm sucht den Servo bei allen üblichen Baudraten und liest Modell, Spa
 
 ## Nur kurz lesen
 
-`--kurz` stellt keine Rückfragen und lässt das Drehen weg: suchen, alle Werte lesen, speichern. Gut als erster Versuch und für den Zugriff aus der Ferne.
+`--kurz` stellt keine Rückfragen und lässt das Drehen weg: suchen, alle Werte lesen, Dauerlast, speichern. Gut als erster Versuch und für den Zugriff aus der Ferne.
 
 ```bash
 python3 tools/tischtest rs02 --kurz
@@ -75,6 +76,7 @@ python3 tools/tischtest rs02 --kurz
 | Ist der Encoder vor dem Getriebe lesbar? | Grundlage für den Nonius an J2. |
 | Erkennt der Nonius die Umdrehung? | Probe an fünf Stellungen. Die Abnahme mit 20 Stellungen und montiertem Getriebe folgt am Arm. |
 | Spannung, Momentgrenze, Halt bei Funkstille | Vergleich mit den Annahmen der Motor-Attrappe. |
+| Schafft das Board die Last von sechs Motoren? | Dann reicht es für den ganzen Arm, über die Brücke in [`roboterarm_robstride`](../../src/roboterarm_robstride/README.md). „Verteilt ja, auf einmal nicht“ heißt eher: Der eine Motor kommt nicht nach, der hier für sechs antwortet. |
 
 ## Wie sicher ist „nur lesen“?
 
@@ -108,10 +110,8 @@ python3 tools/tischtest/packen.py tischtest.pyz
 | `__main__.py` | Auswahl, Dialog, Speichern |
 | `motor.py` | Fragen an den Motor, Ablauf und Auswertung |
 | `servo.py` | dasselbe für den XL330 |
-| `anschluss.py` | serieller Anschluss über pyserial, Suche nach dem richtigen Adapter |
 | `dialog.py` | Fragen, Ansagen und Ablage, auch für das Einrichtprogramm |
 | `packen.py` | packt dieses oder das Einrichtprogramm in eine Datei |
-| `board_attrappe.py` | das Board ohne Hardware, für die Prüfungen |
 | `winkelscheibe.py` | zeichnet `winkelscheibe.pdf` (braucht matplotlib) |
 
-Das Format des Boards steht in `src/roboterarm_robstride/roboterarm_robstride/usb_board.py`.
+Anschluss und Format des Boards stehen in `anschluss.py` und `usb_board.py` unter `src/roboterarm_robstride/roboterarm_robstride/`, das nachgebildete Board für die Prüfungen in `src/roboterarm_sim/roboterarm_sim/board.py`.

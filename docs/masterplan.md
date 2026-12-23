@@ -48,7 +48,7 @@ Empfohlen, aber noch nicht bestätigt:
 | Thema | Empfehlung |
 | --- | --- |
 | Bahnplanung | MoveIt 2 mit dem Pilz-Planer, OMPL nur als Ausweg |
-| CAN unter Linux | Ein SocketCAN-Adapter nach CANable-Art für beide Roboter. Das RobStride-Board bleibt für den Tischtest und das PC-Programm von RobStride |
+| CAN am fertigen Roboter | Ein galvanisch getrennter SocketCAN-Adapter nach CANable-Art, in beiden Robotern derselbe: DSD TECH SH-C30G, etwa 26 €. Am Tisch und für die ersten Versuche am Arm reicht das RobStride-USB-Board mit der Brücke `usb_bruecke` (Entscheidung des Besitzers vom 23.12.2026) |
 | Fertiger Motortreiber | Den freien Treiber robstride_ros2 prüfen, bevor ein eigener entsteht |
 
 Die Entscheidung zur Tiefe ändert eine frühere Festlegung. Im HomeMy-Repo steht seit dem 31.08.2026, dass die Tiefe für den Griff von der OAK kommt. Dieser Text ist noch nicht angepasst.
@@ -113,7 +113,7 @@ Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und 
 | Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
 | --- | --- | --- | --- | --- |
 | A1 | **Arm-Repo, Schnittstellen und Testgerüst.** Repo anlegen, Regeln und Verträge festschreiben: Gelenknamen, Nullstellung, Grenzen, Zustände, Aktionen. Eine CAN-Attrappe für Tests. | Alle Tests laufen ohne Hardware. Kein Test öffnet einen echten Bus. | Gerechnet | Fertig |
-| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2. Programm: `tools/tischtest`. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | In Arbeit |
+| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2, dazu die Last von sechs Motoren am USB-Board, nur mit Leseanfragen. Programm: `tools/tischtest`, für den ganzen Arm danach die Brücke `usb_bruecke`. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | In Arbeit |
 | A3 | **Armmodell.** Achsen, Grenzen, Greifpunkt, Kameralage und Kollisionskörper aus der STEP-Datei. Je Roboter kommen Anbaulage und Körper dazu. | Der von Hand bewegte Arm deckt sich am Bildschirm mit dem echten. | Ohne Bewegung | In Arbeit |
 | A4 | **Sicherheitskette.** Not-Halt, der den Motorstrom trennt. Freigabe, Momenten- und Geschwindigkeitsgrenzen im Motor, Softgrenzen. Verhalten bei Busausfall und Stromausfall. | Alle Fehlertests sind bestanden, erst mit der Attrappe, dann am Arm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | A5 | **Einzelachsen.** Jede Achse einzeln mit kleiner Momentengrenze bewegen. Richtung, Regelart und Grenzen festhalten. J3 hat seinen Anschlag. | Sechs Achsprotokolle liegen vor. Die Haltemomente passen zu Nachtrag 14. | Beaufsichtigt | Offen |
@@ -211,7 +211,7 @@ Vier Dinge müssen außerhalb dieses Plans vorhanden sein:
 | --- | --- |
 | Strom und Not-Halt für den Arm. Die Stromverteilung des HomeMy ist noch nicht gebaut. Bis dahin reicht ein Labornetzteil mit Strombegrenzung und ein Not-Aus in der Zuleitung. | ab A2 |
 | Rechner mit ROS 2: Jetson mit Humble im Amadeus, Linux-PC im HomeMy. Humble läuft im Mai 2027 aus. | ab A1 |
-| Adapter: SocketCAN-Adapter für die Motoren, Waveshare Bus Servo Adapter (A) für den Greifer. | A2 und A7 |
+| Adapter: für die Motoren das vorhandene RobStride-USB-Board, am fertigen Roboter ein galvanisch getrennter SocketCAN-Adapter. Für den Greifer der Waveshare Bus Servo Adapter (A). | A2 und A7 |
 | Hub, OAK am Roboter, Fahrbasis und Navigation. | B7, B6 und Abschnitt D |
 
 Für jeden Meilenstein gelten fünf Regeln:

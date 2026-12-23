@@ -5,7 +5,7 @@ befehl(), das alles andere ablehnt.
 """
 import time
 
-from anschluss import Anschluss, AnschlussFehler
+from roboterarm_robstride.anschluss import Anschluss, AnschlussFehler
 from roboterarm_greifer import xl330 as x
 
 BAUDRATEN = (57600, 1000000, 115200, 2000000, 3000000, 4000000, 9600)       # ab Werk 57600

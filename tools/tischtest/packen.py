@@ -2,6 +2,8 @@
 
     python3 tools/tischtest/packen.py tischtest.pyz         nur lesen
     python3 tools/tischtest/packen.py einrichten.pyz        Motoren einrichten
+
+Eine Nummer hinter dem Namen ist erlaubt, zum Beispiel tischtest3.pyz.
 """
 import sys
 import zipfile
@@ -12,14 +14,20 @@ import serial
 REPO = Path(__file__).resolve().parents[2]
 TISCH, EINRICHTEN = REPO / 'tools/tischtest', REPO / 'tools/einrichten'
 MOTOR, GREIFER = REPO / 'src/roboterarm_robstride', REPO / 'src/roboterarm_greifer'
-GEMEINSAM = [(TISCH, 'anschluss.py'), (TISCH, 'dialog.py'), (TISCH, 'motor.py'), (TISCH, 'LIZENZ.pyserial.txt'),
-             *((MOTOR, f'roboterarm_robstride/{n}.py') for n in ('__init__', 'protocol', 'reader', 'usb_board'))]
+GEMEINSAM = [(TISCH, 'dialog.py'), (TISCH, 'motor.py'), (TISCH, 'LIZENZ.pyserial.txt'),
+             *((MOTOR, f'roboterarm_robstride/{n}.py') for n in ('__init__', 'anschluss', 'protocol', 'reader', 'usb_board'))]
 PROGRAMME = {
     'tischtest': [(TISCH, '__main__.py'), (TISCH, 'servo.py'), *GEMEINSAM,
                   *((GREIFER, f'roboterarm_greifer/{n}.py') for n in ('__init__', 'xl330'))],
     'einrichten': [*((EINRICHTEN, n) for n in ('__main__.py', 'schritte.py', 'sperre.py', 'gelenke.py')), *GEMEINSAM,
                    (MOTOR / 'config', 'motoren.yaml')],
 }
+
+
+def programm_zu(ziel):
+    """Welches Programm in diese Datei gehört, nach ihrem Namen. None: keines."""
+    name = Path(ziel).stem.rstrip('0123456789')
+    return name if name in PROGRAMME else None
 
 
 def packen(ziel, programm):
@@ -32,6 +40,6 @@ def packen(ziel, programm):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2 or Path(sys.argv[1]).stem not in PROGRAMME:
+    if len(sys.argv) != 2 or programm_zu(sys.argv[1]) is None:
         sys.exit(__doc__)
-    packen(sys.argv[1], Path(sys.argv[1]).stem)
+    packen(sys.argv[1], programm_zu(sys.argv[1]))

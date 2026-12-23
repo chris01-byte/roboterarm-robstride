@@ -18,5 +18,6 @@ setup(
     description='Attrappe für die RobStride-Motoren und den Arm daran.',
     license='Nicht festgelegt',
     tests_require=['pytest'],
-    entry_points={'console_scripts': ['attrappe = roboterarm_sim.fake_bus_node:main']},
+    entry_points={'console_scripts': ['attrappe = roboterarm_sim.fake_bus_node:main',
+                                      'usb_board_attrappe = roboterarm_sim.board_node:main']},
 )

@@ -11,7 +11,12 @@ use_sim_time. Ist der Rechner überlastet, läuft alles gemeinsam langsamer. gle
 Mit physik:=mujoco rechnet MuJoCo den Arm hinter den Motor-Attrappen (Paket roboterarm_mujoco).
 Vorgabe ist physik:=attrappe. Ist dazu greifer_geraet gesetzt, wie in planung_sim.launch.py und allem darüber,
 kommen Greifer, Tisch, Körper des Roboters und Gegenstände in dasselbe Modell.
+
+Mit board:=true gehen alle Rahmen über die Brücke usb_bruecke und ein nachgebildetes USB-Board, wie später mit dem
+RobStride-Board am Rechner.
 """
+from uuid import uuid4
+
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, RegisterEventHandler
 from launch.event_handlers import OnProcessExit
@@ -33,10 +38,17 @@ def generate_launch_description():
     # nacheinander laden, zwei Lader zugleich stören sich
     arm_controller = RegisterEventHandler(OnProcessExit(target_action=broadcaster, on_exit=[
         Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))
+
+    def hinter_dem_board(thema):
+        return PythonExpression(["'board/", thema, "' if '", LaunchConfiguration('board'), "' == 'true' else '", thema, "'"])
     attrappe = [description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
                                                                value_type=None),
                               'gleichtakt': ParameterValue(LaunchConfiguration('gleichtakt'), value_type=bool),
+                              'can_tx_topic': hinter_dem_board('to_can_bus'),
+                              'can_rx_topic': hinter_dem_board('from_can_bus'),
                               'use_sim_time': False}]        # sie ist die Uhr
+    usb = {'geraet': f'/tmp/robstride_board_{uuid4().hex[:8]}'}
+    mit_board = IfCondition(LaunchConfiguration('board'))
 
     def physik(name, greifer=None):
         """Bedingung für ein Programm. greifer: ob greifer_geraet gesetzt sein muss oder leer; None: egal."""
@@ -62,8 +74,13 @@ def generate_launch_description():
                                           'MuJoCo auch Greifer, Tisch, Körper und Gegenstände.'),
         DeclareLaunchArgument('tisch', default_value='true',
                               description='Nur mit greifer_geraet: ob der Tisch der Prüfszene in der Physik steht'),
+        DeclareLaunchArgument('board', default_value='false', choices=['true', 'false'],
+                              description='Über die Brücke und ein nachgebildetes USB-Board zu den Motor-Attrappen'),
         Node(package='roboterarm_sim', executable='attrappe', output='screen', parameters=attrappe,
              condition=physik('attrappe')),
+        Node(package='roboterarm_sim', executable='usb_board_attrappe', parameters=[usb], condition=mit_board),
+        Node(package='roboterarm_robstride', executable='usb_bruecke', output='screen',
+             parameters=[usb, {'nur_lesen': False}], condition=mit_board),
         # Derselbe Knoten roboterarm_attrappe, nur rechnet MuJoCo den Arm. Ohne MuJoCo bricht er ab.
         DeclareLaunchArgument('ansicht', default_value='false',
                               description='Nur mit physik:=mujoco: MuJoCo-Fenster mit dem Arm. Braucht einen '

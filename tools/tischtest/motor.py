@@ -8,15 +8,16 @@ Firmware. Deshalb liest das Programm den ganzen Bereich mit, hebt die Rohbytes a
 Getriebe daran, wie schnell sein Wert läuft.
 """
 import cmath
+import itertools
 import math
 import statistics
 import struct
 import time
 from fractions import Fraction
 
-from anschluss import AnschlussFehler
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride import usb_board
+from roboterarm_robstride.anschluss import AnschlussFehler
 from roboterarm_robstride.reader import ReadOnlyGate
 
 ABSENDER = 252                              # wie reader_host_id in motoren.yaml
@@ -30,6 +31,12 @@ NACH_PAUSE = (0, 90, 270, 360, 720)
 ZEIGER_GENAU = 4.0                          # so weit dürfen Zeiger und Motor auseinanderliegen, Grad
 ANLAUF = 1.0                                # nach dem Einschalten noch warten, s
 TAKT = 0.4                                  # Pause zwischen zwei Fragen, ob der Motor da ist, s
+
+# Dauerlast wie im Betrieb: sechs Motoren bekommen alle 10 ms je einen Sollwert und antworten. Hier sind es Fragen.
+LAST_S = 20.0
+LAST_JE_TAKT, LAST_TAKT = 6, 0.01
+LAST_VERLUST = 0.001                        # so viele dürfen fehlen, Anteil. Der nächste Sollwert kommt nach 10 ms
+LAST_LUECKE = 50.0                          # so lange darf nichts kommen, ms. Die Motoren schalten nach 200 ms ab
 
 
 class KeineAntwort(Exception):
@@ -138,6 +145,28 @@ class Motor:
         zeiten.sort()
         return {'meist': statistics.median(zeiten), 'fast_immer': zeiten[int(0.99 * len(zeiten))],
                 'hoechstens': zeiten[-1], 'verloren': anzahl - len(zeiten)}
+
+    def dauerlast(self, indizes, sekunden, je_takt=LAST_JE_TAKT, takt=LAST_TAKT):
+        """Je Takt mehrere Fragen auf einmal. Jede fragt einen anderen Wert, daran ist ihre Antwort zu erkennen."""
+        reihe, offen, zeiten = itertools.cycle(indizes), {}, []
+        takte = round(sekunden / takt)
+        anfang = zuletzt = time.monotonic()
+        luecke = 0.0
+        for nr in range(1, takte + 1):
+            for index in itertools.islice(reihe, je_takt):
+                offen[index] = time.monotonic()
+                self.sperre.send(p.make_read_param(self.nummer, self.absender, index))
+            bleibt = max(0.0005, anfang + nr * takt - time.monotonic())
+            for r in self._rahmen(bleibt if nr < takte else self.frist):
+                jetzt = time.monotonic()
+                if r.type == p.TYPE_READ_PARAM and r.area & 0xFF == self.nummer and \
+                        (seit := offen.pop(int.from_bytes(r.data[:2], 'little'), None)) is not None:
+                    zeiten.append(1000 * (jetzt - seit))
+                    luecke, zuletzt = max(luecke, jetzt - zuletzt), jetzt
+        zeiten.sort()
+        return {'gefragt': takte * je_takt, 'beantwortet': len(zeiten), 'dauer_s': time.monotonic() - anfang,
+                'meist': statistics.median(zeiten) if zeiten else None, 'hoechstens': zeiten[-1] if zeiten else None,
+                'luecke': 1000 * luecke if zeiten else None}
 
     def frist_anpassen(self):
         """Misst die Antwortzeit und wartet danach nur noch dreimal so lange wie nötig."""
@@ -297,6 +326,32 @@ def grundwerte(modell, grund):
     return zeilen
 
 
+def last_in_ordnung(last):
+    return last['beantwortet'] >= (1 - LAST_VERLUST) * last['gefragt'] and last['luecke'] <= LAST_LUECKE
+
+
+def lasttest(motor, indizes):
+    """Schafft das Board sechs Motoren? Gehen im Stoß Fragen verloren, noch einmal gleichmäßig verteilt: Dann liegt es
+    eher am Motor, der hier alle sechs Fragen allein beantwortet."""
+    last = {'stoss': motor.dauerlast(indizes, LAST_S)}
+    if not last_in_ordnung(last['stoss']):
+        last['verteilt'] = motor.dauerlast(indizes, LAST_S / 2, 1, LAST_TAKT / LAST_JE_TAKT)
+    return last
+
+
+def last_zeile(last):
+    def text(x):
+        weg = x['gefragt'] - x['beantwortet']
+        return f'{x["gefragt"]} Fragen, ' + (f'{weg} ohne Antwort' if weg else 'alle beantwortet') + (
+            f', meist nach {zahl(x["meist"])} ms, höchstens {zahl(x["hoechstens"])} ms' if x['beantwortet'] else '')
+    frage, stoss, verteilt = 'Schafft das Board die Last von sechs Motoren?', last['stoss'], last.get('verteilt')
+    if verteilt is None:
+        return frage, f'ja: {text(stoss)}', 'gut'
+    if last_in_ordnung(verteilt):
+        return frage, f'verteilt ja ({text(verteilt)}), auf einmal nicht ({text(stoss)})', 'offen'
+    return frage, f'nein: {text(stoss)}. Verteilt: {text(verteilt)}', 'schlecht'
+
+
 # ---- Ablauf ----------------------------------------------------------------------------------------------------
 
 VORHER = '''Vor dem Einschalten:
@@ -377,10 +432,15 @@ def ablauf(motor, modell, dialog, sichern, kurz=False):
     ergebnis = {'modell': modell, 'can_nummer': motor.nummer, 'kennung': f'{motor.kennung:016X}', 'antwortzeit_ms': zeit,
                 'grund': grund, 'mit_strom': [], 'nach_pause': [], 'zeilen': grundwerte(modell, grund)}
     dialog.sagen(f'{len(grund)} Werte lesbar')
+    if indizes:
+        dialog.sagen(f'Dauerlast: {LAST_S:.0f} Sekunden lang so viele Fragen, wie sechs Motoren später Sollwerte bekommen.')
+        ergebnis['dauerlast'] = lasttest(motor, indizes)
+        ergebnis['zeilen'].append(last_zeile(ergebnis['dauerlast']))
     if kurz:
         return _fertig(motor, ergebnis, sichern)
     for name, text, urteil in ergebnis['zeilen']:
-        dialog.sagen(f'{name}: {text}' + ('' if urteil == 'gut' else '  (anders als erwartet)'))
+        dialog.sagen(f'{name}{"" if name.endswith("?") else ":"} {text}' +
+                     ('' if urteil == 'gut' else '  (anders als erwartet)'))
 
     dialog.sagen('\nTeil 1 von 2: drehen mit Strom. Dreh langsam und immer GEGEN den Uhrzeigersinn, '
                  'von vorn auf den Abtrieb gesehen.')

@@ -1,4 +1,4 @@
-"""Welche Programme die Startdateien starten, je nach physik. Gestartet wird dabei nichts.
+"""Welche Programme die Startdateien starten, je nach physik, sim und board. Gestartet wird dabei nichts.
 
 Ohne physik muss alles wie vorher sein (T16). Braucht eine ROS-Umgebung mit den gebauten Paketen, kein MuJoCo.
 """
@@ -14,21 +14,25 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetE
 from launch.actions import SetLaunchConfiguration, UnsetEnvironmentVariable  # noqa: E402
 from launch.launch_description_sources import PythonLaunchDescriptionSource  # noqa: E402
 from launch_ros.actions import Node  # noqa: E402
+from launch_ros.utilities import evaluate_parameters  # noqa: E402
 
 LAUNCH = Path(__file__).resolve().parents[2] / 'roboterarm_bringup' / 'launch'
 MOTOR = ('roboterarm_sim', 'attrappe')
 GREIFER = ('roboterarm_greifer', 'greifer_attrappe')
 ARM_MUJOCO = ('roboterarm_mujoco', 'attrappe_mujoco')
 WELT_MUJOCO = ('roboterarm_mujoco', 'welt_mujoco')
+BRUECKE = ('roboterarm_robstride', 'usb_bruecke')
+BOARD = ('roboterarm_sim', 'usb_board_attrappe')
 PHYSIK = {MOTOR, GREIFER, ARM_MUJOCO, WELT_MUJOCO}
 NETZ = ('FASTRTPS_DEFAULT_PROFILES_FILE', 'FASTDDS_DEFAULT_PROFILES_FILE', 'ROS_AUTOMATIC_DISCOVERY_RANGE',
         'ROS_LOCALHOST_ONLY', 'FASTDDS_BUILTIN_TRANSPORTS', 'ROBOTERARM_HEIMNETZ')
 
 
-def programme(datei, netz=None, **argumente):
+def programme(datei, netz=None, werte=None, **argumente):
     """[(Paket, Programm)] aller Knoten, deren Bedingung erfüllt ist. Folgt den eingebundenen Startdateien.
 
-    Ist netz ein dict, stehen darin danach je Programm die Werte von NETZ. Das ändert os.environ."""
+    Ist netz ein dict, stehen darin danach je Programm die Werte von NETZ. Das ändert os.environ.
+    Ist werte ein dict, stehen darin danach die Parameter der Programme."""
     context = LaunchContext()
     context.launch_configurations.update(argumente)
     gefunden = []
@@ -42,6 +46,10 @@ def programme(datei, netz=None, **argumente):
                                        for s in (teil if isinstance(teil, list) else [teil]))
                                for teil in (entitaet.node_package, entitaet.node_executable))
             gefunden.append((paket, programm))
+            if werte is not None and (paket, programm) in PHYSIK | {BRUECKE, BOARD}:
+                werte[programm] = {}
+                for teil in evaluate_parameters(context, entitaet._Node__parameters):
+                    werte[programm].update(teil)
             if netz is not None:
                 netz[programm] = {name: context.environment.get(name) for name in NETZ}
         elif isinstance(entitaet, (SetEnvironmentVariable, UnsetEnvironmentVariable)):
@@ -65,6 +73,43 @@ def programme(datei, netz=None, **argumente):
 def test_t16_ohne_physik_starten_die_attrappen_und_kein_mujoco(datei, argumente):
     p = programme(datei + '.launch.py', **argumente)
     assert [x for x in p if x in PHYSIK] == [MOTOR] + ([GREIFER] if datei == 'greifen_sim' else [])
+
+
+@pytest.mark.parametrize('argumente, erwartet', [
+    ({}, [MOTOR]),
+    ({'board': 'true'}, [MOTOR, BOARD, BRUECKE]),
+    ({'sim': 'false'}, [BRUECKE]),
+    ({'sim': 'false', 'board': 'true', 'geraet': '/dev/ttyUSB3'}, [BRUECKE])])
+def test_lesen_laesst_nie_mehr_als_leseanfragen_durch(argumente, erwartet):
+    """AGENTS.md: Ein Werkzeug, das nur lesen soll, sendet nie Freigabe, Sollwert oder Schreibbefehl."""
+    werte = {}
+    p = programme('lesen.launch.py', werte=werte, **argumente)
+    assert [x for x in p if x in PHYSIK | {BRUECKE, BOARD}] == erwartet
+    if BRUECKE in erwartet:
+        assert werte['usb_bruecke']['nur_lesen'] is True
+        assert werte['usb_bruecke']['geraet'] == (werte['usb_board_attrappe']['geraet'] if BOARD in erwartet
+                                                  else argumente.get('geraet', ''))
+
+
+@pytest.mark.parametrize('datei', ['sim', 'planung_sim', 'greifen_sim'])
+@pytest.mark.parametrize('physik', ['attrappe', 'mujoco'])
+def test_die_simulation_erreicht_nur_das_nachgebildete_board(datei, physik):
+    """Hier gehen Freigabe und Sollwerte durch die Brücke. Ein echtes Board darf sie deshalb nie öffnen."""
+    werte = {}
+    p = programme(datei + '.launch.py', werte=werte, physik=physik, board='true', geraet='/dev/ttyUSB0', sim='false')
+    assert p.count(BRUECKE) == p.count(BOARD) == 1
+    assert werte['usb_bruecke']['geraet'] == werte['usb_board_attrappe']['geraet']
+    assert werte['usb_bruecke']['geraet'].startswith('/tmp/robstride_board_')
+    motoren = next(w for name, w in werte.items() if 'can_tx_topic' in w)
+    assert (motoren['can_tx_topic'], motoren['can_rx_topic']) == ('board/to_can_bus', 'board/from_can_bus')
+
+
+@pytest.mark.parametrize('datei', ['sim', 'planung_sim', 'nachmessen_sim', 'kalibrierung_sim', 'greifen_sim'])
+def test_ohne_board_bleibt_alles_wie_vorher(datei):
+    werte = {}
+    p = programme(datei + '.launch.py', werte=werte)
+    assert BRUECKE not in p and BOARD not in p
+    assert (werte['attrappe']['can_tx_topic'], werte['attrappe']['can_rx_topic']) == ('to_can_bus', 'from_can_bus')
 
 
 @pytest.mark.parametrize('datei', ['sim', 'kalibrierung_sim'])

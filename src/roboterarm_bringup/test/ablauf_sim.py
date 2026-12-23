@@ -5,7 +5,8 @@ Vorher in einem zweiten Fenster starten:
 
     ros2 launch roboterarm_bringup sim.launch.py
 
-Dann dieses Skript ausführen. Es prüft der Reihe nach:
+Oder mit board:=true, dann läuft alles über die Brücke und ein nachgebildetes USB-Board. Dann dieses Skript ausführen.
+Es prüft der Reihe nach:
 
   1. Der Start gibt keinen Motor frei. Kein Programm des Arms hängt am gemeinsamen Speicher von Fast DDS, und keines
      ist aus dem Heimnetz erreichbar (docs/netzwerk.md).
@@ -22,7 +23,8 @@ Dann dieses Skript ausführen. Es prüft der Reihe nach:
      Moment weiter, bis der Bahnregler läuft, und der hält die gemessene Stellung: Der Arm bleibt hängen (A4).
      joint_states meldet die Gelenkwinkel wieder. Dann dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
   9. Fällt der Bus länger aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
- 10. Kommt der Bus zurück, gibt niemand von selbst wieder frei.
+ 10. Kommt der Bus zurück, gibt niemand von selbst wieder frei. Mit Board dasselbe, wenn jemand das USB-Kabel zieht
+     und wieder einsteckt: Die Brücke verbindet sich neu, freigeben muss eine Person.
  11. Der Motorstrom fällt bei gehobenem Arm kurz aus (0,15 s): J2 zählt danach in der falschen Motorumdrehung und
      meldet am hängenden Arm -72°. Der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm aus- und
      wieder eingeschaltet ist. Zählen die Motoren wie ab Werk von 0 bis 360°, verweigert er auch dann (A4).
@@ -64,7 +66,8 @@ BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
 GEHOBEN = [0.0, 85.0, 0.0, 60.0, 45.0, 0.0]          # J2 wie bei den Kamerablicken am Tisch, J5 unter 90
 HARDWARE = 'RoboterarmRobstride'
 RELEASING = ('enable', 'motion', 'write_param', 'stop', 'set_zero')
-PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'waechter', 'ros2_control_node', 'robot_state_publisher')
+PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'usb_board_attrappe', 'usb_bruecke', 'waechter',
+            'ros2_control_node', 'robot_state_publisher')
 OPEN_PROGRAM = 'import rclpy; from rclpy.node import Node; rclpy.init(); rclpy.spin(Node("offen"))'
 
 
@@ -79,6 +82,9 @@ class Check(Node):
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.waechter = None
         self.create_subscription(String, 'arm/waechter', lambda m: setattr(self, 'waechter', json.loads(m.data)),
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.bruecke = None                                  # nur mit board:=true
+        self.create_subscription(String, 'arm/usb_bruecke', lambda m: setattr(self, 'bruecke', json.loads(m.data)),
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.trajectory = self.create_publisher(JointTrajectory, 'arm_controller/joint_trajectory', 1)
         self.payload = self.create_publisher(Float64, 'sim/nutzlast', 1)
@@ -161,6 +167,27 @@ def interruption(c, service, seconds, what):
     c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
     q = c.q_true()
     c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
+
+
+def outage(c, service, what, seconds=8.0):
+    """Ein langer Ausfall im Betrieb. Danach gibt niemand von selbst wieder frei."""
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    reports_again(c)
+    enables_before = c.counted(['enable'])
+    c.call(SetBool, service, SetBool.Request(data=False))
+    c.wait(seconds)
+    q = c.q_true()
+    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset gegangen', str(c.modes()))
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
+    state = c.hardware_state()
+    c.ok(state != 'active', 'der Treiber ist nicht mehr aktiv', state)
+
+    print(f'10. {what} ist wieder da')
+    c.call(SetBool, service, SetBool.Request(data=True))
+    c.wait(4.0)
+    c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
+    c.ok(c.counted(['enable']) == enables_before, 'niemand hat von selbst neu freigegeben')
 
 
 def reports_again(c):
@@ -322,9 +349,10 @@ def main():
     error = max(abs(a - b) for a, b in zip(c.q_true(), BEREIT))
     c.ok(error < 1.0, 'Bereit erreicht', f'ist {fmt(c.q_true())}, größte Abweichung {error:.2f} Grad')
     c.ok(fastest < 0.5, 'kein Gelenk war schneller als 0,5 rad/s', f'{fastest:.2f} rad/s')
-    c.ok(late is not None and late['max'] < 50.0, 'die Sollwerte kommen durch den Wächter rasch an (unter 50 ms)',
-         f"Alter Median {late['median']} ms, 99 % unter {late['p99']} ms, höchstens {late['max']} ms" if late
-         else 'keine Messung')
+    if not (c.bruecke and c.gleichtakt):                 # hinter dem Board steht die Wanduhr im Rahmen, das ist kein Alter
+        c.ok(late is not None and late['max'] < 50.0, 'die Sollwerte kommen durch den Wächter rasch an (unter 50 ms)',
+             f"Alter Median {late['median']} ms, 99 % unter {late['p99']} ms, höchstens {late['max']} ms" if late
+             else 'keine Messung')
     takt = (c.zustand or {}).get('takt')
     if takt:                                             # Gleichtakt: das Alter oben ist Simulationszeit
         lat = takt.get('latenz_ms') or {}
@@ -333,6 +361,11 @@ def main():
               f"{takt.get('unvollstaendig', 0)} von {takt.get('takte', 0)} Takten ohne alle Sollwerte.")
         c.ok(takt.get('luecke_ms', 1e9) < 250.0, 'kein Motor wartet länger als 0,25 s Wanduhr auf einen Sollwert',
              f"längste Lücke {takt.get('luecke_ms', '?')} ms, der Treiber hält nach 500 ms an")
+    if c.bruecke:
+        zeit = c.bruecke['antwort_ms'] or {'median': 1e9, 'max': 1e9}
+        c.ok(c.bruecke['verworfen'] == 0 and zeit['median'] < 10.0, 'die Brücke bringt jeden Rahmen ans Board',
+             f"{c.bruecke['gesendet']} gesendet, {c.bruecke['verworfen']} verworfen, {c.bruecke['unbeantwortet']} ohne "
+             f"Rückmeldung bis zum nächsten Sollwert, Antwort nach {zeit['median']} ms, höchstens {zeit['max']} ms")
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
     efforts = [c.truth.effort[c.truth.name.index(n)] for n in JOINTS]
     print(f'         Haltemomente in Nm: {fmt(efforts)}')
@@ -368,23 +401,11 @@ def main():
     interruption(c, 'sim/strom', 0.3, 'Stromausfall')
 
     print('9. Bus fällt länger aus')
-    hw, ctrl = c.release()
-    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
-    reports_again(c)
-    enables_before = c.counted(['enable'])
-    c.call(SetBool, 'sim/bus', SetBool.Request(data=False))
-    c.wait(8.0)
-    q = c.q_true()
-    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset gegangen', str(c.modes()))
-    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
-    state = c.hardware_state()
-    c.ok(state != 'active', 'der Treiber ist nicht mehr aktiv', state)
-
-    print('10. Bus kommt zurück')
-    c.call(SetBool, 'sim/bus', SetBool.Request(data=True))
-    c.wait(4.0)
-    c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
-    c.ok(c.counted(['enable']) == enables_before, 'niemand hat von selbst neu freigegeben')
+    outage(c, 'sim/bus', 'Der Bus')
+    if c.bruecke:
+        print('9. Jemand zieht im Betrieb das USB-Kabel')
+        outage(c, 'sim/usb', 'Das USB-Kabel')
+        c.ok(c.bruecke['verbunden'], 'die Brücke hat das Board von selbst wiedergefunden')
 
     print('11. Motorstrom fällt bei gehobenem Arm 0,15 s aus')
     hw, ctrl = c.release()

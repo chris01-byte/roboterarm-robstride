@@ -19,5 +19,6 @@ setup(
     license='Nicht festgelegt',
     tests_require=['pytest'],
     entry_points={'console_scripts': ['lesen = roboterarm_robstride.reader_node:main',
+                                      'usb_bruecke = roboterarm_robstride.bruecke_node:main',
                                       'waechter = roboterarm_robstride.waechter_node:main']},
 )
