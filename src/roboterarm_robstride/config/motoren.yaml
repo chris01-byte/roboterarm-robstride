@@ -11,6 +11,14 @@
 #              21.12.2026): was Halten, Beschleunigen mit 1 rad/s² und Reibung mit 0,85 kg am Greifpunkt brauchen,
 #              mal 1,5, auf 0,5 Nm aufgerundet, höchstens das Dauermoment. J1 mit 5° Neigung des Roboters.
 #              Ab Werk steht die Grenze auf dem Spitzenmoment. Die Haltemomente misst A5 nach.
+#   position_offset  Gelenkwinkel, bei dem der Motor auf null gesetzt ist, in rad. J5 bei 90° (Kamera vorn), alle
+#              anderen in der Hängestellung. Nach dem Einschalten kennt ein Motor nur -180° bis 180°
+#              (zero_sta 1). J5 dreht bis 200° und steht bei den Kamerablicken oft über 180°; mit dem Nullpunkt
+#              in der Mitte bleibt er immer eindeutig. joints.py prüft das für jedes direkte Gelenk.
+#   hang_tol_deg  So nahe an 0° steht das Gelenk, wenn der Arm frei hängt. Nur J2 und J4, die anderen zieht die
+#              Schwerkraft nicht dorthin. Waren die Motoren ohne Strom, gibt der Wächter erst frei, wenn beide
+#              das melden: J2 dreht über mehr als eine Motorumdrehung und weiß danach nicht, in welcher er steht
+#              (72° am Gelenk). In der Simulation hält die Reibung den Arm bis 8° daneben fest. A5 misst nach.
 
 host_id: 253            # Absender des Treibers
 reader_host_id: 252     # Absender des Lesewerkzeugs
@@ -23,12 +31,13 @@ joints:
            lower_deg: -120.0, upper_deg: 10.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0, limit_torque: 3.0}
   arm_j2: {can_id: 2, model: RS02, gear_ratio: 5.0, direction: 1, position_offset: 0.0,
            lower_deg: 0.0, upper_deg: 105.0, velocity: 0.5, effort: 30.0, kp: 150.0, kd: 2.0, limit_torque: 4.0,
-           limit_margin_deg: 6.0}
+           limit_margin_deg: 6.0, hang_tol_deg: 15.0}
   arm_j3: {can_id: 3, model: RS02, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
            lower_deg: -30.0, upper_deg: 150.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0, limit_torque: 6.0}
   arm_j4: {can_id: 4, model: RS02, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
-           lower_deg: -118.0, upper_deg: 118.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0, limit_torque: 6.0}
-  arm_j5: {can_id: 5, model: RS00, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
+           lower_deg: -118.0, upper_deg: 118.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0, limit_torque: 6.0,
+           hang_tol_deg: 15.0}
+  arm_j5: {can_id: 5, model: RS00, gear_ratio: 1.0, direction: 1, position_offset: 1.5707963,
            lower_deg: -10.0, upper_deg: 200.0, velocity: 0.5, effort: 3.6, kp: 60.0, kd: 1.0, limit_torque: 3.0}
   arm_j6: {can_id: 6, model: RS00, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
            lower_deg: -119.0, upper_deg: 100.0, velocity: 0.5, effort: 3.6, kp: 60.0, kd: 1.0, limit_torque: 3.0}

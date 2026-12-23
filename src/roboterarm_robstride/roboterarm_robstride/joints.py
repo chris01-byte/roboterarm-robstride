@@ -30,10 +30,21 @@ class Joint:
     kd: float
     limit_torque: float = 0.0       # Momentgrenze im Motor (limit_torque), Nm am Motor vor dem Getriebe; 0: keine
     limit_margin: float = None      # so weit hinter der Vertragsgrenze schaltet der Treiber ab, rad; None: allgemein
+    hang_tol: float = None          # so nahe an 0 steht das Gelenk am frei hängenden Arm, rad; None: irgendwo
 
     @property
     def profile(self):
         return PROFILES[self.model]
+
+    @property
+    def turn(self):
+        """One whole motor turn, at the joint, rad."""
+        return math.tau / self.gear_ratio
+
+    @property
+    def ambiguous(self):
+        """True if the joint moves over more than one motor turn. After power-on the motor does not know which."""
+        return self.upper - self.lower + 2 * self.limit_margin >= self.turn
 
     def motor_position(self, joint_position):
         return self.direction * (joint_position - self.position_offset) * self.gear_ratio
@@ -90,7 +101,8 @@ def load(path=None):
         joints.append(Joint(name, int(j['can_id']), j['model'], float(j['gear_ratio']), int(j['direction']),
                             float(j['position_offset']), math.radians(j['lower_deg']), math.radians(j['upper_deg']),
                             float(j['velocity']), float(j['effort']), float(j['kp']), float(j['kd']),
-                            float(j['limit_torque']), math.radians(j.get('limit_margin_deg', raw['limit_margin_deg']))))
+                            float(j['limit_torque']), math.radians(j.get('limit_margin_deg', raw['limit_margin_deg'])),
+                            math.radians(j['hang_tol_deg']) if 'hang_tol_deg' in j else None))
     ids = [j.can_id for j in joints]
     if len(set(ids)) != len(ids) or not all(1 <= i <= 127 for i in ids):
         raise ValueError('CAN ids must be unique and in 1..127')
@@ -98,5 +110,13 @@ def load(path=None):
         span = j.profile.position
         if not (-span <= j.motor_position(j.lower) <= span and -span <= j.motor_position(j.upper) <= span):
             raise ValueError(f'{j.name}: joint range does not fit the motor position range')
+        if j.ambiguous and j.hang_tol is None:
+            raise ValueError(f'{j.name}: moves over more than one motor turn and needs hang_tol_deg')
+        ends = (j.motor_position(j.lower - j.limit_margin), j.motor_position(j.upper + j.limit_margin))
+        if not j.ambiguous and max(abs(e) for e in ends) >= math.pi:
+            raise ValueError(f'{j.name}: motor leaves -180..180 degrees, its angle is not unique after power-on. '
+                             'Put position_offset near the middle of the range')
+        if j.hang_tol is not None and not 0.0 < j.hang_tol < j.turn / 4:
+            raise ValueError(f'{j.name}: hang_tol_deg must be above 0 and below a quarter of a motor turn')
     return ArmConfig(int(raw['host_id']), int(raw['reader_host_id']), int(raw['watchdog_ticks']),
                      math.radians(raw['limit_margin_deg']), tuple(joints))

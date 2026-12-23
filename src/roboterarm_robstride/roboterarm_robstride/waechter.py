@@ -17,7 +17,9 @@ Dazu:
                jeder Freigabe alle Sollwerte ohne Moment weiter (Lageverstärkung und Vorsteuerung 0, die
                Dämpfung bleibt), bis der Bahnregler läuft. Der hält beim Einschalten die gemessene Stellung.
                So bleibt der Arm im Zustand „Freigegeben“ hängen, wie es der Vertrag verlangt.
+  Winkel       Vor jeder Freigabe prüft er, ob die Winkel der Motoren glaubwürdig sind, siehe winkel_einwand.
 """
+import math
 import time
 from dataclasses import dataclass
 
@@ -43,6 +45,63 @@ def unbestaetigt(grenzen, gelesen, toleranz=1e-3):
     """Motoren, deren zurückgelesene Momentgrenze fehlt oder abweicht. gelesen: {Motor: Nm}."""
     return [m for m, wert in sorted(grenzen.items())
             if m not in gelesen or abs(gelesen[m] - wert) > toleranz]
+
+
+def ohne_strom(joints, momentgrenzen):
+    """Motoren, die seit der letzten Freigabe ohne Strom waren. momentgrenzen: {Motor: Nm}, gelesen, bevor der
+    Wächter sie neu schreibt. Ohne Strom vergisst ein Motor sie, dann steht dort wieder der Wert ab Werk."""
+    neu = unbestaetigt({j.can_id: j.limit_torque for j in joints}, momentgrenzen)
+    return {j.can_id for j in joints if j.can_id in neu or j.limit_torque >= j.profile.torque}
+
+
+def _grad(rad):
+    return f'{math.degrees(rad):.1f}°'.replace('.', ',')
+
+
+def winkel_einwand(joints, winkel, stromlos, davor=None, ruhe=math.radians(2.0)):
+    """Warum die gemeldeten Gelenkwinkel keine Freigabe erlauben, als Text für die Person. None: glaubwürdig.
+
+    winkel: {Motor: rad am Gelenk}, davor: dasselbe, kurz vorher gelesen. stromlos: siehe ohne_strom.
+
+    Ohne Strom vergisst ein Motor seine Umdrehungen und kennt danach nur den Winkel innerhalb einer Umdrehung. Bei
+    einem direkten Gelenk fällt eine Umdrehung zu viel auf, sie liegt hinter seinen Grenzen. J2 dreht mit Getriebe
+    über mehr als eine Motorumdrehung: Eine zu viel sind 72° am Gelenk, mitten im erlaubten Bereich. Sein Winkel
+    gilt deshalb nach einem Stromausfall erst, wenn der Arm frei hängt. Dann zieht die Schwerkraft J2 und J4 auf
+    etwa 0°, und nur das lässt sich prüfen. Liegt der gestreckte Arm fast waagerecht auf, fällt das hier nicht auf.
+    """
+    haengen = any(j.ambiguous and j.can_id in stromlos for j in joints)
+
+    def erlaubt(j, q):
+        return j.lower - j.limit_margin <= q <= j.upper + j.limit_margin and \
+            not (haengen and j.hang_tol is not None and abs(q) > j.hang_tol)
+
+    gedreht, haengt_nicht, hinter_grenze = [], [], []
+    for j in joints:
+        q = winkel[j.can_id]
+        if erlaubt(j, q):
+            continue
+        wahr = next((q - k * j.turn for k in (1, -1, 2, -2) if erlaubt(j, q - k * j.turn)), None)
+        if wahr is not None:
+            gedreht.append(f'{j.name} meldet {_grad(q)} und steht vermutlich bei {_grad(wahr)}')
+        elif haengen and j.hang_tol is not None:
+            haengt_nicht.append(f'{j.name} meldet {_grad(q)}')
+        else:
+            hinter_grenze.append(f'{j.name} meldet {_grad(q)}, erlaubt sind {_grad(j.lower - j.limit_margin)} bis '
+                                 f'{_grad(j.upper + j.limit_margin)}')
+    saetze = []
+    if gedreht:
+        saetze.append(f'{", ".join(gedreht)}: ganze Motorumdrehungen daneben. Den Arm frei hängen lassen, den '
+                      'Motorstrom aus- und wieder einschalten, dann neu freigeben. Bleibt es dabei, zählt der Motor '
+                      'noch wie ab Werk (zero_sta, docs/treiber.md).')
+    if haengt_nicht:
+        saetze.append(f'Die Motoren waren ohne Strom, und der Arm hängt nicht frei: {", ".join(haengt_nicht)}. '
+                      'Den Arm frei hängen lassen, dann neu freigeben.')
+    if hinter_grenze:
+        saetze.append(f'{"; ".join(hinter_grenze)}. Von Hand in den erlaubten Bereich drehen, dann neu freigeben.')
+    if not saetze and haengen and davor is not None and \
+            any(abs(winkel[j.can_id] - davor[j.can_id]) > ruhe for j in joints if j.hang_tol is not None):
+        saetze.append('Der Arm bewegt sich noch. Warten, bis er ruhig hängt, dann neu freigeben.')
+    return ' '.join(saetze) or None
 
 
 class Waechter:

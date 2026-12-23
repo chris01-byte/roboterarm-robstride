@@ -4,15 +4,16 @@ Schnittstellen:
   arm_can/treiber   Thema can_msgs/Frame vom Treiber: was er senden will (sein can_tx_topic)
   to_can_bus        Thema can_msgs/Frame zum Bus oder zur Attrappe: was davon durchgeht
   from_can_bus      Thema can_msgs/Frame vom Bus: nur während einer Freigabe gelesen, für die Antworten
-                    auf die Momentgrenze
+                    auf Winkel und Momentgrenze
   arm/freigeben     Dienst std_srvs/SetBool, nur durch eine Person. Schaltet zuerst den Bahnregler ab, falls
                     er noch läuft: Er gäbe sonst nach dem Aktivieren sofort seinen letzten Sollwert vor.
-                    true: schreibt jedem Motor seine Momentgrenze und liest sie zurück, aktiviert dann die
-                    Hardware über den controller_manager und lässt dabei die Freigabebefehle durch. Fehlt
-                    eine Bestätigung, bleibt alles aus. Ist die Hardware 0,3 s danach nicht mehr aktiv,
-                    meldet er einen Fehlschlag. Zuletzt schaltet er den joint_state_broadcaster wieder ein,
-                    den der controller_manager nach einem Hardwarefehler abschaltet. false: deaktiviert die
-                    Hardware.
+                    true: liest die Winkel aller Motoren und bricht ab, wenn sie nicht glaubwürdig sind. Waren
+                    die Motoren ohne Strom, muss der Arm dafür frei hängen (winkel_einwand). Dann schreibt er
+                    jedem Motor seine Momentgrenze und liest sie zurück, aktiviert die Hardware über den
+                    controller_manager und lässt dabei die Freigabebefehle durch. Fehlt eine Bestätigung,
+                    bleibt alles aus. Ist die Hardware 0,3 s danach nicht mehr aktiv, meldet er einen
+                    Fehlschlag. Zuletzt schaltet er den joint_state_broadcaster wieder ein, den der
+                    controller_manager nach einem Hardwarefehler abschaltet. false: deaktiviert die Hardware.
   arm/waechter      Thema std_msgs/String, JSON, gehalten: fenster_offen, durchgelassen, gesperrt,
                     letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment, momentgrenzen, alter_ms
 
@@ -30,9 +31,11 @@ Run, und der Wächter löste selbst den Fehler aus, vor dem er schützen soll. D
 noch einmal 600 in der Sekunde, liest er deshalb im Betrieb nicht mit.
 """
 import json
+import math
 import os
 import threading
 import time
+from contextlib import contextmanager
 
 import rclpy
 from can_msgs.msg import Frame as CanFrame
@@ -50,7 +53,7 @@ from std_srvs.srv import SetBool
 
 from . import joints, protocol as p
 from .can_topics import from_msg, to_msg
-from .waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
+from .waechter import Waechter, momentgrenzen_rahmen, ohne_strom, unbestaetigt, winkel_einwand
 
 # Der Wächter läuft immer nach der Wanduhr, auch im Gleichtakt der Simulation und egal, was die Startdatei sagt.
 # Seine Fristen sind echte Zeit wie am Roboter. Mit use_sim_time rechnete sein Executor nach jeder Nachricht auf
@@ -197,7 +200,7 @@ class WaechterNode(Node):
         self.status.publish(String(data=json.dumps(z)))
         self.last_publish = time.monotonic()
 
-    # ---- Momentgrenzen ---------------------------------------------------------------------------
+    # ---- Winkel und Momentgrenzen ----------------------------------------------------------------
 
     def on_bus(self, msg):
         if (msg.id >> 24) & 0x1F != p.TYPE_READ_PARAM:
@@ -221,30 +224,68 @@ class WaechterNode(Node):
                     return found
                 self.neu.wait(left)
 
-    def momentgrenzen(self, versuche=3, warten_s=0.3, anmelden_s=0.3):
-        """Jedem Motor seine Momentgrenze schreiben und zurücklesen. Gibt (ok, Text) zurück. Die Antworten liest
-        er nur jetzt mit; im Betrieb kämen 600 Rückmeldungen in der Sekunde dazu."""
-        grenzen = {j.can_id: j.limit_torque for j in self.cfg.joints}
-        gelesen = {}
-        with self.lock:
-            self.w.momentgrenzen = None
+    @contextmanager
+    def mithoeren(self, anmelden_s=0.3):
+        """Liest solange die Antworten der Motoren mit; im Betrieb kämen 600 Rückmeldungen in der Sekunde dazu."""
         sub = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, self.on_bus, 200,
                                        callback_group=self.lesen)
         try:
             time.sleep(anmelden_s)                           # bis das Abo beim Bus angemeldet ist
-            for _ in range(versuche):
-                offen = {m: grenzen[m] for m in unbestaetigt(grenzen, gelesen)}
-                seit = time.monotonic()
-                stamp = self.get_clock().now().to_msg()
-                for f in momentgrenzen_rahmen(offen, self.cfg.host_id):
-                    self.bus.publish(to_msg(f, stamp))
-                gelesen.update(self.warte(set(offen), p.PARAM_LIMIT_TORQUE, seit, warten_s))
-                if not unbestaetigt(grenzen, gelesen):
-                    with self.lock:
-                        self.w.momentgrenzen = dict(gelesen)
-                    return True, ''
+            yield
         finally:
             self.destroy_subscription(sub)
+
+    def sende(self, rahmen):
+        stamp = self.get_clock().now().to_msg()
+        for f in rahmen:
+            self.bus.publish(to_msg(f, stamp))
+
+    def lies(self, index, versuche=3, warten_s=0.3):
+        """Den Parameter index von jedem Motor lesen: {Motor: Wert} aller, die antworten."""
+        offen, gelesen = {j.can_id for j in self.cfg.joints}, {}
+        for _ in range(versuche):
+            seit = time.monotonic()
+            self.sende([p.make_read_param(m, self.cfg.host_id, index) for m in sorted(offen)])
+            gelesen.update(self.warte(offen, index, seit, warten_s))
+            offen = offen - set(gelesen)
+            if not offen:
+                break
+        return gelesen
+
+    def winkel_pruefen(self, ruhe_s=0.5):
+        """Sind die Winkel der Motoren glaubwürdig? Gibt (ok, Text) zurück. Vor momentgrenzen aufrufen: Steht im
+        Motor noch die Grenze der letzten Freigabe, hatte er seitdem Strom und kennt seine Umdrehungen."""
+        grenzen, lagen = self.lies(p.PARAM_LIMIT_TORQUE), self.lies(p.PARAM_MECH_POS)
+        fehlen = [j.name for j in self.cfg.joints if j.can_id not in grenzen or j.can_id not in lagen]
+        stromlos, davor = ohne_strom(self.cfg.joints, grenzen), lagen
+        if stromlos and not fehlen:
+            time.sleep(ruhe_s)                               # hängt der Arm still?
+            lagen = self.lies(p.PARAM_MECH_POS)
+            fehlen = [j.name for j in self.cfg.joints if j.can_id not in lagen]
+        if fehlen:
+            return False, f'Winkel nicht gelesen von {", ".join(fehlen)}, keine Freigabe'
+        lagen, davor = ({j.can_id: j.joint_position(w[j.can_id]) for j in self.cfg.joints} for w in (lagen, davor))
+        einwand = winkel_einwand(self.cfg.joints, lagen, stromlos, davor)
+        if einwand:
+            return False, f'Keine Freigabe: {einwand}'
+        self.get_logger().info('Winkel glaubwürdig, in Grad: ' + ', '.join(
+            f'{j.name} {math.degrees(lagen[j.can_id]):.1f}' for j in self.cfg.joints) +
+            ('. Die Motoren waren ohne Strom, der Arm hängt frei.' if stromlos else ''))
+        return True, ''
+
+    def momentgrenzen(self, versuche=3, warten_s=0.3):
+        """Jedem Motor seine Momentgrenze schreiben und zurücklesen. Gibt (ok, Text) zurück."""
+        grenzen = {j.can_id: j.limit_torque for j in self.cfg.joints}
+        gelesen = {}
+        for _ in range(versuche):
+            offen = {m: grenzen[m] for m in unbestaetigt(grenzen, gelesen)}
+            seit = time.monotonic()
+            self.sende(momentgrenzen_rahmen(offen, self.cfg.host_id))
+            gelesen.update(self.warte(set(offen), p.PARAM_LIMIT_TORQUE, seit, warten_s))
+            if not unbestaetigt(grenzen, gelesen):
+                with self.lock:
+                    self.w.momentgrenzen = dict(gelesen)
+                return True, ''
         fehlen = ', '.join(self.cfg.by_can_id(m).name for m in unbestaetigt(grenzen, gelesen))
         return False, f'Momentgrenze nicht bestätigt von {fehlen}, keine Freigabe'
 
@@ -304,7 +345,12 @@ class WaechterNode(Node):
             self.get_logger().error(response.message)
             return response
         if request.data:
-            ok, text = self.momentgrenzen()
+            with self.lock:
+                self.w.momentgrenzen = None                  # gilt erst wieder, wenn sie neu bestätigt sind
+            with self.mithoeren():
+                ok, text = self.winkel_pruefen()
+                if ok:
+                    ok, text = self.momentgrenzen()
             if not ok:
                 self.publish()
                 response.success, response.message = False, text

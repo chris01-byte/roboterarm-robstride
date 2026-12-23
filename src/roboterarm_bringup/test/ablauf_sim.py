@@ -22,10 +22,13 @@ Dann dieses Skript ausführen. Es prüft der Reihe nach:
      joint_states meldet die Gelenkwinkel wieder. Dann dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
   9. Fällt der Bus länger aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
  10. Kommt der Bus zurück, gibt niemand von selbst wieder frei.
- 11. Eine zu schwere Last (3 kg) in Bereit: J4 gibt an seiner Momentgrenze nach, kein Motor gibt mehr als seine
+ 11. Der Motorstrom fällt bei gehobenem Arm kurz aus (0,15 s): J2 zählt danach in der falschen Motorumdrehung und
+     meldet am hängenden Arm -72°. Der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm aus- und
+     wieder eingeschaltet ist. Zählen die Motoren wie ab Werk von 0 bis 360°, verweigert er auch dann (A4).
+ 12. Eine zu schwere Last (3 kg) in Bereit: J4 gibt an seiner Momentgrenze nach, kein Motor gibt mehr als seine
      Grenze (A4). Eine Person schaltet ab.
- 12. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand) endet im Halt.
- 13. Danach scheitert jede neue Freigabe, weil der Treiber den abgelehnten Sollwert behält. Erst ein Neustart
+ 13. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand) endet im Halt.
+ 14. Danach scheitert jede neue Freigabe, weil der Treiber den abgelehnten Sollwert behält. Erst ein Neustart
      der Steuerung hilft. Der Arm bleibt dabei aus.
 
 Im Gleichtakt (Vorgabe der Startdatei) wartet das Skript in Simulationszeit, Fahrten und Aussetzer
@@ -56,6 +59,7 @@ from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
+GEHOBEN = [0.0, 85.0, 0.0, 60.0, 45.0, 0.0]          # J2 wie bei den Kamerablicken am Tisch, J5 unter 90
 HARDWARE = 'RoboterarmRobstride'
 RELEASING = ('enable', 'motion', 'write_param', 'stop', 'set_zero')
 PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'waechter', 'ros2_control_node', 'robot_state_publisher')
@@ -188,10 +192,27 @@ def fmt(values):
     return ' '.join(f'{v:.1f}' for v in values)
 
 
-def drive_to_bereit(c):
+def refused(c, what, *words):
+    """Eine Person will freigeben. Der Wächter verweigert es, nennt den Grund, und kein Motor bekommt einen Befehl."""
+    enables, passed = c.counted(['enable']), c.waechter['durchgelassen']
+    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
+    c.wait(1.0)
+    c.ok(not result.success and all(w in result.message for w in words), what, result.message)
+    c.ok(c.modes() == [0] * 6 and c.counted(['enable']) == enables and c.waechter['durchgelassen'] == passed,
+         'kein Motor wurde freigegeben', str(c.modes()))
+
+
+def power_cycle(c, off=2.0):
+    c.call(SetBool, 'sim/strom', SetBool.Request(data=False))
+    c.wait(off)
+    c.call(SetBool, 'sim/strom', SetBool.Request(data=True))
+    c.wait(0.5)
+
+
+def drive_to_bereit(c, target=BEREIT):
     """Fahrt nach Bereit in 8 s. Gibt die größte Drehzahl und das größte Alter der Sollwerte zurück."""
     msg = JointTrajectory(joint_names=JOINTS)
-    msg.points.append(JointTrajectoryPoint(positions=[math.radians(v) for v in BEREIT], velocities=[0.0] * 6,
+    msg.points.append(JointTrajectoryPoint(positions=[math.radians(v) for v in target], velocities=[0.0] * 6,
                                            time_from_start=Duration(sec=8)))
     c.trajectory.publish(msg)
     fastest, late = 0.0, None
@@ -340,7 +361,28 @@ def main():
     c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
     c.ok(c.counted(['enable']) == enables_before, 'niemand hat von selbst neu freigegeben')
 
-    print('11. Zu schwere Last: 3 kg am Greifpunkt in Bereit')
+    print('11. Motorstrom fällt bei gehobenem Arm 0,15 s aus')
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
+    drive_to_bereit(c, GEHOBEN)
+    c.ok(c.q_true()[1] > 80.0, 'J2 ist gehoben', fmt(c.q_true()))
+    power_cycle(c, off=0.15)
+    c.wait(5.0)
+    q = c.q_true()
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
+    refused(c, 'der Wächter merkt, dass J2 in der falschen Motorumdrehung zählt', 'arm_j2', 'Motorumdrehungen')
+    c.call(SetBool, 'sim/werkszaehlung', SetBool.Request(data=True))
+    power_cycle(c)
+    refused(c, 'er merkt auch, wenn die Motoren wie ab Werk zählen', 'arm_j5', 'zero_sta')
+    c.call(SetBool, 'sim/werkszaehlung', SetBool.Request(data=False))
+    power_cycle(c)
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl, 'nach Aus- und Einschalten am hängenden Arm lässt er sich wieder freigeben')
+    reports_again(c)
+    c.call(SetBool, 'arm/freigeben', SetBool.Request(data=False), timeout=30.0)
+    c.wait(1.0)
+
+    print('12. Zu schwere Last: 3 kg am Greifpunkt in Bereit')
     hw, ctrl = c.release()
     c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
     drive_to_bereit(c)
@@ -366,7 +408,7 @@ def main():
     q = c.q_true()
     c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'ohne Last hängt der Arm', fmt(q))
 
-    print('12. Sollwert hinter der Grenze: J1 nach +20 Grad, der Treiber lässt höchstens +13 Grad zu')
+    print('13. Sollwert hinter der Grenze: J1 nach +20 Grad, der Treiber lässt höchstens +13 Grad zu')
     hw, ctrl = c.release()
     c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
     enables = c.counted(['enable'])
@@ -388,7 +430,7 @@ def main():
     c.wait(2.0)
     c.ok(c.counted(['enable']) == enables and c.modes() == [0] * 6, 'niemand hat von selbst neu freigegeben')
 
-    print('13. Neue Freigabe nach dem abgelehnten Sollwert')
+    print('14. Neue Freigabe nach dem abgelehnten Sollwert')
     result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
     c.wait(2.0)
     c.ok(not result.success and c.hardware_state() != 'active',

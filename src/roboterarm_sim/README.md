@@ -10,6 +10,7 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 - Sie kennt Reset und Run. Ohne Freigabe wirkt kein Sollwert.
 - Sie hat die Überwachung des Motors: Ohne Sollwert geht er nach der eingestellten Zeit in Reset.
 - Sie rechnet je Gelenk Schwerkraft, Reibung, Trägheit und Anschläge. Ohne Freigabe sackt der Arm in die Hängestellung.
+- Ohne Strom vergisst sie ihre Umdrehungen. Danach zählt sie von −180 bis 180° (`zero_sta` 1 in `sim.yaml`), nach `sim/werkszaehlung` wie ab Werk von 0 bis 360°.
 - Am Prüfstand lassen sich Motorstrom und Busleitung trennen, Fehler setzen und eine Nutzlast anhängen.
 
 Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der Physik. Das gilt in beiden Betriebsarten. Unter Last ließ die Attrappe sonst Sollwerte bis 343 ms liegen, während ihre Physik weiterlief; dann schlug die Überwachung der simulierten Motoren an, obwohl die Sollwerte rechtzeitig gesendet waren. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht, deshalb zwei Einzelthread-Executoren. Der Bus-Thread läuft mit Echtzeit-Vorrang 40, wenn der Prozess das Recht dazu hat.

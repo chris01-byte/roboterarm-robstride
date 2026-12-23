@@ -10,7 +10,7 @@ import yaml
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.reader import Reader
-from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
+from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, ohne_strom, unbestaetigt, winkel_einwand
 from roboterarm_sim.arm import FakeArm
 from roboterarm_sim.motor import FakeMotor
 
@@ -144,6 +144,18 @@ def test_set_zero_and_id():
     m.handle(p.make_set_zero(1, HOST), 0.0)
     assert m.reported_position == 0.0
     assert p.decode_id_reply(m.handle(p.make_get_id(1, HOST), 0.0)[0])[0] == 1
+
+
+@pytest.mark.parametrize('zero_sta, expected', [(1, -2.5), (0, 357.5)])
+def test_after_power_on_the_motor_knows_only_the_angle_within_one_turn(zero_sta, expected):
+    m = FakeMotor(2, RS02, zero_sta=zero_sta)
+    m.position = math.radians(2 * 360 - 2.5)
+    assert math.degrees(m.reported_position) == pytest.approx(717.5), 'solange er Strom hat, zählt er die Umdrehungen'
+    m.set_power(False)
+    m.set_power(True)
+    assert math.degrees(m.reported_position) == pytest.approx(expected)
+    m.position += math.radians(400)
+    assert math.degrees(m.reported_position) == pytest.approx(expected + 400), 'danach zählt er weiter'
 
 
 # ---- der Arm -----------------------------------------------------------------------------
@@ -341,6 +353,82 @@ def test_every_motor_confirms_its_torque_limit_and_forgets_it_without_power():
     arm.set_power(True)
     factory = {m.can_id: m.params[p.PARAM_LIMIT_TORQUE] for m in arm.motors}
     assert unbestaetigt(LIMITS, factory) == [1, 2, 3, 4, 5, 6], 'deshalb schreibt der Wächter vor jeder Freigabe'
+
+
+def read_all(arm, index):
+    """Was der Wächter vor einer Freigabe liest: {Motor: Wert}."""
+    out = {}
+    for m in arm.motors:
+        motor, _host, _index, value = p.decode_param_reply(arm.handle(p.make_read_param(m.can_id, HOST, index))[0])
+        out[motor] = value
+    return out
+
+
+def judged(arm):
+    """(Einwand des Wächters, gemeldete Gelenkwinkel)"""
+    seen = {j.can_id: j.joint_position(v) for j, v in zip(arm.joints, read_all(arm, p.PARAM_MECH_POS).values())}
+    return winkel_einwand(CFG.joints, seen, ohne_strom(CFG.joints, read_all(arm, p.PARAM_LIMIT_TORQUE))), seen
+
+
+def switched_off_at(arm, q_off, q_on, factory=False):
+    """Der Strom kommt bei q_off wieder, danach kommt der Arm bei q_on zur Ruhe. Beides in Grad."""
+    write_torque_limits(arm)
+    arm.count_like_factory(factory)
+    arm.q = np.radians(q_off)
+    arm._sync_motors()
+    arm.set_power(False)
+    arm.set_power(True)
+    arm.q = np.radians(q_on)
+    arm._sync_motors()
+
+
+@pytest.mark.parametrize('factory', [False, True])
+def test_after_power_loss_the_watchdog_believes_only_true_angles(factory):
+    """Zufällige Stellungen, in denen der Strom wiederkommt, danach hängt der Arm. Was durchgeht, muss stimmen."""
+    rng, arm, passed = np.random.default_rng(3), make_arm(), 0
+    lower, upper = (np.degrees([getattr(j, k) for j in CFG.joints]) for k in ('lower', 'upper'))
+    for _ in range(400):
+        q_off, q_on = rng.uniform(lower, upper), rng.uniform(lower, upper)
+        q_on[[1, 3]] = rng.uniform((-5, -8), (8, 8))         # so weit hält die Reibung J2 und J4 neben null
+        switched_off_at(arm, q_off, q_on, factory)
+        text, seen = judged(arm)
+        if text is None:
+            passed += 1
+            assert np.degrees(list(seen.values())) == pytest.approx(q_on, abs=1e-3), (q_off, q_on)
+    assert passed > (100 if not factory else 0), 'die Prüfung darf nicht einfach alles ablehnen'
+
+
+def test_switched_on_while_hanging_the_arm_is_always_believed():
+    """So wird der Arm eingerichtet und eingeschaltet: zero_sta 1, Strom an, während er hängt."""
+    rng, arm = np.random.default_rng(5), make_arm()
+    lower, upper = (np.degrees([getattr(j, k) for j in CFG.joints]) for k in ('lower', 'upper'))
+    for _ in range(200):
+        q = rng.uniform(lower, upper)
+        q[[1, 3]] = rng.uniform((-5, -8), (8, 8))
+        switched_off_at(arm, q, q)
+        text, seen = judged(arm)
+        assert text is None and np.degrees(list(seen.values())) == pytest.approx(q, abs=1e-3), (q, text)
+
+
+def test_factory_counting_is_noticed_in_the_rest_position():
+    """Vergisst jemand, zero_sta umzustellen, fällt das bei der ersten Freigabe auf, weil J5 dann -90° am Motor hat."""
+    arm = make_arm()
+    switched_off_at(arm, [0.0] * 6, [0.0] * 6, factory=True)
+    text, _ = judged(arm)
+    assert 'arm_j5' in text and 'zero_sta' in text
+
+
+def test_known_gap_a_straight_arm_lying_near_72_degrees_looks_like_hanging():
+    """Eine Motorumdrehung von J2 sind 72°. Kommt der Strom wieder, während der Arm gestreckt so hoch aufliegt, meldet
+    J2 etwa 0°, und das ist von Hängen nicht zu unterscheiden. Erst ein zweiter Geber an J2 (Nonius, A2) kann das."""
+    arm = make_arm()
+    lying = [0.0, 72.0, 0.0, 0.0, 0.0, 0.0]
+    switched_off_at(arm, lying, lying)
+    text, seen = judged(arm)
+    assert text is None and math.degrees(seen[2]) == pytest.approx(0.0, abs=1e-3)
+    bent = [0.0, 72.0, 0.0, 60.0, 0.0, 0.0]
+    switched_off_at(arm, bent, bent)
+    assert 'hängt nicht frei' in judged(arm)[0], 'mit gebeugtem Ellenbogen fällt es auf'
 
 
 # ungünstigste Stellungen mit 0,85 kg am Greifpunkt, gerechnet für motoren.yaml

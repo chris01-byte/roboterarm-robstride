@@ -1,6 +1,6 @@
 # Treiber für die RobStride-Motoren
 
-Stand: 21.12.2026
+Stand: 23.12.2026
 
 ## Entscheidung
 
@@ -133,6 +133,36 @@ Besser wäre, der Treiber verwürfe beim Aktivieren alte Sollwerte. Darum könnt
 Gefunden am 22.12.2026 bei Absturzversuchen in der Simulation, vorhanden seit A4: Nach jedem Hardwarefehler und neuer Freigabe liefen Motoren und Bahnregler wieder, aber `joint_states` blieb stumm. Der `controller_manager` schaltet nach einem Hardwarefehler alle Regler ab, die Werte der Hardware benutzen, also auch den `joint_state_broadcaster`, und niemand schaltete ihn wieder ein. TF, RViz und MoveIt sahen weiter die Stellung von vor dem Fehler, obwohl der Arm inzwischen hing.
 
 Abhilfe: `arm/freigeben` schaltet ihn nach dem Aktivieren wieder ein und prüft, dass er läuft. Sonst schaltet es die Hardware wieder ab und meldet einen Fehlschlag. `ablauf_sim.py` prüft nach jeder neuen Freigabe, dass frische Winkel kommen und mit der Attrappe übereinstimmen; gegen den alten Wächter schlägt das zweimal fehl.
+
+## Winkel nach dem Einschalten (A4)
+
+Ohne Strom vergisst ein Motor laut Handbuch seine Umdrehungen. Nach dem Einschalten kennt er nur den Winkel innerhalb einer Umdrehung und zählt von dort weiter: ab Werk von 0 bis 360° (`zero_sta` 0), umgestellt von −180 bis 180° (`zero_sta` 1).
+
+- **Direkte Gelenke:** Eine Umdrehung daneben liegt hinter ihren Grenzen und fällt auf.
+- **J2 mit 5:1:** Eine Motorumdrehung sind 72° am Gelenk, mitten im erlaubten Bereich.
+
+Befund in der Simulation, 23.12.2026, ohne Prüfung:
+
+| Zählung | Was geschah |
+| --- | --- |
+| Ab Werk | Der Arm hing bei J2 −1,5° und meldete 70,5°. Die Freigabe gelang. Auf der Fahrt nach „Bereit“ drückte J2 die ganze Zeit mit vollen 20 Nm rückwärts gegen den Anschlag, der Unterarm fuhr trotzdem nach vorn hoch, und kein Fehler wurde gemeldet. So kam der Arm nach 15 von 180 Stürzen aus zufälligen Stellungen mit J1 knapp über null zur Ruhe. Sonst stand auch ein direktes Gelenk unter null, dann hält der Treiber an, oder J2 stand darüber. |
+| Umgestellt | Fällt der Strom kurz aus, während J2 über 36° steht, meldet der hängende Arm danach etwa −72°. Bei den Kamerablicken am Tisch steht J2 auf 65 bis 99°. |
+
+Abhilfe:
+
+1. **Prüfung im Wächter:** Vor jeder Freigabe liest er Winkel (`mechPos`) und Momentgrenze jedes Motors (`winkel_einwand` in `waechter.py`). Steht im Motor noch die Grenze der letzten Freigabe, hatte er seitdem Strom, und seine Umdrehungen stimmen. Sonst muss der Arm frei hängen: J2 und J4 höchstens 15° neben null und in Ruhe. In der Simulation hält die Reibung ihn bis 8° daneben fest. Die Antwort nennt Gelenk, Grund und Abhilfe.
+2. **Nullpunkt von J5 bei 90°:** So verlässt kein direktes Gelenk −180 bis 180° ([`contracts/gelenke.md`](../contracts/gelenke.md)). Nebenbei fällt eine Zählung ab Werk sofort auf: In der Ruhestellung meldet J5 dann 360° statt 0°. `joints.py` lehnt eine Einstellung ab, mit der ein Winkel mehrdeutig bliebe.
+3. **`zero_sta` auf 1 und speichern**, in jedem Motor einmal beim Einrichten. Das ist am Motor noch nicht ausprobiert.
+
+Geprüft: Bei 6000 zufälligen Stellungen, in denen der Strom wiederkam und der Arm danach hing, ging kein falscher Winkel durch. `ablauf_sim.py` lässt den Strom bei gehobenem Arm 0,15 s ausfallen und prüft Ablehnung und Abhilfe.
+
+Bekannte Lücke: Liegt der gestreckte Arm bei J2 66 bis 87° auf und kommt der Strom dort wieder, meldet J2 etwa 0°, und das sieht wie Hängen aus. Mit gebeugtem Ellenbogen fällt es auf. Schließen kann das erst ein zweiter Geber an J2 (Nonius, A2).
+
+Am echten Motor zu prüfen:
+
+- **A2:** wie er nach dem Einschalten zählt, ob er in Reset weiterzählt, und dass die Momentgrenze ohne Strom verloren geht. Darauf beruht die Erkennung des Stromausfalls.
+- **Beim Einrichten:** Der Speicherbefehl (Typ 22) sichert womöglich alle Werte, auch die Momentgrenze. Dann bemerkte der Wächter einen Stromausfall nicht mehr. Deshalb nur speichern, bevor er die Momentgrenze zum ersten Mal geschrieben hat, und sie danach stromlos gegenprüfen.
+- **A5:** wie weit neben null die Reibung den stromlosen Arm wirklich festhält.
 
 ## Offene Punkte für A4 und A5
 

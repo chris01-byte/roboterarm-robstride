@@ -1,11 +1,16 @@
 """Prüft den Wächter für Freigabebefehle (A4) ohne ROS."""
-import pytest
+import math
 
+import pytest
+import yaml
+
+from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, unbestaetigt
+from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, ohne_strom, unbestaetigt, winkel_einwand
 
 HOST = 253
 MOTOREN = (1, 2, 3, 4, 5, 6)
+RS02 = p.PROFILES['RS02']
 
 
 class Uhr:
@@ -106,9 +111,74 @@ def test_a_missing_or_different_answer_is_not_confirmed():
     assert unbestaetigt(grenzen, {}) == [1, 2, 3]
 
 
-# ---- Ohne Moment, bis der Bahnregler läuft -------------------------------------------------------
+# ---- Winkel vor der Freigabe ----------------------------------------------------------------
 
-RS02 = p.PROFILES['RS02']
+CFG = joints.load()
+
+
+def winkel(*grad):
+    return {j.can_id: math.radians(g) for j, g in zip(CFG.joints, grad)}
+
+
+def einwand(*grad, stromlos=MOTOREN, davor=None):
+    return winkel_einwand(CFG.joints, winkel(*grad), set(stromlos), davor and winkel(*davor))
+
+
+def test_a_freely_hanging_arm_is_believed():
+    assert einwand(0, 0, 0, 0, 0, 0) is None
+    assert einwand(-100, 6.9, 150, -7.0, 200, -19) is None, 'J1, J3, J5 und J6 zieht die Schwerkraft nicht auf null'
+
+
+@pytest.mark.parametrize('j2', [70.5, -73.5])
+def test_j2_one_motor_turn_off_is_refused(j2):
+    text = einwand(8, j2, 28.6, 1.2, 87.4, 4.9)
+    assert 'arm_j2' in text and 'vermutlich bei -1,5°' in text and 'Motorstrom aus- und wieder einschalten' in text
+
+
+def test_a_direct_joint_one_turn_off_is_refused_even_without_power_loss():
+    text = einwand(0, 0, 0, 358.8, 0, 0, stromlos=())
+    assert 'arm_j4' in text and '-1,2°' in text and 'arm_j2' not in text
+
+
+@pytest.mark.parametrize('j2, j4', [(40, 62), (0, 62), (40, 0), (-20, 0)])
+def test_after_power_loss_the_arm_must_hang(j2, j4):
+    assert 'hängt nicht frei' in einwand(0, j2, 0, j4, 0, 0)
+
+
+def test_with_power_since_the_last_release_the_arm_may_lie_anywhere():
+    assert einwand(0, 71.5, 0, 62, 0, 0, stromlos=()) is None
+    assert einwand(0, 71.5, 0, 62, 0, 0, stromlos=(4, 5)) is None, 'J2 kennt seine Umdrehungen noch'
+
+
+def test_a_joint_behind_its_limit_is_refused():
+    assert 'arm_j3 meldet -35,0°, erlaubt sind -33,0° bis 153,0°. Von Hand' in einwand(0, 0, -35, 0, 0, 0)
+
+
+def test_a_swinging_arm_is_refused():
+    assert 'bewegt sich noch' in einwand(0, 2, 0, 1, 0, 0, davor=(0, 7, 0, 1, 0, 0))
+    assert einwand(0, 2, 0, 1, 0, 0, davor=(0, 2.5, 0, 1, 40, 0)) is None
+
+
+def test_a_power_loss_shows_in_the_torque_limit():
+    grenzen = {j.can_id: j.limit_torque for j in CFG.joints}
+    assert ohne_strom(CFG.joints, grenzen) == set()
+    assert ohne_strom(CFG.joints, {**grenzen, 2: RS02.torque}) == {2}
+    assert ohne_strom(CFG.joints, {}) == set(MOTOREN)
+
+
+@pytest.mark.parametrize('joint, change', [('arm_j2', {'hang_tol_deg': None}), ('arm_j2', {'hang_tol_deg': 40.0}),
+                                           ('arm_j5', {'position_offset': 0.0})])
+def test_a_motor_whose_angle_stays_ambiguous_is_refused_in_the_config(joint, change, tmp_path):
+    raw = yaml.safe_load(joints.default_path().read_text(encoding='utf-8'))
+    raw['joints'][joint].update(change)
+    raw['joints'][joint] = {k: v for k, v in raw['joints'][joint].items() if v is not None}
+    path = tmp_path / 'motoren.yaml'
+    path.write_text(yaml.safe_dump(raw), encoding='utf-8')
+    with pytest.raises(ValueError, match=joint):
+        joints.load(path)
+
+
+# ---- Ohne Moment, bis der Bahnregler läuft -------------------------------------------------------
 
 
 @pytest.fixture

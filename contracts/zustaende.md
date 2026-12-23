@@ -17,7 +17,7 @@ Dieser Vertrag gilt für Treiber, Startdateien, Bahnplanung und die Roboter-Repo
 
 | Von | Nach | Auslöser |
 | --- | --- | --- |
-| Bereit zum Freigeben, Fehler | Freigegeben | eine anwesende Person ruft `arm/freigeben` mit true |
+| Bereit zum Freigeben, Fehler | Freigegeben | eine anwesende Person ruft `arm/freigeben` mit true. Waren die Motoren ohne Strom, geht das nur am frei hängenden Arm |
 | Freigegeben | Geregelt | eine anwesende Person schaltet den Bahnregler ein |
 | Geregelt, Freigegeben | Fehler | Busausfall, Stromausfall, Motorfehler, ein Motor verlässt Run, Sollwert außerhalb der Grenzen |
 | Geregelt, Freigegeben | Bereit zum Freigeben | `arm/freigeben` mit false: erst der Bahnregler, dann die Hardware |
@@ -31,6 +31,9 @@ Regeln dazu:
 - Freigabebefehle an die Motoren lässt nur der Wächter `arm_waechter` durch, und nur während `arm/freigeben`. Er steht zwischen Treiber und Bus; ohne ihn erreicht kein Rahmen des Treibers den Bus. Eine Aktivierung am Wächter vorbei scheitert.
 - Verlässt ein Motor im Betrieb Run, gibt ihn nichts von selbst wieder frei. Der Treiber versucht es zwar (seine „Run-mode recovery“ lässt sich nicht abschalten), doch der Wächter sperrt den Freigabebefehl und hält alle Motoren an. Nach 30 ms meldet der Treiber einen Fehler. Erst eine Person gibt neu frei.
 - Einen Sollwert hinter seinen Grenzen (Vertragsgrenze plus 3°) lehnt der Treiber ab und meldet einen Fehler.
+- Vor jeder Freigabe liest der Wächter die Winkel aller Motoren. Steht ein Gelenk hinter der Grenze des Treibers oder zählt ein Motor eine ganze Umdrehung daneben, bleibt alles aus.
+- Waren die Motoren seit der letzten Freigabe ohne Strom, muss der Arm bei der Freigabe frei und ruhig hängen: J2 und J4 höchstens 15° neben null (`hang_tol_deg`). Ohne Strom vergisst J2, in welcher Motorumdrehung es steht, und nur hängend lässt sich das prüfen. Liegt der Arm auf, etwa auf dem Tisch: herunternehmen, hängen lassen, den Motorstrom aus- und wieder einschalten, dann freigeben. Hatten die Motoren durchgehend Strom, darf der Arm bei der Freigabe auch aufliegen.
+- Lehnt `arm/freigeben` ab, steht in `message`, welches Gelenk warum und was zu tun ist. Das Roboter-Repo zeigt diesen Text der Person.
 - Vor jeder Freigabe schreibt der Wächter jedem Motor seine Momentgrenze (`limit_torque` aus `motoren.yaml`) und liest sie zurück. Erst wenn alle sechs sie bestätigt haben, aktiviert er die Hardware; sonst bleibt alles aus. Ohne Strom vergisst ein Motor die Grenze, deshalb bei jeder Freigabe.
 - Eine Geschwindigkeitsgrenze kennt der Motor in der Betriebsart des Treibers nicht. Die Geschwindigkeit begrenzen Bahnplanung und Treiber.
 - Ab jeder Freigabe gibt der Wächter alle Sollwerte ohne Moment weiter, bis der Bahnregler läuft. Nach einem Fehler behält der Treiber nämlich seinen alten Sollwinkel; so bleibt der Arm im Zustand „Freigegeben“ hängen. Der Bahnregler hält beim Einschalten die gemessene Stellung, nie den letzten Sollwert.
@@ -47,7 +50,7 @@ Regeln dazu:
 | `arm_controller/follow_joint_trajectory` | Aktion | Bahn mit Rückmeldung, für die Bahnplanung |
 | `move_action` | Aktion | MoveIt: planen, auf Wunsch gleich fahren |
 | `execute_trajectory` | Aktion | MoveIt: genau eine vorher geprüfte Bahn fahren |
-| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. true: Momentgrenzen schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren, zuletzt die Gelenkwinkel melden lassen. false: Hardware deaktivieren. Nur durch eine Person. |
+| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. true: Winkel lesen und prüfen, Momentgrenzen schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren, zuletzt die Gelenkwinkel melden lassen. false: Hardware deaktivieren. Nur durch eine Person. |
 | `arm/waechter` | Thema `std_msgs/String`, JSON | Wächter: fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler (seit der Freigabe, bis der Bahnregler läuft), ohne_moment (so viele Sollwerte gingen ohne Moment weiter), momentgrenzen (bei der letzten Freigabe bestätigt, Nm am Motor), alter_ms (größtes Alter eines Rahmens bei Ankunft, letzte 1 bis 2 s) |
 | `controller_manager/set_hardware_component_state` | Dienst | Hardware deaktivieren. Aktivieren hierüber scheitert am Wächter. |
 | `controller_manager/switch_controller` | Dienst | Bahnregler ein- und ausschalten |
