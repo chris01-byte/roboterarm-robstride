@@ -661,7 +661,7 @@ Die übrigen 11 kommen der Glocke des Roboters zu nah (7) oder starten so tief a
 
 - **MoveIt 2.12.4 kann abstürzen, wenn der Arm keine Winkel meldet.** Beim bloßen Planen mit nicht freigegebenem Arm (Winkel NaN) endete `move_group` mit einem Speicherfehler, sobald ein Start in einer Kollision stand (`CheckStartStateCollision`). Mit freigegebenem Arm kam das in 16 solchen Fällen nicht vor. MoveIt sieht dort die aktuelle Stellung an, nicht die angefragte. `Looker.drive` fragt MoveIt ohne gültige Winkel jetzt gar nicht erst.
 - **Stöße und Verkanten hätte die Regel-Attrappe nicht gezeigt.** Sie kennt beides nicht.
-- **`contracts/gelenke.md`** nennt für „Tragen am Tisch“ einen Gegenstand „in halber Höhe gegriffen, höchstens 6 cm über seinem Boden“. Die Grenze von 6 cm gilt weiter, die halbe Höhe nicht mehr. Der Satz ist unverändert, weil Verträge nur nach Rückfrage geändert werden.
+- **`contracts/gelenke.md`** nannte für „Tragen am Tisch“ einen Gegenstand „in halber Höhe gegriffen, höchstens 6 cm über seinem Boden“. Die Grenze von 6 cm gilt weiter, die halbe Höhe nicht mehr. Nach Zustimmung der Person am 24.12.2026 angepasst und nachgerechnet: Zur Platte sind es jetzt 79,8 statt 82,3 mm, zum Rumpf unverändert 37 mm.
 
 ### Offene Punkte
 

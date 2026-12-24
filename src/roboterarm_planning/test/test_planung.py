@@ -229,13 +229,13 @@ def fixed_to_body(scene):
 
 
 def held(scene, kind):
-    """Gegenstand am Greifpunkt, gegriffen wie in C5: in halber Höhe, 3 bis 6 cm über seinem Boden."""
+    """Gegenstand am Greifpunkt, gegriffen wie im Ablauf: 6 cm über seinem Boden, ein niedriger tiefer."""
     o = scene.objects[kind]
     if o['form'] == 'zylinder':
         body = szene.Cylinder(kind, (0, 0, 0), o['durchmesser'] / 2, o['hoehe'])
     else:
         body = szene.Box(kind, (0, 0, 0), (o['tiefe'], o['breite'], o['hoehe']))
-    return [('arm_grasp_point', 'last', held_surface(body, min(max(o['hoehe'] / 2, 0.03), 0.06)))]
+    return [('arm_grasp_point', 'last', held_surface(body, griff.grip_height(o['hoehe'])))]
 
 
 @pytest.mark.parametrize('pitch', [0, 20, 40])
@@ -267,13 +267,16 @@ def test_carry_at_the_table_keeps_3_cm_with_the_held_object(geometry, scene, kin
     q = deg(*TRAGEN_AM_TISCH)
     assert check_path(geometry, scene, JOINTS, [q], skip=fixed_to_body(scene), attached=held(scene, kind),
                       margin=0.03) is None
+    gaps = clearances(geometry, scene, JOINTS, q, 0.2, skip=fixed_to_body(scene), attached=held(scene, kind))
+    assert min(d for (_, body), d in gaps.items() if body == 'tisch') == pytest.approx(0.080, abs=0.0005), 'laut Vertrag 8 cm'
+    assert min(d for (_, body), d in gaps.items() if body.startswith('koerper')) == pytest.approx(0.037, abs=0.0005)
 
 
 def test_carry_at_the_table_keeps_the_arm_off_the_can(geometry, scene):
     """Nur der Greifer hält die Dose; die übrigen Glieder bleiben 1 cm weg."""
     q = deg(*TRAGEN_AM_TISCH)
     _, t = geometry.poses(dict(zip(JOINTS, q)))['arm_grasp_point']
-    can = szene.Cylinder('dose', tuple(t), 0.0325, 0.115)          # in halber Höhe gegriffen
+    can = szene.Cylinder('dose', (t[0], t[1], t[2] + 0.115 / 2 - griff.grip_height(0.115)), 0.0325, 0.115)
     empty = szene.Scene(scene.floor_z, scene.table_top_z, scene.table_front_x, (), scene.objects)
     assert check_path(geometry, empty, JOINTS, [q], extra=[can], skip={('arm_link6', 'dose')}, margin=0.01) is None
     hit = check_path(geometry, empty, JOINTS, [q], extra=[can])
