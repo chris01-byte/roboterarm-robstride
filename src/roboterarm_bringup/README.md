@@ -87,6 +87,7 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |
 | `ablauf_greifen.py` | C5: eine Dose an einem Platz, zehnmal von Ruhe aus nachmessen, zustellen, mit 20 N je Finger schließen, 30 mm heben, tragen, absetzen, loslassen, Ruhe. Danach zwei Fehlerfälle: Dose vor dem Schließen weg, Dose rutscht nach dem Anheben heraus. Startet mit `greifen_sim.launch.py`, dauert etwa 15 Minuten. |
+| `ablauf_serie.py` | C6: zuerst die Fehlerfälle nichts da, nicht erreichbar und verloren, dann Dose, Becher und Schachtel an zehn Plätzen, je dreimal, die Schachtel zufällig gedreht, zuletzt Not-Halt mitten im Anheben. Startet mit `greifen_sim.launch.py physik:=mujoco`, dauert knapp zweieinhalb Stunden. Mit `--runden`, `--plaetze`, `--arten` und `--ohne-fehlerfaelle` läuft ein Teil. |
 | `ablauf_planung.py` | Ruhe nach Bereit und zurück, „Kamera vorn“ mit erst J4, dann J5, Griffkarte an 30 Stellen, Ablehnungen, ein ganzer Griff mit Absetzen und Rückkehr nach Ruhe. Startet mit `planung_sim.launch.py`, dauert etwa 6 Minuten. |
 
 Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.12 und `dynamixel_sdk` 4.1.0: alle sechs ohne Fehler.
@@ -95,6 +96,8 @@ Am 21.12.2026 im Gleichtakt, auf einem Rechner mit 4 Kernen: alle sechs ohne Feh
 - **Dauer:** `ablauf_sim.py` und `ablauf_planung.py` allein 2 und 4 min; nebeneinander `ablauf_kalibrierung.py` 5, `ablauf_nachmessen.py` 8, `ablauf_greifen.py` 17 und `ablauf_lesen.py` unter 1 min.
 - **Vorher:** Ohne Gleichtakt schaffte derselbe Rechner beim Greifen am selben Tag nur 8 von 10, weil die Sollwerte unter Last zu spät kamen.
 - **Greifen im Gleichtakt:** Lage nach dem Nachmessen im Mittel 0,23 mm daneben, die Dose nach dem Absetzen höchstens 1,15 mm vom Platz davor.
+
+Am 24.12.2026 `ablauf_serie.py` mit `physik:=mujoco`: 90 von 90 Griffen, jeder Fehlerfall endet im Halt, und der Arm stößt nirgends an. Einzelheiten: [`docs/mujoco_bericht.md`](../../docs/mujoco_bericht.md), Abschnitt C6.
 
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |

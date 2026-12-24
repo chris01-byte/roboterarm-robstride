@@ -148,6 +148,7 @@ Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie über
 | `test_welt_node.py` | der gemeinsame Knoten: Namen, Themen und Dienste wie die beiden Attrappen, Gegenstände setzen, melden und kippen, der Greifer im Takt des Arms. Spricht nur innerhalb des Prozesses |
 | `test_start.py` | welche Programme die Startdateien starten, je nach `physik` (T16). Startet selbst nichts |
 | `test_vorfuehrung.py` | die Vorführung hebt jeden Gegenstand und verliert nur die Schachtel |
+| `test_serie.py` | die Auswertung der Griffserie `ablauf_serie.py`: 90 %, jeder Fehler im Halt, nur neue Stöße zählen |
 | `test_studie.py` | Regel und Grenze beim Anheben, Mehrbedarf beim Tragen, 20 N im ungünstigsten Fall, Stromausfall am Tisch |
 | `test_programm.py` | Abbruch ohne MuJoCo, Haken in `fake_bus_node.py` |
 
