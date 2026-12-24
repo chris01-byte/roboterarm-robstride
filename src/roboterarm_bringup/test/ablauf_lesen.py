@@ -33,6 +33,8 @@ def main():
     node.create_subscription(JointState, 'joint_states', lambda m: got.__setitem__('seen', m), 10)
     node.create_subscription(String, 'sim/zustand', lambda m: got.__setitem__('zustand', json.loads(m.data)),
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    node.create_subscription(String, 'arm/usb_bruecke', lambda m: got.__setitem__('bruecke', json.loads(m.data)),
+                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     worst, samples, end = 0.0, 0, time.time() + 12
     while time.time() < end:
         rclpy.spin_once(node, timeout_sec=0.05)
@@ -54,6 +56,11 @@ def main():
     kinds = sorted({k for j in JOINTS for k in z['gezaehlt'].get(j, {})})
     ok(kinds == ['read_param'], 'die Motoren bekamen nur Lesefragen', str(kinds))
     ok([z['betriebsart'].get(j) for j in JOINTS] == [0] * 6, 'alle Motoren blieben in Reset')
+    if 'usb_board' in z:                    # nur mit board:=true
+        # eine verlorene Frage kostet nichts; ein voller Rechner trifft beim Nachbau nicht jeden Zeitpunkt
+        b = got.get('bruecke', {'gesendet': 0})
+        ok(z['usb_board']['zerstoert'] <= 0.01 * b['gesendet'], 'höchstens 1 % der Fragen gingen am Board verloren',
+           f"{z['usb_board']} von {b['gesendet']}")
     end_pose = [math.degrees(got['truth'].position[got['truth'].name.index(n)]) for n in JOINTS]
     print('         Stellung am Ende: ' + ' '.join(f'{v:.1f}' for v in end_pose))
     print('\nErgebnis:', 'alles in Ordnung' if failed == 0 else f'{failed} Prüfungen fehlgeschlagen')

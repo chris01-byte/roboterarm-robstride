@@ -113,7 +113,7 @@ Abschnitt A macht den Arm zu einem Gerät, das seine Stellung sicher meldet und 
 | Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
 | --- | --- | --- | --- | --- |
 | A1 | **Arm-Repo, Schnittstellen und Testgerüst.** Repo anlegen, Regeln und Verträge festschreiben: Gelenknamen, Nullstellung, Grenzen, Zustände, Aktionen. Eine CAN-Attrappe für Tests. | Alle Tests laufen ohne Hardware. Kein Test öffnet einen echten Bus. | Gerechnet | Fertig |
-| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2, dazu die Last von sechs Motoren am USB-Board, nur mit Leseanfragen. Programm: `tools/tischtest`, für den ganzen Arm danach die Brücke `usb_bruecke`. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | In Arbeit |
+| A2 | **Motoren nur lesen.** Erst ein Motor am Tisch, dann alle sechs: Rohwerte beider Encoder, Verhalten nach Aus- und Einschalten, Nonius an J2, dazu die Last von sechs Motoren am USB-Board, nur mit Leseanfragen. Programm: `tools/tischtest`, für den ganzen Arm danach die Brücke `usb_bruecke`. RS02 und RS00 einzeln gelesen am 24.12.2026, Winkel und Verhalten in Ordnung ([Messung](motormessung.md)). Der Encoder vor dem Getriebe ist nicht lesbar, der Nonius an J2 soll deshalb über 0x701D gehen. | Alle sechs Winkel stimmen nach Aus- und Einschalten. Der Nonius an J2 ist an 20 Stellungen richtig. | Ohne Bewegung | In Arbeit |
 | A3 | **Armmodell.** Achsen, Grenzen, Greifpunkt, Kameralage und Kollisionskörper aus der STEP-Datei. Je Roboter kommen Anbaulage und Körper dazu. | Der von Hand bewegte Arm deckt sich am Bildschirm mit dem echten. | Ohne Bewegung | In Arbeit |
 | A4 | **Sicherheitskette.** Not-Halt, der den Motorstrom trennt. Freigabe, Momenten- und Geschwindigkeitsgrenzen im Motor, Softgrenzen. Verhalten bei Busausfall und Stromausfall. | Alle Fehlertests sind bestanden, erst mit der Attrappe, dann am Arm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | A5 | **Einzelachsen.** Jede Achse einzeln mit kleiner Momentengrenze bewegen. Richtung, Regelart und Grenzen festhalten. J3 hat seinen Anschlag. | Sechs Achsprotokolle liegen vor. Die Haltemomente passen zu Nachtrag 14. | Beaufsichtigt | Offen |
@@ -203,7 +203,7 @@ flowchart LR
 
 Der kürzeste Weg zum ersten Griff führt durch Abschnitt A, die Meilensteine B1 bis B5 und C1 bis C5. A7 und A9 laufen neben der Kalibrierung. B6 bis B8 und Abschnitt D folgen danach und brauchen OAK, Hub und eine fahrende Basis.
 
-Der nächste Schritt ist A2: einen Motor am Tisch nur lesen.
+Der nächste Schritt ist der Rest von A2: der Lasttest am USB-Board, dann die Motoren einzeln einrichten und alle sechs am Arm lesen.
 
 ## Voraussetzungen und Regeln
 

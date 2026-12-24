@@ -12,12 +12,14 @@ import itertools
 import math
 import statistics
 import struct
+import threading
 import time
 from fractions import Fraction
 
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride import usb_board
 from roboterarm_robstride.anschluss import AnschlussFehler
+from roboterarm_robstride.bruecke import Bruecke
 from roboterarm_robstride.reader import ReadOnlyGate
 
 ABSENDER = 252                              # wie reader_host_id in motoren.yaml
@@ -32,13 +34,13 @@ ZEIGER_GENAU = 4.0                          # so weit dürfen Zeiger und Motor a
 ANLAUF = 1.0                                # nach dem Einschalten noch warten, s
 TAKT = 0.4                                  # Pause zwischen zwei Fragen, ob der Motor da ist, s
 
-# Dauerlast wie im Betrieb: Alle 10 ms gehen sechs Nachrichten auf einmal über das Board, für jeden Motor eine. Am Tisch
-# gibt es nur einen. Er bekommt eine davon, reihum an jeder Stelle. Die anderen fünf gehen an Nummern ohne Motor.
+# Dauerlast wie am ganzen Arm, über dieselbe Brücke: alle 10 ms sechs Nachrichten, für jeden Motor eine. Am Tisch gehen
+# alle sechs an den einen Motor, so zeigt sich jede, die fehlt.
 LAST_S = 20.0
 LAST_JE_TAKT, LAST_TAKT = 6, 0.01
-LAST_VERLUST = 0.001                        # so viele Antworten dürfen fehlen, Anteil. Die nächste kommt nach 10 ms
+LAST_VERLUST = 0.001                        # so viele Antworten dürfen fehlen, Anteil. Der nächste Sollwert kommt nach 10 ms
 LAST_LUECKE = 50.0                          # so lange darf keine kommen, ms. Die Motoren schalten nach 200 ms ab
-PAARE = 200                                 # Fragen zu zweit je Abstand
+PAARE = 100                                 # Fragen zu zweit je Abstand
 
 
 class KeineAntwort(Exception):
@@ -65,16 +67,12 @@ class Motor:
         self.oeffnen, self.frist, self.absender = oeffnen, frist, absender
         self.nummer = self.kennung = None
         self.unverlangt = {}                # Nachrichten, nach denen niemand gefragt hat: Typ -> Daten
-        self.stapel = None                  # solange zusammen() sammelt
-        self.sperre = sperre(self._zur_leitung)
+        self.weiter = self._zur_leitung     # wohin es hinter der Sperre geht
+        self.sperre = sperre(lambda rahmen: self.weiter(rahmen))
         self.anschluss, self.entpacker = oeffnen(), usb_board.Unpacker()
 
     def _zur_leitung(self, rahmen):
-        daten = usb_board.pack(rahmen)
-        if self.stapel is None:
-            self.anschluss.senden(daten)
-        else:
-            self.stapel.append(daten)
+        self.anschluss.senden(usb_board.pack(rahmen))
 
     def neu_verbinden(self):
         self.anschluss.schliessen()
@@ -158,14 +156,14 @@ class Motor:
 
     def zusammen(self, rahmen):
         """Mehrere Nachrichten lückenlos hintereinander. Jede läuft einzeln durch die Sperre."""
-        self.stapel = []
+        stapel = []
+        self.weiter = stapel.append
         try:
             for r in rahmen:
                 self.sperre.send(r)
-            daten = b''.join(self.stapel)
         finally:
-            self.stapel = None
-        self.anschluss.senden(daten)
+            self.weiter = self._zur_leitung
+        self.anschluss.senden(b''.join(usb_board.pack(r) for r in stapel))
 
     def _frage(self, index):
         return p.make_read_param(self.nummer, self.absender, index)
@@ -175,35 +173,66 @@ class Motor:
         nummern = [n for n in range(1, 127) if n != self.nummer][:anzahl]
         return [p.make_read_param(n, self.absender, p.PARAM_MECH_POS) for n in nummern]
 
-    def _antworten(self, frist):
-        """Die Nummern der Werte, die der Motor in dieser Zeit meldet."""
-        for r in self._rahmen(frist):
-            if r.type == p.TYPE_READ_PARAM and r.area & 0xFF == self.nummer:
-                yield int.from_bytes(r.data[:2], 'little')
+    def _welche(self, rahmen):
+        """Die Nummern der Werte, die dieser Motor darin meldet."""
+        return [int.from_bytes(r.data[:2], 'little') for r in rahmen
+                if r.type == p.TYPE_READ_PARAM and r.area & 0xFF == self.nummer]
 
     def dauerlast(self, indizes, sekunden):
-        """Alle 10 ms sechs Nachrichten auf einmal, eine davon an diesen Motor. gefragt, beantwortet: je Stelle im Stoß."""
-        reihe, leere = itertools.cycle(indizes), self._leere(LAST_JE_TAKT - 1)
-        gefragt, beantwortet = [0] * LAST_JE_TAKT, [0] * LAST_JE_TAKT
-        offen, zeiten, luecke = {}, [], 0.0
-        takte = round(sekunden / LAST_TAKT)
-        anfang = zuletzt = time.monotonic()
-        for nr in range(takte):
-            stelle, index = nr % LAST_JE_TAKT, next(reihe)
-            offen[index] = time.monotonic(), stelle
-            gefragt[stelle] += 1
-            self.zusammen([*leere[:stelle], self._frage(index), *leere[stelle:]])
-            bleibt = max(0.0005, anfang + (nr + 1) * LAST_TAKT - time.monotonic())
-            for index in self._antworten(bleibt if nr + 1 < takte else self.frist):
-                if index in offen:
-                    jetzt, (seit, stelle) = time.monotonic(), offen.pop(index)
-                    beantwortet[stelle] += 1
-                    zeiten.append(1000 * (jetzt - seit))
-                    luecke, zuletzt = max(luecke, jetzt - zuletzt), jetzt
-        zeiten.sort()
-        return {'gefragt': gefragt, 'beantwortet': beantwortet, 'dauer_s': time.monotonic() - anfang,
-                'meist': statistics.median(zeiten) if zeiten else None, 'hoechstens': zeiten[-1] if zeiten else None,
-                'luecke': 1000 * luecke if zeiten else None}
+        """Alle 10 ms sechs Fragen über die Brücke, jede nach einem anderen Wert, daran ist ihre Antwort zu erkennen."""
+        bruecke, laeuft = Bruecke(lambda: self.anschluss, lambda *_: None), [True]     # sie lässt nur Fragen durch
+        gefragt = {i: [] for i in indizes}              # Wert: [(Takt, wann)]
+        gemeldet = {i: [] for i in indizes}             # Wert: [wann]
+
+        def lesen():
+            for index in self._welche(bruecke.empfangen(0.02)):
+                if index in gemeldet:
+                    gemeldet[index].append(time.monotonic())
+
+        def schleife(schritt):
+            while laeuft[0]:
+                schritt()
+        lesen()                                         # verbindet
+        faeden = [threading.Thread(target=schleife, args=(s,), daemon=True)
+                  for s in (lesen, lambda: bruecke.weitergeben(0.02))]
+        self.weiter = bruecke.senden
+        for faden in faeden:
+            faden.start()
+        try:
+            reihe, takte = itertools.cycle(indizes), round(sekunden / LAST_TAKT)
+            anfang = time.monotonic()
+            for nr in range(takte):
+                for index in itertools.islice(reihe, LAST_JE_TAKT):
+                    gefragt[index].append((nr, time.monotonic()))
+                    self.sperre.send(self._frage(index))
+                time.sleep(max(0.0, anfang + (nr + 1) * LAST_TAKT - time.monotonic()))
+            time.sleep(self.frist)
+        finally:
+            self.weiter, laeuft[0] = self._zur_leitung, False
+            for faden in faeden:
+                faden.join(1.0)
+        return self._last_auswerten(gefragt, gemeldet, takte)
+
+    @staticmethod
+    def _last_auswerten(gefragt, gemeldet, takte):
+        """Zu jeder Frage die Antwort, die vor der nächsten Frage nach demselben Wert kam."""
+        start, ende, da, wann = {}, {}, 0, []
+        for index, fragen in gefragt.items():
+            antworten = sorted(gemeldet[index])
+            for (nr, um), (_, dann) in zip(fragen, fragen[1:] + [(None, float('inf'))]):
+                start[nr] = min(um, start.get(nr, um))
+                treffer = next((a for a in antworten if um <= a < dann), None)
+                ende.setdefault(nr, []).append(treffer)
+                if treffer is not None:
+                    da += 1
+                    wann.append(treffer)
+        wann.sort()
+        dauer = sorted(1000 * (max(a) - start[nr]) for nr, a in ende.items() if None not in a)
+        return {'gefragt': takte * LAST_JE_TAKT, 'beantwortet': da, 'takte': takte, 'ganze_takte': len(dauer),
+                'takt_meist': statistics.median(dauer) if dauer else None,
+                'takt_fast_immer': dauer[int(0.99 * len(dauer))] if dauer else None,
+                'takt_hoechstens': dauer[-1] if dauer else None,
+                'luecke': 1000 * max((b - a for a, b in zip(wann, wann[1:])), default=0.0) if wann else None}
 
     def paare(self, indizes, dazwischen, anzahl):
         """Zwei Fragen an den Motor, dazwischen so viele Nachrichten an leere Nummern. Zählt, was er beantwortet."""
@@ -212,8 +241,8 @@ class Motor:
         for _ in range(anzahl):
             eins, zwei, da = next(reihe), next(reihe), set()
             self.zusammen([self._frage(eins), *leere, self._frage(zwei)])
-            for index in self._antworten(0.02):
-                da |= {index} & {eins, zwei}
+            for r in self._rahmen(0.02):
+                da |= {*self._welche([r])} & {eins, zwei}
                 if len(da) == 2:
                     break
             gezaehlt['beide' if len(da) == 2 else 'nur_erste' if eins in da else 'nur_zweite' if da else 'keine'] += 1
@@ -378,35 +407,32 @@ def grundwerte(modell, grund):
     return zeilen
 
 
-def last_in_ordnung(last):
-    return sum(last['beantwortet']) >= (1 - LAST_VERLUST) * sum(last['gefragt']) and last['luecke'] <= LAST_LUECKE
-
-
 def last_zeile(last):
     frage = 'Schafft das Board die Last von sechs Motoren?'
-    gefragt, da = sum(last['gefragt']), sum(last['beantwortet'])
-    zeit = f', meist nach {zahl(last["meist"])} ms, höchstens {zahl(last["hoechstens"])} ms' if da else ''
-    if last_in_ordnung(last):
-        return frage, f'ja: {LAST_JE_TAKT * gefragt} Nachrichten in {last["dauer_s"]:.0f} s, {gefragt} davon an diesen ' \
-                      f'Motor, {"alle" if da == gefragt else da} beantwortet{zeit}', 'gut'
-    stellen = ', '.join(f'{100 * (g - b) / max(g, 1):.0f} %' for g, b in zip(last['gefragt'], last['beantwortet']))
-    return frage, f'nein: {gefragt - da} von {gefragt} Antworten fehlen, an Stelle 1 bis {LAST_JE_TAKT} im Stoß ' \
-                  f'{stellen}{zeit}', 'schlecht'
+    fehlen = last['gefragt'] - last['beantwortet']
+    if not last['ganze_takte']:
+        return frage, f'nein: {fehlen} von {last["gefragt"]} Antworten fehlen', 'schlecht'
+    takt = f'Sechs Nachrichten samt Antworten brauchen meist {zahl(last["takt_meist"])} ms, fast immer unter ' \
+           f'{zahl(last["takt_fast_immer"])} ms, höchstens {zahl(last["takt_hoechstens"])} ms. ' \
+           f'Zeit sind {1000 * LAST_TAKT:.0f} ms'
+    if fehlen > LAST_VERLUST * last['gefragt'] or last['luecke'] > LAST_LUECKE:
+        return frage, f'nein: {fehlen} von {last["gefragt"]} Antworten fehlen, längste Pause {zahl(last["luecke"])} ms. ' \
+                      + takt, 'schlecht'
+    if last['takt_fast_immer'] > 1000 * LAST_TAKT:
+        return frage, 'an diesem Rechner zu langsam. ' + takt, 'offen'
+    return frage, f'ja: {last["gefragt"]} Nachrichten, ' + (f'{fehlen} ohne Antwort. ' if fehlen else 'alle beantwortet. ') \
+        + takt, 'gut'
 
 
-def abstand_zeile(paare):
+def gleichzeitig_zeile(paare):
     """paare: was ankam, wenn 0, 1, 2 ... Nachrichten zwischen zwei Fragen an den Motor lagen."""
-    frage = 'Wie dicht dürfen zwei Nachrichten an einen Motor folgen?'
-    anteil = [x['beide'] / sum(x.values()) for x in paare]
-    ab = next((n for n in range(len(anteil)) if min(anteil[n:]) >= 0.99), None)
-    dicht = paare[0]
-    verloren = f'Direkt hintereinander kommen nur {100 * anteil[0]:.0f} % der Paare ganz an, sonst gilt die ' + (
-        'zweite' if dicht['nur_zweite'] > dicht['nur_erste'] else 'erste')
-    if ab is None:
-        return frage, f'auch mit {zahl(1000 * len(paare) * usb_board.FRAME_S)} ms Abstand geht noch etwas verloren. ' \
-                      + verloren, 'offen'
-    return frage, 'ohne Abstand, es kommt alles an' if ab == 0 else \
-        f'mit {zahl(1000 * (ab + 1) * usb_board.FRAME_S)} ms Abstand kommt alles an. {verloren}', 'gut'
+    frage = 'Empfängt das Board, während es antwortet?'
+    verloren = [1000 * (n + 1) * usb_board.FRAME_S for n, x in enumerate(paare) if x['beide'] < 0.99 * sum(x.values())]
+    if not verloren:
+        return frage, 'ja', 'gut'
+    abstand = zahl(verloren[0]) + (f' bis {zahl(verloren[-1])}' if len(verloren) > 1 else '')
+    return frage, f'nein: Von zwei Nachrichten im Abstand von {abstand} ms geht eine verloren. Die Brücke wartet ' \
+                  'deshalb auf die Antworten', 'offen'
 
 
 # ---- Ablauf ----------------------------------------------------------------------------------------------------
@@ -492,14 +518,12 @@ def ablauf(motor, modell, dialog, sichern, kurz=False, nur_last=False):
     ergebnis = {'modell': modell, 'can_nummer': motor.nummer, 'kennung': f'{motor.kennung:016X}', 'antwortzeit_ms': zeit,
                 'grund': grund, 'mit_strom': [], 'nach_pause': [], 'zeilen': grundwerte(modell, grund)}
     dialog.sagen(f'{len(grund)} Werte lesbar')
-    if len(indizes) > 1:
+    if len(indizes) >= LAST_JE_TAKT:
         dialog.sagen(f'Dauerlast: {LAST_S:.0f} Sekunden lang so viele Nachrichten wie für sechs Motoren.')
-        last = ergebnis['dauerlast'] = motor.dauerlast(indizes, LAST_S)
+        ergebnis['dauerlast'] = motor.dauerlast(indizes, LAST_S)
         dialog.sagen('Jetzt je zwei Fragen kurz hintereinander, mit wachsendem Abstand.')
-        paare = ergebnis['paare'] = [motor.paare(indizes, n, PAARE) for n in range(LAST_JE_TAKT)]
-        ergebnis['zeilen'].append(last_zeile(last))
-        if last_in_ordnung(last):           # sonst verliert schon das Board etwas, dann sagt der Abstand nichts
-            ergebnis['zeilen'].append(abstand_zeile(paare))
+        ergebnis['paare'] = [motor.paare(indizes, n, PAARE) for n in range(LAST_JE_TAKT)]
+        ergebnis['zeilen'] += [last_zeile(ergebnis['dauerlast']), gleichzeitig_zeile(ergebnis['paare'])]
     if kurz:
         return _fertig(motor, ergebnis, sichern)
     for name, text, urteil in ergebnis['zeilen']:

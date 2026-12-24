@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 TISCH, EINRICHTEN = REPO / 'tools/tischtest', REPO / 'tools/einrichten'
 MOTOR, GREIFER = REPO / 'src/roboterarm_robstride', REPO / 'src/roboterarm_greifer'
 GEMEINSAM = [(TISCH, 'dialog.py'), (TISCH, 'motor.py'), (TISCH, 'LIZENZ.pyserial.txt'),
-             *((MOTOR, f'roboterarm_robstride/{n}.py') for n in ('__init__', 'anschluss', 'protocol', 'reader', 'usb_board'))]
+             *((MOTOR, f'roboterarm_robstride/{n}.py') for n in ('__init__', 'anschluss', 'bruecke', 'protocol', 'reader', 'usb_board'))]
 PROGRAMME = {
     'tischtest': [(TISCH, '__main__.py'), (TISCH, 'servo.py'), *GEMEINSAM,
                   *((GREIFER, f'roboterarm_greifer/{n}.py') for n in ('__init__', 'xl330'))],

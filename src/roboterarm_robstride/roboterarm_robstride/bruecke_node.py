@@ -3,8 +3,8 @@
   to_can_bus        Thema can_msgs/Frame: geht an das Board. Im Betrieb schreibt hier nur der Wächter
   from_can_bus      Thema can_msgs/Frame: was vom Bus kommt
   arm/usb_bruecke   Thema std_msgs/String, JSON, gehalten, jede halbe Sekunde: verbunden, nur_lesen, einwand, gesendet,
-                    empfangen, verworfen, unbeantwortet (Sollwerte ohne Rückmeldung bis zum nächsten), antwort_ms
-                    (Sollwert bis Rückmeldung), alter_ms (größtes Alter eines Rahmens, als er auf die Leitung ging)
+                    empfangen, verworfen, ersetzt (wartende Sollwerte durch neuere), ohne_antwort, antwort_ms (Senden
+                    bis Antwort), alter_ms (größtes Alter eines Rahmens, als er hier ankam)
 
 Sie gibt nichts frei und schickt von sich aus nichts. Vorgabe ist nur_lesen: Dann gehen nur Leseanfragen zu den Motoren.
 Schreibt noch ein Programm an den Bus, zum Beispiel eine Simulation nebenher, geht nichts mehr zu den Motoren, bis es
@@ -91,19 +91,23 @@ class BrueckeNode(Node):
         einwand = f'An den Bus schreibt noch ein Programm: {", ".join(fremde)}. Läuft nebenher eine Simulation? ' \
                   'Bis es beendet ist, geht nichts zu den Motoren.' if fremde else None
         if einwand != self.bruecke.einwand:
-            self.bruecke.einwand = einwand
+            self.bruecke.sperren(einwand)
             self.melden(einwand or 'Kein anderes Programm schreibt mehr an den Bus. Die Brücke arbeitet wieder.',
                         einwand is None)
         self.status.publish(String(data=json.dumps({**self.bruecke.zustand(), 'alter_ms': round(self.alter_ms, 2)})))
         self.alter_ms = 0.0
 
     def lies(self):
-        """Läuft in einem eigenen Thread: alles vom Board auf from_can_bus. Endet er, endet auch die Brücke."""
+        """Alles vom Board auf from_can_bus."""
+        for rahmen in self.bruecke.empfangen():
+            self.vom_bus.publish(to_msg(rahmen, self.get_clock().now().to_msg()))
+
+    def schleife(self, schritt):
+        """Läuft in einem eigenen Thread. Endet er, endet auch die Brücke."""
         self.mit_vorrang()
         try:
             while rclpy.ok():
-                for rahmen in self.bruecke.empfangen():
-                    self.vom_bus.publish(to_msg(rahmen, self.get_clock().now().to_msg()))
+                schritt()
         except RCLError:
             if rclpy.ok():                                          # sonst wurde nur beendet, während noch etwas kam
                 raise
@@ -121,8 +125,10 @@ def main():
     netz.nur_dieser_rechner()
     rclpy.init()
     node = BrueckeNode()
-    leser = threading.Thread(target=node.lies, daemon=True, name='usb')
-    leser.start()
+    faeden = [threading.Thread(target=node.schleife, args=(schritt,), daemon=True)
+              for schritt in (node.lies, node.bruecke.weitergeben)]
+    for faden in faeden:
+        faden.start()
     node.mit_vorrang()
     try:
         rclpy.spin(node)
@@ -130,7 +136,8 @@ def main():
         pass                    # beendet durch Strg+C oder durch die Startdatei
     finally:
         rclpy.try_shutdown()
-        leser.join(1.0)
+        for faden in faeden:
+            faden.join(1.0)
 
 
 if __name__ == '__main__':

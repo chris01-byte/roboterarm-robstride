@@ -22,7 +22,6 @@ GREIFER = ('roboterarm_greifer', 'greifer_attrappe')
 ARM_MUJOCO = ('roboterarm_mujoco', 'attrappe_mujoco')
 WELT_MUJOCO = ('roboterarm_mujoco', 'welt_mujoco')
 BRUECKE = ('roboterarm_robstride', 'usb_bruecke')
-BOARD = ('roboterarm_sim', 'usb_board_attrappe')
 PHYSIK = {MOTOR, GREIFER, ARM_MUJOCO, WELT_MUJOCO}
 NETZ = ('FASTRTPS_DEFAULT_PROFILES_FILE', 'FASTDDS_DEFAULT_PROFILES_FILE', 'ROS_AUTOMATIC_DISCOVERY_RANGE',
         'ROS_LOCALHOST_ONLY', 'FASTDDS_BUILTIN_TRANSPORTS', 'ROBOTERARM_HEIMNETZ')
@@ -46,7 +45,7 @@ def programme(datei, netz=None, werte=None, **argumente):
                                        for s in (teil if isinstance(teil, list) else [teil]))
                                for teil in (entitaet.node_package, entitaet.node_executable))
             gefunden.append((paket, programm))
-            if werte is not None and (paket, programm) in PHYSIK | {BRUECKE, BOARD}:
+            if werte is not None and (paket, programm) in PHYSIK | {BRUECKE}:
                 werte[programm] = {}
                 for teil in evaluate_parameters(context, entitaet._Node__parameters):
                     werte[programm].update(teil)
@@ -77,17 +76,17 @@ def test_t16_ohne_physik_starten_die_attrappen_und_kein_mujoco(datei, argumente)
 
 @pytest.mark.parametrize('argumente, erwartet', [
     ({}, [MOTOR]),
-    ({'board': 'true'}, [MOTOR, BOARD, BRUECKE]),
+    ({'board': 'true'}, [MOTOR, BRUECKE]),
     ({'sim': 'false'}, [BRUECKE]),
     ({'sim': 'false', 'board': 'true', 'geraet': '/dev/ttyUSB3'}, [BRUECKE])])
 def test_lesen_laesst_nie_mehr_als_leseanfragen_durch(argumente, erwartet):
     """AGENTS.md: Ein Werkzeug, das nur lesen soll, sendet nie Freigabe, Sollwert oder Schreibbefehl."""
     werte = {}
     p = programme('lesen.launch.py', werte=werte, **argumente)
-    assert [x for x in p if x in PHYSIK | {BRUECKE, BOARD}] == erwartet
+    assert [x for x in p if x in PHYSIK | {BRUECKE}] == erwartet
     if BRUECKE in erwartet:
         assert werte['usb_bruecke']['nur_lesen'] is True
-        assert werte['usb_bruecke']['geraet'] == (werte['usb_board_attrappe']['geraet'] if BOARD in erwartet
+        assert werte['usb_bruecke']['geraet'] == (werte['attrappe']['usb_geraet'] if MOTOR in erwartet
                                                   else argumente.get('geraet', ''))
 
 
@@ -97,19 +96,17 @@ def test_die_simulation_erreicht_nur_das_nachgebildete_board(datei, physik):
     """Hier gehen Freigabe und Sollwerte durch die Brücke. Ein echtes Board darf sie deshalb nie öffnen."""
     werte = {}
     p = programme(datei + '.launch.py', werte=werte, physik=physik, board='true', geraet='/dev/ttyUSB0', sim='false')
-    assert p.count(BRUECKE) == p.count(BOARD) == 1
-    assert werte['usb_bruecke']['geraet'] == werte['usb_board_attrappe']['geraet']
+    assert p.count(BRUECKE) == 1
     assert werte['usb_bruecke']['geraet'].startswith('/tmp/robstride_board_')
-    motoren = next(w for name, w in werte.items() if 'can_tx_topic' in w)
-    assert (motoren['can_tx_topic'], motoren['can_rx_topic']) == ('board/to_can_bus', 'board/from_can_bus')
+    motoren = next(w for name, w in werte.items() if 'usb_geraet' in w)
+    assert motoren['usb_geraet'] == werte['usb_bruecke']['geraet']
 
 
 @pytest.mark.parametrize('datei', ['sim', 'planung_sim', 'nachmessen_sim', 'kalibrierung_sim', 'greifen_sim'])
 def test_ohne_board_bleibt_alles_wie_vorher(datei):
     werte = {}
     p = programme(datei + '.launch.py', werte=werte)
-    assert BRUECKE not in p and BOARD not in p
-    assert (werte['attrappe']['can_tx_topic'], werte['attrappe']['can_rx_topic']) == ('to_can_bus', 'from_can_bus')
+    assert BRUECKE not in p and werte['attrappe']['usb_geraet'] == ''
 
 
 @pytest.mark.parametrize('datei', ['sim', 'kalibrierung_sim'])

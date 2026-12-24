@@ -39,21 +39,30 @@ def sollwert(motor=1, winkel=0.0):
 
 @pytest.fixture
 def aufbau(tmp_path, monkeypatch):
-    """aufbau(nur_lesen) -> (Brücke, Motor, Board). Die Brücke ist verbunden."""
+    """aufbau(nur_lesen) -> (Brücke, Motor, Board). Die Brücke ist verbunden, ihr Sendefaden läuft."""
     monkeypatch.setattr(b, 'NEU_SUCHEN', 0.05)
-    offen = []
+    offen, laeuft = [], [True]
 
-    def bauen(nur_lesen=False, **board):
-        motor, meldungen = Motor(), []
-        brett = Board(motor, link=tmp_path / 'board', **board)
-        offen.append(brett)
+    def bauen(nur_lesen=False, motoren=1, **board):
+        motoren, meldungen = [Motor(nr + 1) for nr in range(motoren)], []
+        brett = Board(*motoren, link=tmp_path / 'board', **board)
         bruecke = b.Bruecke(lambda: Anschluss(str(tmp_path / 'board'), usb_board.BAUD, 0.02),
                             lambda text, gut: meldungen.append((text, gut)), nur_lesen)
         bruecke.meldungen = meldungen
+
+        def weitergeben():
+            while laeuft[0]:
+                bruecke.weitergeben(0.02)
+        faden = threading.Thread(target=weitergeben, daemon=True)
+        faden.start()
+        offen.append((brett, faden))
         bis(bruecke, lambda: bruecke.zustand()['verbunden'])
-        return bruecke, motor, brett
+        return bruecke, motoren[0] if len(motoren) == 1 else motoren, brett
     yield bauen
-    for brett in offen:
+    laeuft[0] = False
+    for brett, faden in offen:
+        faden.join(1.0)
+        assert not faden.is_alive()
         brett.close()
 
 
@@ -69,12 +78,12 @@ def bis(bruecke, fertig, frist=3.0):
 def test_frames_pass_both_ways_unchanged(aufbau):
     bruecke, motor, _ = aufbau()
     hin = [p.make_enable(1, HOST), sollwert(winkel=0.5), p.make_read_param(1, HOST, p.PARAM_MECH_POS),
-           p.make_write_param(1, HOST, p.PARAM_LIMIT_TORQUE, 3.0), p.make_stop(1, HOST)]
+           p.make_write_param(1, HOST, p.PARAM_LIMIT_TORQUE, 3.0)]
     pruefling = Motor()
     erwartet = [a for r in hin for a in pruefling.antwort(r)]
     assert all([bruecke.senden(r) for r in hin])
     assert bis(bruecke, lambda: bruecke.empfangen_ == len(erwartet)) == erwartet and motor.bekam == hin
-    assert bruecke.zustand()['gesendet'] == 5 and bruecke.zustand()['verworfen'] == 0
+    assert bruecke.zustand()['gesendet'] == 4 and bruecke.zustand()['verworfen'] == 0
 
 
 def test_reading_lets_nothing_but_questions_through(aufbau):
@@ -148,74 +157,188 @@ def test_a_plug_that_bounces_is_only_a_failed_try(monkeypatch):
     assert zu == [True]
 
 
-class ZaeherAnschluss:
-    """Ein Board, das nicht nachkommt."""
-    geraet = 'zaeh'
+class Mitschrift:
+    """Ein Anschluss, der nur mitschreibt."""
+    geraet = 'mitschrift'
 
-    def __init__(self, wartet=0, fehler=False):
-        self.stau, self.fehler, self.geschrieben, self.zu = wartet, fehler, [], False
-
-    def wartet(self):
-        return self.stau
+    def __init__(self, fehler=False):
+        self.fehler, self.geschrieben, self.antworten, self.zu = fehler, [], b'', False
 
     def senden(self, daten):
         if self.fehler:
             raise AnschlussFehler('Die Verbindung ist abgerissen.')
-        self.geschrieben.append(daten)
+        self.geschrieben.append(usb_board.Unpacker().feed(daten))
 
     def lesen(self, frist):
-        return b''
+        daten, self.antworten = self.antworten, b''
+        return daten
 
     def schliessen(self):
         self.zu = True
 
 
-def test_set_points_never_pile_up():
-    """Kommt das Board nicht nach, fallen Sollwerte weg, statt sich zu verspäten. Alles andere geht noch durch."""
-    zaeh = ZaeherAnschluss(wartet=b.STAU + 1)
-    bruecke = b.Bruecke(lambda: zaeh, lambda *_: None, nur_lesen=False)
+def mitschrift(**art):
+    anschluss = Mitschrift(**art)
+    bruecke = b.Bruecke(lambda: anschluss, lambda *_: None, nur_lesen=False)
     bruecke.empfangen(0)
-    assert not bruecke.senden(sollwert()) and bruecke.senden(p.make_stop(1, HOST))
-    zaeh.stau = b.STAU
-    assert bruecke.senden(sollwert())
-    assert bruecke.zustand()['verworfen'] == 1 and len(zaeh.geschrieben) == 2
+    return bruecke, anschluss
+
+
+def test_set_points_never_pile_up():
+    """Kommt das Board nicht nach, ersetzt der neue Sollwert den wartenden. Was davor und dahinter gehört, bleibt."""
+    bruecke, anschluss = mitschrift()
+    for winkel in (0.1, 0.2, 0.3):
+        for motor in (1, 2, 3):
+            assert bruecke.senden(sollwert(motor, winkel))
+    assert bruecke.schlange == [sollwert(1, 0.3), sollwert(2, 0.3), sollwert(3, 0.3)]
+    assert bruecke.zustand()['ersetzt'] == 6 and bruecke.zustand()['verworfen'] == 0
+    freigabe = p.make_enable(1, HOST)
+    bruecke.senden(freigabe)
+    bruecke.senden(sollwert(1, 0.4))
+    assert bruecke.schlange == [sollwert(1, 0.3), sollwert(2, 0.3), sollwert(3, 0.3), freigabe, sollwert(1, 0.4)]
+    for _ in range(100):
+        bruecke.senden(p.make_read_param(2, HOST, p.PARAM_MECH_POS))
+    assert len(bruecke.schlange) == b.WARTEN_MAX and bruecke.zustand()['verworfen'] == 45
+
+
+def test_a_stop_overtakes_waiting_set_points():
+    bruecke, _ = mitschrift()
+    for motor in (1, 2):
+        bruecke.senden(sollwert(motor))
+    halt = p.make_stop(1, HOST)
+    bruecke.senden(halt)
+    assert bruecke.schlange == [sollwert(2), halt]
+
+
+def test_never_more_than_two_and_only_after_both_answers(monkeypatch):
+    monkeypatch.setattr(b, 'ANTWORT_FRIST', 1.0)
+    bruecke, anschluss = mitschrift()
+    for motor in range(1, 6):
+        bruecke.senden(sollwert(motor))
+    faden = threading.Thread(target=lambda: [bruecke.weitergeben() for _ in range(3)], daemon=True)
+    faden.start()
+
+    def antwort(*motoren):
+        anschluss.antworten = b''.join(usb_board.pack(p.make_feedback(m, HOST, RS02, p.MODE_RUN, 0, 0.0, 0.0, 0.0, 25.0)) for m in motoren)
+        bruecke.empfangen(0)
+        time.sleep(0.05)
+        return [[r.destination for r in stueck] for stueck in anschluss.geschrieben]
+    time.sleep(0.05)
+    assert antwort() == [[1, 2]]
+    assert antwort(2) == [[1, 2]]                       # einer von beiden genügt nicht
+    assert antwort(1) == [[1, 2], [3, 4]]
+    assert antwort(3, 4) == [[1, 2], [3, 4], [5]]
+    antwort(5)
+    faden.join(1.0)
+    assert not faden.is_alive() and bruecke.zustand()['ohne_antwort'] == 0
+
+
+def test_a_silent_motor_does_not_hold_up_the_others():
+    bruecke, anschluss = mitschrift()
+
+    def takt():
+        for motor in (1, 2, 3):
+            bruecke.senden(sollwert(motor))
+        anfang = time.monotonic()
+        assert bruecke.weitergeben() and bruecke.weitergeben() and not bruecke.weitergeben(0)
+        return time.monotonic() - anfang
+    assert 2 * b.ANTWORT_FRIST <= takt() < 0.1
+    assert 2 * b.STUMM_FRIST <= takt() < b.ANTWORT_FRIST       # jetzt ist bekannt, dass alle schweigen
+    assert len(anschluss.geschrieben) == 4 and bruecke.zustand()['ohne_antwort'] == 6
+    anschluss.antworten = usb_board.pack(p.make_feedback(3, HOST, RS02, p.MODE_RUN, 0, 0.0, 0.0, 0.0, 25.0))
+    bruecke.empfangen(0)                                       # Motor 3 meldet sich wieder
+    assert b.STUMM_FRIST + b.ANTWORT_FRIST <= takt() < 0.1
 
 
 def test_a_blocked_board_is_dropped_and_opened_again():
-    boards = [ZaeherAnschluss(fehler=True), ZaeherAnschluss()]
-    vorrat = list(boards)
+    anschluesse = [Mitschrift(fehler=True), Mitschrift()]
+    vorrat = list(anschluesse)
     bruecke = b.Bruecke(lambda: vorrat.pop(0), lambda *_: None, nur_lesen=False)
     bruecke.empfangen(0)
-    assert not bruecke.senden(sollwert()) and not bruecke.zustand()['verbunden']
-    boards[0].fehler = False
-    assert not bruecke.senden(p.make_stop(1, HOST)) and boards[0].geschrieben == []     # nichts hinterher
+    for motor in (1, 2, 3):
+        bruecke.senden(sollwert(motor))
+    bruecke.weitergeben()
+    assert not bruecke.zustand()['verbunden'] and bruecke.schlange == []
+    anschluesse[0].fehler = False
+    assert not bruecke.senden(p.make_stop(1, HOST)) and anschluesse[0].geschrieben == []     # nichts hinterher
     bruecke.naechster_versuch = 0
     bruecke.empfangen(0)
-    assert boards[0].zu and bruecke.zustand()['verbunden'] and bruecke.senden(sollwert())
+    assert anschluesse[0].zu and bruecke.zustand()['verbunden'] and bruecke.senden(sollwert())
 
 
 def test_an_objection_stops_everything_to_the_motors(aufbau):
     bruecke, motor, _ = aufbau()
-    bruecke.einwand = 'Noch ein Programm schreibt an den Bus'
+    bruecke.sperren('Noch ein Programm schreibt an den Bus')
     assert not bruecke.senden(p.make_enable(1, HOST)) and not bruecke.senden(sollwert())
-    bruecke.einwand = None
+    bruecke.sperren(None)
     assert bruecke.senden(p.make_enable(1, HOST))
     bis(bruecke, lambda: motor.mode == p.MODE_RUN)
     assert len(motor.bekam) == 1
 
 
-def test_answer_time_and_missing_answers_are_counted(aufbau):
-    bruecke, motor, _ = aufbau(gebremst=True)
+def test_an_objection_also_stops_what_is_waiting():
+    bruecke, _ = mitschrift()
     bruecke.senden(p.make_enable(1, HOST))
-    bis(bruecke, lambda: motor.mode == p.MODE_RUN)
-    for _ in range(20):
-        bruecke.senden(sollwert())
-        bis(bruecke, lambda: not bruecke.unterwegs)
+    bruecke.sperren('Noch ein Programm schreibt an den Bus')
+    assert not bruecke.weitergeben(0)
+
+
+# ---- das echte Board, gemessen am 24.12.2026 --------------------------------------------------------------------------
+
+def test_the_simulated_board_loses_exactly_what_the_real_one_lost(tmp_path):
+    """Zwei Fragen an den Motor, dazwischen 0 bis 5 an leere Nummern. Am RS02 je 200 Paare: bei einer dazwischen ging
+    abwechselnd die erste und die zweite verloren, bei zweien immer die zweite, sonst keine."""
+    motor = Motor()
+    brett = Board(motor, gebremst=True, halbduplex=True, link=tmp_path / 'board')
+    anschluss = Anschluss(brett.pfad, usb_board.BAUD)
+    try:
+        gemessen = []
+        for dazwischen in range(6):
+            bekam = []
+            for _ in range(10):
+                vorher = len(motor.bekam)
+                paar = [p.make_read_param(1, HOST, p.PARAM_MECH_POS), p.make_read_param(1, HOST, p.PARAM_MECH_VEL)]
+                leere = [p.make_read_param(100 + i, HOST, p.PARAM_MECH_POS) for i in range(dazwischen)]
+                anschluss.senden(b''.join(usb_board.pack(r) for r in [paar[0], *leere, paar[1]]))
+                time.sleep(0.01)
+                bekam.append([r in motor.bekam[vorher:] for r in paar])
+            gemessen.append((bekam.count([True, True]), bekam.count([True, False]), bekam.count([False, True])))
+        assert gemessen == [(10, 0, 0), (0, 5, 5), (0, 10, 0), (10, 0, 0), (10, 0, 0), (10, 0, 0)]
+    finally:
+        anschluss.schliessen()
+        brett.close()
+
+
+def test_six_set_points_at_once_would_fail(tmp_path):
+    """So hätte der Treiber ohne die Brücke gesendet: Mehrere Motoren bekommen nichts, und das Board setzt aus zwei
+    Sollwerten einen falschen zusammen."""
+    motoren = [Motor(nr) for nr in range(1, 7)]
+    soll = {nr: p.make_motion(nr, RS02, 0.1 * nr, 0.0, 10.0 * nr, 0.2 * nr, 0.0) for nr in range(1, 7)}
+    brett = Board(*motoren, gebremst=True, halbduplex=True, link=tmp_path / 'board')
+    anschluss = Anschluss(brett.pfad, usb_board.BAUD)
+    try:
+        for _ in range(20):
+            anschluss.senden(b''.join(usb_board.pack(rahmen) for rahmen in soll.values()))
+            time.sleep(0.01)
+        richtig = {m.can_id: m.bekam.count(soll[m.can_id]) for m in motoren}
+        falsch = {m.can_id: len(m.bekam) - richtig[m.can_id] for m in motoren}
+        assert sum(n <= 1 for n in richtig.values()) >= 3 and sum(falsch.values()) >= 15, (richtig, falsch)
+        assert brett.vermischt >= 15
+    finally:
+        anschluss.schliessen()
+        brett.close()
+
+
+def test_the_bridge_reaches_all_six_motors_on_the_real_board(aufbau):
+    bruecke, motoren, brett = aufbau(motoren=6, gebremst=True, halbduplex=True)
+    for takt in range(50):
+        for motor in range(1, 7):
+            assert bruecke.senden(sollwert(motor, winkel=0.001 * takt))
+        bis(bruecke, lambda: all(len(m.bekam) == takt + 1 for m in motoren))
+    assert brett.zerstoert == brett.vermischt == 0
     zustand = bruecke.zustand()
-    assert zustand['unbeantwortet'] == 0 and 0.3 < zustand['antwort_ms']['median'] < 20
-    bruecke.senden(sollwert(motor=5))                   # den gibt es nicht
-    bruecke.senden(sollwert(motor=5))
-    assert bruecke.zustand()['unbeantwortet'] == 1
+    assert (zustand['gesendet'], zustand['ersetzt'], zustand['ohne_antwort']) == (300, 0, 0)
+    assert 0.3 < zustand['antwort_ms']['median'] < b.ANTWORT_FRIST * 1000
 
 
 def test_sending_survives_a_cable_that_comes_and_goes(aufbau):
@@ -273,6 +396,7 @@ def knoten(aufbau, tmp_path):
             ende = time.monotonic() + frist
             while time.monotonic() < ende:
                 node.on_timer()
+                node.bruecke.weitergeben(0)
                 node.bruecke.empfangen(0.01)
                 if fertig():
                     return True

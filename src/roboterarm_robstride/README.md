@@ -53,12 +53,13 @@ Das liest die Motoren und gibt nichts frei. Es braucht `pyserial` (Ubuntu: `pyth
 
 - **Nur lesen ist die Vorgabe.** Ohne `nur_lesen:=false` lässt die Brücke nur „Kennung lesen“ und „Wert lesen“ durch, egal, welches Programm etwas anderes schickt.
 - **Eine Simulation nebenher erreicht die Motoren nicht.** Schreibt außer dem Wächter und der Brücke noch ein Programm an den Bus, geht nichts mehr zu den Motoren, bis es beendet ist. Die Brücke nennt es. Mitlesen mit `ros2 topic echo` oder `ros2 bag record` stört nicht.
-- **Nichts kommt verspätet an.** Hält das Board nicht mit, fallen Sollwerte weg, statt sich zu stauen. Der nächste kommt nach 10 ms.
+- **Höchstens zwei Nachrichten am Stück, dann wartet sie auf die Antworten.** Das Board verliert, was ankommt, während es eine Antwort weitergibt, und kann aus den Resten eine falsche Nachricht bauen ([Messung](../../docs/motormessung.md)). Auf einen Motor, der zuletzt schwieg, wartet sie nur 2 ms, sonst höchstens 10 ms.
+- **Nichts kommt verspätet an.** Hält das Board nicht mit, ersetzt der neue Sollwert den wartenden für denselben Motor. Ein Halt löscht ihn und geht vor.
 - **USB-Kabel ab:** Die Motoren schalten sich nach 0,2 s ab, der Arm fällt in die Hängestellung. Steckt es wieder, verbindet sich die Brücke von selbst. Freigeben muss danach eine Person.
 
-Das Thema `arm/usb_bruecke` zeigt jede halbe Sekunde, ob das Board verbunden ist, was gesendet und verworfen wurde und wie lange ein Motor bis zur Antwort braucht.
+Das Thema `arm/usb_bruecke` zeigt jede halbe Sekunde, ob das Board verbunden ist, was gesendet, verworfen und ersetzt wurde und wie lange ein Motor bis zur Antwort braucht.
 
-In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachgebildetes Board, das jeden Rahmen so lange aufhält wie die echte Leitung. `ablauf_sim.py` besteht damit vollständig, im Gleichtakt, nach der Wanduhr und mit MuJoCo, `ablauf_planung.py` ebenso (23.12.2026). Bis „Bereit“ gingen je Lauf rund 9300 Rahmen ans Board, keiner fiel weg. Ein Motor antwortet dort im Median nach 3 bis 5 ms, in der gemessenen Sekunde höchstens nach 11 ms.
+In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachgebildetes Board. Es braucht für jeden Rahmen so lange wie die echte Leitung und verliert dieselben Nachrichten wie das echte Board. `ablauf_sim.py` und `ablauf_planung.py` bestehen damit vollständig, im Gleichtakt und mit MuJoCo (24.12.2026), und das Board verliert dabei keine Nachricht.
 
 | Problem | Abhilfe |
 | --- | --- |
@@ -83,14 +84,15 @@ In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachg
 
 ## Bekannte Grenzen
 
-- Am echten Motor ist noch nichts geprüft. Das folgt mit A2, zuerst einzeln mit dem [Tischtest](../../tools/tischtest/README.md).
-- Ob ein Motor in Reset auf Lesefragen antwortet, steht so im Handbuch, ist aber noch nicht gemessen.
-- Die Brücke ist am echten Board noch nicht gelaufen. Ob das Board die Last von sechs Motoren ohne Aussetzer schafft, misst der [Tischtest](../../tools/tischtest/README.md) an einem Motor, nur mit Leseanfragen.
+- Am echten Motor sind Protokoll, Winkel und das Format des USB-Boards geprüft, nur mit Leseanfragen ([Messung](../../docs/motormessung.md)). Freigabe, Sollwert und Schreibbefehl noch nicht.
+- Die Brücke ist am echten Board noch nicht gelaufen. Ob es mit ihr die Last von sechs Motoren schafft, misst der [Tischtest](../../tools/tischtest/README.md) an einem Motor, nur mit Leseanfragen.
+- Meldet sich ein Motor ungefragt, etwa mit einem Fehler, während der Rechner sendet, kann das Board trotz der Brücke eine Nachricht verlieren.
+- Für zwölf Motoren reicht das Board nicht: Mit dem Warten auf die Antworten passen sechs in einen Takt von 10 ms.
 - Ob das Board den Rechner galvanisch vom Motorkreis trennt, sagt der Hersteller nicht. Für den fertigen Roboter ist deshalb ein getrennter SocketCAN-Adapter vorgesehen. Das fertige Paket `ros2_socketcan` kennt weder „nur lesen“ noch die Sperre gegen eine Simulation nebenher. Deshalb bekommt dann besser diese Brücke einen zweiten Anschluss.
 
 ## Der Adapter für den fertigen Roboter
 
-Empfohlen ist der DSD TECH SH-C30G, einer je Roboter, etwa 26 € (Stand 23.12.2026, noch nicht bestätigt und nicht ausprobiert). Nach Angaben des Herstellers:
+Empfohlen ist der DSD TECH SH-C30G, einer je Roboter, etwa 26 € (Stand 23.12.2026, noch nicht bestätigt und nicht ausprobiert). Er trennt den Rechner vom Motorkreis und kann senden und empfangen zugleich, was das USB-Board nicht kann. Für zwei Arme an einem Bus ist ein solcher Adapter nötig. Nach Angaben des Herstellers:
 
 - Signal und Versorgung der CAN-Seite sind vom USB getrennt. Bis zu welcher Spannung, steht dort nicht.
 - Klassisches CAN bis 1 Mbit/s, wie es die Motoren brauchen.

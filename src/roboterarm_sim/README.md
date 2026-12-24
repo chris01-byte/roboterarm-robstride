@@ -43,7 +43,7 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 
 ## Das USB-Board davor
 
-`board.py` bildet das USB-Board von RobStride nach: ein Pseudo-Terminal im Format des echten Boards. Der Knoten `usb_board_attrappe` stellt es zwischen die Brücke `usb_bruecke` und die Motor-Attrappe. Jeder Rahmen braucht dort so lange wie auf der echten Leitung. Die Startdateien schalten es mit `board:=true` ein. Der Dienst `sim/usb` zieht das USB-Kabel (false) und steckt es wieder ein (true).
+`board.py` bildet das USB-Board von RobStride nach: ein Pseudo-Terminal im Format des echten Boards, davor sitzt die Brücke `usb_bruecke`. Jeder Rahmen braucht dort so lange wie auf der echten Leitung. Und es hat denselben Fehler wie das echte: Solange es eine Antwort an den Rechner weitergibt, geht verloren, was von ihm kommt ([Messung](../../docs/motormessung.md)). `sim/zustand` zählt unter `usb_board`, was dabei zerstört wurde und wie oft aus zwei Resten eine falsche Nachricht entstand. Die Startdateien schalten das Board mit `board:=true` ein. Der Dienst `sim/usb` zieht das USB-Kabel (false) und steckt es wieder ein (true).
 
 ## Was sie nicht kann
 
@@ -59,7 +59,8 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 | --- | --- |
 | Mit gesetztem Fehler lässt sich der Motor nicht freigeben. | A4 |
 | Nummer, Nullpunkt und geschriebene Werte gehen beim Ausschalten verloren, wenn sie nicht gespeichert sind. Die Überwachung ist danach wieder aus. | beim Einrichten |
-| Der Motor kennt nach dem Einschalten seinen Winkel innerhalb einer Umdrehung, vergisst ganze Umdrehungen und zählt so, wie `zero_sta` es sagt. | A2, das ist dort die Hauptfrage |
+| Der Motor kennt nach dem Einschalten seinen Winkel innerhalb einer Umdrehung und vergisst ganze Umdrehungen. | bestätigt am 24.12.2026 an RS02 und RS00 ([Messung](../../docs/motormessung.md)) |
+| Er zählt danach so, wie `zero_sta` es sagt. | 0 bis 360° mit `zero_sta` 0 bestätigt, −180 bis 180° mit 1 beim Einrichten |
 
 ## Prüfstand
 
@@ -79,4 +80,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-61 Prüfungen: 33 der Attrappe in `test_sim.py`, 11 des Gleichtakts in `test_takt.py`, 17 der Brücke zum USB-Board in `test_bruecke.py`. Sechs der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.
+67 Prüfungen: 33 der Attrappe in `test_sim.py`, 11 des Gleichtakts in `test_takt.py`, 23 der Brücke zum USB-Board in `test_bruecke.py`. Sechs der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.

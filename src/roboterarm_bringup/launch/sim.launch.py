@@ -38,17 +38,13 @@ def generate_launch_description():
     # nacheinander laden, zwei Lader zugleich stören sich
     arm_controller = RegisterEventHandler(OnProcessExit(target_action=broadcaster, on_exit=[
         Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))
-
-    def hinter_dem_board(thema):
-        return PythonExpression(["'board/", thema, "' if '", LaunchConfiguration('board'), "' == 'true' else '", thema, "'"])
+    usb = f'/tmp/robstride_board_{uuid4().hex[:8]}'
     attrappe = [description, {'zero_error_deg': ParameterValue(LaunchConfiguration('nullpunktfehler_deg'),
                                                                value_type=None),
                               'gleichtakt': ParameterValue(LaunchConfiguration('gleichtakt'), value_type=bool),
-                              'can_tx_topic': hinter_dem_board('to_can_bus'),
-                              'can_rx_topic': hinter_dem_board('from_can_bus'),
+                              'usb_geraet': ParameterValue(PythonExpression(
+                                  ["'", usb, "' if '", LaunchConfiguration('board'), "' == 'true' else ''"]), value_type=str),
                               'use_sim_time': False}]        # sie ist die Uhr
-    usb = {'geraet': f'/tmp/robstride_board_{uuid4().hex[:8]}'}
-    mit_board = IfCondition(LaunchConfiguration('board'))
 
     def physik(name, greifer=None):
         """Bedingung für ein Programm. greifer: ob greifer_geraet gesetzt sein muss oder leer; None: egal."""
@@ -78,9 +74,8 @@ def generate_launch_description():
                               description='Über die Brücke und ein nachgebildetes USB-Board zu den Motor-Attrappen'),
         Node(package='roboterarm_sim', executable='attrappe', output='screen', parameters=attrappe,
              condition=physik('attrappe')),
-        Node(package='roboterarm_sim', executable='usb_board_attrappe', parameters=[usb], condition=mit_board),
         Node(package='roboterarm_robstride', executable='usb_bruecke', output='screen',
-             parameters=[usb, {'nur_lesen': False}], condition=mit_board),
+             parameters=[{'geraet': usb, 'nur_lesen': False}], condition=IfCondition(LaunchConfiguration('board'))),
         # Derselbe Knoten roboterarm_attrappe, nur rechnet MuJoCo den Arm. Ohne MuJoCo bricht er ab.
         DeclareLaunchArgument('ansicht', default_value='false',
                               description='Nur mit physik:=mujoco: MuJoCo-Fenster mit dem Arm. Braucht einen '

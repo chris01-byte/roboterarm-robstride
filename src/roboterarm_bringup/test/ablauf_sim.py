@@ -5,7 +5,8 @@ Vorher in einem zweiten Fenster starten:
 
     ros2 launch roboterarm_bringup sim.launch.py
 
-Oder mit board:=true, dann läuft alles über die Brücke und ein nachgebildetes USB-Board. Dann dieses Skript ausführen.
+Oder mit board:=true, dann läuft alles über die Brücke und ein nachgebildetes USB-Board. Wie das echte empfängt es nichts,
+solange es eine Antwort weitergibt; keine Nachricht darf dadurch verloren gehen. Dann dieses Skript ausführen.
 Es prüft der Reihe nach:
 
   1. Der Start gibt keinen Motor frei. Kein Programm des Arms hängt am gemeinsamen Speicher von Fast DDS, und keines
@@ -66,8 +67,8 @@ BEREIT = [0.0, 35.0, 0.0, 90.0, 90.0, -20.0]
 GEHOBEN = [0.0, 85.0, 0.0, 60.0, 45.0, 0.0]          # J2 wie bei den Kamerablicken am Tisch, J5 unter 90
 HARDWARE = 'RoboterarmRobstride'
 RELEASING = ('enable', 'motion', 'write_param', 'stop', 'set_zero')
-PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'usb_board_attrappe', 'usb_bruecke', 'waechter',
-            'ros2_control_node', 'robot_state_publisher')
+PROGRAMS = ('attrappe', 'attrappe_mujoco', 'welt_mujoco', 'usb_bruecke', 'waechter', 'ros2_control_node',
+            'robot_state_publisher')
 OPEN_PROGRAM = 'import rclpy; from rclpy.node import Node; rclpy.init(); rclpy.spin(Node("offen"))'
 
 
@@ -225,6 +226,17 @@ def heard_from_outside(c, timeout=0.0):
     return found
 
 
+def nothing_destroyed(c, erlaubt=0):
+    """Mit Board: Es verliert, was der Rechner sendet, während es eine Antwort weitergibt (gemessen am 24.12.2026).
+
+    Schweigen die Motoren, wartet die Brücke nur kurz. Melden sie sich wieder, darf es einzelne treffen: Sie sind dann in
+    Reset, und freigeben muss eine Person."""
+    if c.bruecke:
+        c.wait(1.0)
+        c.ok(c.zustand['usb_board']['zerstoert'] <= erlaubt, 'das Board hat keine Nachricht zerstört' if not erlaubt else
+             f'auch über alle Ausfälle hat das Board höchstens {erlaubt} Nachrichten zerstört', str(c.zustand['usb_board']))
+
+
 def fmt(values):
     return ' '.join(f'{v:.1f}' for v in values)
 
@@ -333,6 +345,7 @@ def main():
     c.ok(c.modes() == [2] * 6, 'alle Motoren in Run', str(c.modes()))
     c.ok(c.waechter['fenster_offen'] is False and c.waechter['durchgelassen'] == 6, 'das Fenster ist wieder zu',
          f"{c.waechter['durchgelassen']} Freigabebefehle durchgelassen")
+    nothing_destroyed(c)
     c.ok(max(abs(v) for v in c.q_true()) < 1.0, 'der Arm bleibt beim Freigeben ruhig', fmt(c.q_true()))
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
 
@@ -349,7 +362,7 @@ def main():
     error = max(abs(a - b) for a, b in zip(c.q_true(), BEREIT))
     c.ok(error < 1.0, 'Bereit erreicht', f'ist {fmt(c.q_true())}, größte Abweichung {error:.2f} Grad')
     c.ok(fastest < 0.5, 'kein Gelenk war schneller als 0,5 rad/s', f'{fastest:.2f} rad/s')
-    if not (c.bruecke and c.gleichtakt):                 # hinter dem Board steht die Wanduhr im Rahmen, das ist kein Alter
+    if not c.bruecke:                                    # über das USB-Board kommen Rahmen ohne Zeitstempel an
         c.ok(late is not None and late['max'] < 50.0, 'die Sollwerte kommen durch den Wächter rasch an (unter 50 ms)',
              f"Alter Median {late['median']} ms, 99 % unter {late['p99']} ms, höchstens {late['max']} ms" if late
              else 'keine Messung')
@@ -364,8 +377,8 @@ def main():
     if c.bruecke:
         zeit = c.bruecke['antwort_ms'] or {'median': 1e9, 'max': 1e9}
         c.ok(c.bruecke['verworfen'] == 0 and zeit['median'] < 10.0, 'die Brücke bringt jeden Rahmen ans Board',
-             f"{c.bruecke['gesendet']} gesendet, {c.bruecke['verworfen']} verworfen, {c.bruecke['unbeantwortet']} ohne "
-             f"Rückmeldung bis zum nächsten Sollwert, Antwort nach {zeit['median']} ms, höchstens {zeit['max']} ms")
+             f"{c.bruecke['gesendet']} gesendet, {c.bruecke['verworfen']} verworfen, {c.bruecke['ersetzt']} durch neuere "
+             f"ersetzt, {c.bruecke['ohne_antwort']} ohne Antwort, Antwort nach {zeit['median']} ms, höchstens {zeit['max']} ms")
     c.ok(c.seen_matches_truth(), 'joint_states stimmt mit der Attrappe überein', fmt(c.q_seen()))
     efforts = [c.truth.effort[c.truth.name.index(n)] for n in JOINTS]
     print(f'         Haltemomente in Nm: {fmt(efforts)}')
@@ -383,6 +396,8 @@ def main():
     print(f'         Haltemomente in Nm: {fmt(efforts)}')
     c.payload.publish(Float64(data=0.0))
     c.wait(1.0)
+
+    nothing_destroyed(c)
 
     print('7. Kurzer Aussetzer am Bus im Betrieb, 0,3 s')
     interruption(c, 'sim/bus', 0.3, 'Aussetzer')
@@ -486,6 +501,7 @@ def main():
     q = c.q_true()
     c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm hängt weiter', fmt(q))
 
+    nothing_destroyed(c, erlaubt=5)
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
     c.destroy_node()
     rclpy.try_shutdown()

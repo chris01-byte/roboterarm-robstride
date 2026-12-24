@@ -21,9 +21,6 @@ def generate_launch_description():
     description = {'robot_description': ParameterValue(Command(['xacro ', model]), value_type=str)}
     sim, board = LaunchConfiguration('sim'), LaunchConfiguration('board')
 
-    def hinter_dem_board(thema):
-        return PythonExpression(["'board/", thema, "' if '", board, "' == 'true' else '", thema, "'"])
-
     def bruecke(geraet, bedingung):
         return Node(package='roboterarm_robstride', executable='usb_bruecke', output='screen', condition=bedingung,
                     parameters=[{'geraet': ParameterValue(geraet, value_type=str), 'nur_lesen': True}])
@@ -44,11 +41,9 @@ def generate_launch_description():
                               description='Anfangsstellung der Attrappe in Grad'),
         Node(package='roboterarm_sim', executable='attrappe', output='screen',
              parameters=[description, {'start_deg': ParameterValue(LaunchConfiguration('start_deg'), value_type=None),
-                                       'can_tx_topic': hinter_dem_board('to_can_bus'),
-                                       'can_rx_topic': hinter_dem_board('from_can_bus')}],
+                                       'usb_geraet': ParameterValue(PythonExpression(
+                                           ["'", usb, "' if '", board, "' == 'true' else ''"]), value_type=str)}],
              condition=IfCondition(sim)),
-        Node(package='roboterarm_sim', executable='usb_board_attrappe', parameters=[{'geraet': usb}],
-             condition=ueber_board),
         bruecke(usb, ueber_board),
         bruecke(LaunchConfiguration('geraet'), UnlessCondition(sim)),
         Node(package='roboterarm_robstride', executable='lesen', output='screen'),

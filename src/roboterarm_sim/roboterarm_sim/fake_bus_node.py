@@ -14,6 +14,11 @@ Prüfstand, alles unter sim/:
                      oder von -180 bis 180° wie am eingerichteten Arm (false) (std_srvs/SetBool)
   sim/nutzlast       Thema: Masse am Greifpunkt in kg (std_msgs/Float64)
 
+Mit dem Parameter usb_geraet hängen die Motoren nicht an diesen Themen, sondern hinter einem nachgebildeten USB-Board
+von RobStride (board.py), unter diesem Pfad. Davor sitzt dann die Brücke usb_bruecke. Dazu kommt:
+  sim/usb            Dienst: USB-Kabel gesteckt oder gezogen (std_srvs/SetBool)
+  sim/zustand        zählt unter usb_board, was das Board zerstört hat, weil der Rechner im falschen Moment sendete
+
 Mit dem Parameter zero_error_deg melden die Motoren den wahren Winkel minus
 einen eingebauten Nullpunktfehler. sim/joint_states zeigt immer die wahren Winkel.
 
@@ -25,6 +30,7 @@ wie bisher nach der Wanduhr.
 import json
 import math
 import os
+import sys
 import threading
 import time
 from collections import deque
@@ -49,6 +55,7 @@ from roboterarm_robstride import protocol as p
 from roboterarm_robstride.can_topics import from_msg, to_msg
 
 from .arm import FakeArm
+from .board import Board
 from .takt import Takt
 
 
@@ -64,6 +71,7 @@ class FakeBusNode(Node):
         self.declare_parameter('zero_error_deg', [0.0] * 6)
         self.declare_parameter('can_tx_topic', 'to_can_bus')
         self.declare_parameter('can_rx_topic', 'from_can_bus')
+        self.declare_parameter('usb_geraet', '')
         self.declare_parameter('gleichtakt', False)
         self.declare_parameter('takt_s', 0.01)              # Reglertakt, 1 / update_rate in controllers.yaml
         self.declare_parameter('echtzeit_max', 1.0)         # nie schneller als die Wanduhr
@@ -88,7 +96,8 @@ class FakeBusNode(Node):
         # simulierten Motoren schlägt an, obwohl die Sollwerte rechtzeitig gesendet wurden. Ein echter Motor hat
         # diesen Fehler nicht. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht.
         self.lock = threading.Lock()
-        self.to_host = self.create_publisher(CanFrame, self.get_parameter('can_rx_topic').value, 200)
+        usb = self.get_parameter('usb_geraet').value    # dann hängt am Bus die Brücke, und nur sie darf dort schreiben
+        self.to_host = None if usb else self.create_publisher(CanFrame, self.get_parameter('can_rx_topic').value, 200)
         self.truth = self.create_publisher(JointState, 'sim/joint_states', 10)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.state = self.create_publisher(String, 'sim/zustand', latched)
@@ -109,6 +118,11 @@ class FakeBusNode(Node):
             self.create_timer(0.005, self.on_physics)
             self.create_timer(0.05, self.on_truth)
             self.create_timer(0.5, self.on_state)
+        self.board = None
+        if usb:
+            sys.setswitchinterval(0.0002)               # sonst wartet das Board bis zu 5 ms auf die Physik
+            self.board = Board(self, gebremst=True, halbduplex=True, link=usb, vorrang=40)
+            self.create_service(SetBool, 'sim/usb', self.on_usb)
         self.get_logger().info('Motor-Attrappe läuft' + (' und gibt den Takt vor (/clock)' if self.gleichtakt else '')
                                + '. Es ist kein echter Bus und kein echter Motor beteiligt.')
 
@@ -155,13 +169,22 @@ class FakeBusNode(Node):
                 self.get_logger().error(f'Gleichtakt angehalten: {e}')
 
     def send(self, frames):
+        if self.board is not None:
+            self.board.senden(frames)
+            return
         stamp = self.stempel()
         for frame in frames:
             self.to_host.publish(to_msg(frame, stamp))
 
     def on_can(self, msg):
-        stamp = msg.header.stamp
-        frame = from_msg(msg)
+        self.send(self.eingang(from_msg(msg), msg.header.stamp))
+
+    def antwort(self, rahmen):
+        """Ruft das nachgebildete USB-Board für jeden Rahmen vom Rechner."""
+        return self.eingang(rahmen, Time())
+
+    def eingang(self, frame, stamp):
+        """Ein Rahmen vom Bus. Liefert, was die Motoren antworten."""
         if self.takt is not None and frame is not None and frame.type == p.TYPE_MOTION:
             self.takt.sollwert(frame.destination)       # zählt auch, wenn der Bus gerade getrennt ist
         with self.lock:
@@ -170,8 +193,7 @@ class FakeBusNode(Node):
                 age = (now - stamp.sec * 1_000_000_000 - stamp.nanosec) / 1e6
                 if abs(age) < 60_000.0:                 # der Wächter stempelt eigene Rahmen auch im Gleichtakt nach Wanduhr
                     self.delays.append((now, age))
-            out = self.arm.handle(frame) if frame is not None else []
-        self.send(out)
+            return self.arm.handle(frame) if frame is not None else []
 
     def delay_stats(self):
         """Alter der Rahmen beim Eintreffen in den letzten 5 s, in ms."""
@@ -195,10 +217,11 @@ class FakeBusNode(Node):
         if elapsed - self.sim_time > 0.02:
             self.sim_time = elapsed - 0.02
         out = []
-        with self.lock:
-            while self.sim_time + self.dt <= elapsed:
+        while self.sim_time + self.dt <= elapsed:
+            with self.lock:
                 out += self.arm.step(self.dt)
-                self.sim_time += self.dt
+            self.sim_time += self.dt
+            time.sleep(0)                               # wer auf die Sperre wartet, etwa das USB-Board, kommt jetzt dran
         self.send(out)
 
     def on_truth(self):
@@ -223,6 +246,8 @@ class FakeBusNode(Node):
                 'gezaehlt': self.arm.counts(),
                 'verzug_ms': delays,
             }
+            if self.board is not None:
+                state['usb_board'] = {'zerstoert': self.board.zerstoert, 'vermischt': self.board.vermischt}
             if self.takt is not None:
                 state['takt'] = self.takt.statistik()
                 if len(self.echtzeit) >= 2:
@@ -244,6 +269,17 @@ class FakeBusNode(Node):
         self.get_logger().warning(response.message)
         return response
 
+    def on_usb(self, request, response):
+        self.board.kabel = request.data
+        response.success, response.message = True, 'USB-Kabel ' + ('steckt' if request.data else 'gezogen')
+        self.get_logger().warning(response.message)
+        return response
+
+    def destroy_node(self):
+        if self.board is not None:
+            self.board.close()
+        super().destroy_node()
+
     def on_factory_count(self, request, response):
         with self.lock:
             self.arm.count_like_factory(request.data)
@@ -262,7 +298,8 @@ class BusNode(Node):
 
     def __init__(self, fake):
         super().__init__('roboterarm_attrappe_bus')
-        self.create_subscription(CanFrame, fake.get_parameter('can_tx_topic').value, fake.on_can, 200)
+        if fake.board is None:                      # sonst kommt alles über das nachgebildete USB-Board
+            self.create_subscription(CanFrame, fake.get_parameter('can_tx_topic').value, fake.on_can, 200)
 
 
 def main(node_class=FakeBusNode):

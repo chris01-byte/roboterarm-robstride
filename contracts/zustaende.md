@@ -57,7 +57,7 @@ Regeln dazu:
 | `controller_manager/switch_controller` | Dienst | Bahnregler ein- und ausschalten |
 | `arm_can/treiber` | Thema | CAN-Nachrichten vom Treiber zum Wächter |
 | `to_can_bus`, `from_can_bus` | Thema | CAN-Nachrichten vom Wächter zum Bus oder zur Attrappe, und zurück zum Treiber; der Wächter liest nur während einer Freigabe mit. Auf `to_can_bus` schreibt im Betrieb nur der Wächter, auf `from_can_bus` nur, was am Bus hängt. Sieht `usb_bruecke` noch ein anderes Programm schreiben, geht nichts mehr zu den Motoren |
-| `arm/usb_bruecke` | Thema `std_msgs/String`, JSON | Nur mit dem RobStride-USB-Board: verbunden, nur_lesen, einwand (warum gerade nichts zu den Motoren geht), gesendet, empfangen, verworfen, unbeantwortet (Sollwerte ohne Rückmeldung bis zum nächsten), antwort_ms (Sollwert bis Rückmeldung, letzte Sekunde), alter_ms (größtes Alter eines Rahmens am Board, letzte 0,5 s) |
+| `arm/usb_bruecke` | Thema `std_msgs/String`, JSON | Nur mit dem RobStride-USB-Board: verbunden, nur_lesen, einwand (warum gerade nichts zu den Motoren geht), gesendet, empfangen, verworfen, ersetzt (wartende Sollwerte durch neuere), ohne_antwort, antwort_ms (Senden bis Antwort, letzte Sekunde), alter_ms (größtes Alter eines Rahmens an der Brücke, letzte 0,5 s) |
 
 Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann genau so gefahren. Ein Plan ist keine Freigabe.
 

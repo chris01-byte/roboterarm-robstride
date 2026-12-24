@@ -61,13 +61,6 @@ class Anschluss:
         except OSError as fehler:
             raise self._verloren(fehler) from None
 
-    def wartet(self):
-        """Wie viele Bytes noch nicht am Adapter angekommen sind."""
-        try:
-            return self.seriell.out_waiting
-        except OSError as fehler:
-            raise self._verloren(fehler) from None
-
     def leeren(self):
         self.seriell.reset_input_buffer()
         self.seriell.reset_output_buffer()
