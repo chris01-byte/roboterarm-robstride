@@ -672,4 +672,4 @@ Die übrigen 11 kommen der Glocke des Roboters zu nah (7) oder starten so tief a
 
 ### Frage an die Person
 
-Darf `mujoco/c6-griffserie` nach `main`, als Vorspulen ohne Zusammenführungscommit? Mit dabei ist der Commit mit der Zustimmung zu T4 (b6d72dc).
+Darf `mujoco/c6-griffserie` nach `main`, als Vorspulen ohne Zusammenführungscommit? Mit dabei ist der Commit mit der Zustimmung zu T4 (b6d72dc). Antwort vom 24.12.2026: ja.
