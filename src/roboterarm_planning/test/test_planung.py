@@ -10,7 +10,7 @@ import xacro
 
 from roboterarm_planning import griff, koerper, szene
 from roboterarm_planning.griffablauf import LIMIT_MARGIN, clear_of_limits
-from roboterarm_planning.pruefung import ArmGeometry, check_path, held_surface
+from roboterarm_planning.pruefung import ArmGeometry, check_path, clearances, held_surface, too_near
 
 SRC = Path(__file__).resolve().parents[2]
 DESC = SRC / 'roboterarm_description'
@@ -101,6 +101,84 @@ def test_grasp_frame():
     assert g.lift == pytest.approx((0.4, 0.0, -0.2))
 
 
+@pytest.mark.parametrize('turned', range(0, 180, 15))
+@pytest.mark.parametrize('center', [(0.37, -0.25), (0.44, 0.05), (0.58, -0.05)])
+def test_box_grasps_lie_flat_on_a_side(center, turned):
+    """Wie auch immer die Schachtel steht: Erst kommen alle Griffe mit waagrechter Hand, zuerst flach an eine Seite, danach
+    immer schrägere bis über Eck. side nennt die Seite, width den Platz, den sie zwischen den Backen braucht."""
+    yaw, width, length = math.radians(turned), 0.040, 0.060
+    long_side = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+    grasps = griff.box_candidates(center, -0.25, yaw, width, length)
+    skews = []
+    for g in grasps:
+        to_long = math.degrees(math.acos(min(1.0, abs(float(g.rotation[:, 1] @ long_side)))))     # Backenachse zur langen Seite
+        skew = 90.0 - to_long if g.side == width else to_long
+        depth = length if g.side == width else width
+        skews.append(round(skew, 3))
+        assert skew <= 45.0 + 1e-3
+        assert g.width == pytest.approx(g.side * math.cos(math.radians(skew)) + depth * math.sin(math.radians(skew)), abs=1e-5)
+        assert abs(g.yaw_deg) <= griff.BOX_TURN_MAX_DEG and g.width + 0.010 < 0.085, 'passt mit 5 mm Luft je Seite hinein'
+        assert g.position == pytest.approx((*center, -0.25)) and np.linalg.det(g.rotation) == pytest.approx(1.0)
+    assert [g.pitch_deg for g in grasps] == sorted(g.pitch_deg for g in grasps) and grasps[0].pitch_deg == 0
+    for pitch in griff.PITCH_STEPS_DEG:
+        same = [s for g, s in zip(grasps, skews) if g.pitch_deg == pitch]
+        assert same == sorted(same) and same[0] == pytest.approx(0.0, abs=1e-3)
+    flat = [abs(g.yaw_deg) for g, s in zip(grasps, skews) if s < 1e-3 and g.pitch_deg == 0]
+    assert flat == sorted(flat) and flat[0] <= 45.0 + 1e-6
+
+    # Alle 5° gibt es eine Richtung, über den ganzen Bereich der Hand, und keine doppelt
+    directions = sorted(g.yaw_deg for g in grasps if g.pitch_deg == 0)
+    assert np.diff(directions) == pytest.approx(griff.BOX_SKEW_STEP_DEG, abs=1e-6)
+    assert directions[0] < -55.0 and directions[-1] > 55.0
+
+
+@pytest.mark.parametrize('height, expected', [(0.115, 0.06), (0.095, 0.06), (0.100, 0.06), (0.070, 0.045), (0.04, 0.03)])
+def test_grip_height_stays_high_but_below_the_top(height, expected):
+    assert griff.grip_height(height) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('body', [szene.Box('tisch', (0.5, 0.0, -0.4), (0.5, 1.2, 0.04)),
+                                  szene.Cylinder('ziel', (0.4, 0.1, -0.3), 0.03, 0.1)])
+def test_a_grown_body_holds_exactly_what_is_nearer_than_the_margin(body):
+    big = szene.grown(body, 0.010)
+    assert big.name == f'luft_{body.name}' and big.center == body.center
+    points = np.array(body.center) + np.random.default_rng(1).uniform(-0.35, 0.35, (20000, 3))
+    points = np.vstack([points, np.array(body.center) + np.random.default_rng(2).uniform(-0.07, 0.07, (20000, 3))])
+    assert big.contains(points).any() and (big.contains(points) == body.contains(points, 0.010)).all()
+
+
+def test_clearance_is_the_distance_to_the_nearest_body(geometry, scene):
+    """Bereit über dem Tisch: Bei Gliedern, die ganz über der Platte stehen, ist es die Höhe ihres tiefsten Punkts."""
+    q, skip = deg(0, 35, 0, 90, 90, -20), fixed_to_body(scene)
+    found = clearances(geometry, scene, JOINTS, q, 0.25, skip=skip)
+    height = {link: pts[:, 2].min() - scene.table_top_z for link, pts in geometry.world_points(dict(zip(JOINTS, q))).items()
+              if pts[:, 0].min() > scene.table_front_x}
+    assert 'arm_link6' in height
+    for link, h in height.items():
+        assert found[link, 'tisch'] == pytest.approx(h, abs=1e-6)
+    nearest = min(found.values())
+    assert nearest > 0.010 and clearances(geometry, scene, JOINTS, q, nearest - 1e-4, skip=skip) == {}
+
+
+def test_a_path_that_shaves_the_table_is_too_near(geometry, scene):
+    """Frei, aber zu knapp: check_path lässt die Bahn durch, too_near nennt Glied, Tisch und Abstand."""
+    skip, high = fixed_to_body(scene), deg(0, 35, 0, 95, 90, -20)
+    gap = {j: clearances(geometry, scene, JOINTS, deg(0, 35, 0, j, 90, -20), 0.2, skip=skip) for j in range(60, 96)}
+    table = {j: min(d for (_, body), d in g.items() if body == 'tisch') for j, g in gap.items()}
+    low = min((j for j in table if 0.001 < table[j] < 0.009), key=lambda j: table[j])
+    path = [high, deg(0, 35, 0, low, 90, -20), high]
+    assert check_path(geometry, scene, JOINTS, path, skip=skip) is None
+    link, body, distance = too_near(geometry, scene, JOINTS, path, 0.010, skip=skip)
+    assert body == 'tisch' and distance == pytest.approx(table[low], abs=5e-4)
+    assert too_near(geometry, scene, JOINTS, path, distance / 2, skip=skip) is None
+    ends_low = [high, deg(0, 35, 0, low, 90, -20)]
+    assert too_near(geometry, scene, JOINTS, ends_low, 0.010, skip=skip) is None, 'so nah wie das Ziel selbst ist erlaubt'
+
+
+def test_round_objects_leave_the_width_to_the_measurement():
+    assert {(g.width, g.side) for g in griff.candidates((0.4, 0.0), -0.25)} == {(None, None)}
+
+
 def test_grasp_candidates_tilt_down_and_turn():
     all_ = griff.candidates((0.3, 0.3), -0.25)
     assert len(all_) == len(griff.YAW_STEPS_DEG) * len(griff.PITCH_STEPS_DEG)
@@ -151,13 +229,23 @@ def fixed_to_body(scene):
 
 
 def held(scene, kind):
-    """Gegenstand am Greifpunkt, gegriffen wie in C5: in halber Höhe, 3 bis 6 cm über seinem Boden."""
+    """Gegenstand am Greifpunkt, gegriffen wie im Ablauf: 6 cm über seinem Boden, ein niedriger tiefer."""
     o = scene.objects[kind]
     if o['form'] == 'zylinder':
         body = szene.Cylinder(kind, (0, 0, 0), o['durchmesser'] / 2, o['hoehe'])
     else:
         body = szene.Box(kind, (0, 0, 0), (o['tiefe'], o['breite'], o['hoehe']))
-    return [('arm_grasp_point', 'last', held_surface(body, min(max(o['hoehe'] / 2, 0.03), 0.06)))]
+    return [('arm_grasp_point', 'last', held_surface(body, griff.grip_height(o['hoehe'])))]
+
+
+@pytest.mark.parametrize('pitch', [0, 20, 40])
+def test_the_held_object_hangs_as_it_stood_when_the_gripper_tilted(pitch):
+    """Mit geneigter Hand gegriffen: Aus Sicht des Greifers hängt der Gegenstand schief, am Griff selbst steht er senkrecht."""
+    can, below = szene.Cylinder('dose', (0, 0, 0), 0.0325, 0.115), 0.06
+    rotation = griff.grasp_rotation(math.radians(25), math.radians(pitch))
+    points = held_surface(can, below, pitch=math.radians(pitch)) @ rotation.T            # wie er auf dem Tisch steht
+    assert points[:, 2].min() == pytest.approx(-below, abs=1e-9) and points[:, 2].max() == pytest.approx(0.055, abs=1e-9)
+    assert np.hypot(points[:, 0], points[:, 1]).max() == pytest.approx(can.radius, abs=1e-9)
 
 
 def back_off(scene, dx):
@@ -179,13 +267,16 @@ def test_carry_at_the_table_keeps_3_cm_with_the_held_object(geometry, scene, kin
     q = deg(*TRAGEN_AM_TISCH)
     assert check_path(geometry, scene, JOINTS, [q], skip=fixed_to_body(scene), attached=held(scene, kind),
                       margin=0.03) is None
+    gaps = clearances(geometry, scene, JOINTS, q, 0.2, skip=fixed_to_body(scene), attached=held(scene, kind))
+    assert min(d for (_, body), d in gaps.items() if body == 'tisch') == pytest.approx(0.080, abs=0.0005), 'laut Vertrag 8 cm'
+    assert min(d for (_, body), d in gaps.items() if body.startswith('koerper')) == pytest.approx(0.037, abs=0.0005)
 
 
 def test_carry_at_the_table_keeps_the_arm_off_the_can(geometry, scene):
     """Nur der Greifer hält die Dose; die übrigen Glieder bleiben 1 cm weg."""
     q = deg(*TRAGEN_AM_TISCH)
     _, t = geometry.poses(dict(zip(JOINTS, q)))['arm_grasp_point']
-    can = szene.Cylinder('dose', tuple(t), 0.0325, 0.115)          # in halber Höhe gegriffen
+    can = szene.Cylinder('dose', (t[0], t[1], t[2] + 0.115 / 2 - griff.grip_height(0.115)), 0.0325, 0.115)
     empty = szene.Scene(scene.floor_z, scene.table_top_z, scene.table_front_x, (), scene.objects)
     assert check_path(geometry, empty, JOINTS, [q], extra=[can], skip={('arm_link6', 'dose')}, margin=0.01) is None
     hit = check_path(geometry, empty, JOINTS, [q], extra=[can])

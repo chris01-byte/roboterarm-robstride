@@ -44,12 +44,14 @@ def clear_of_limits(q, limits, margin=LIMIT_MARGIN):
     return bool(np.all(q >= np.asarray(lower) + margin) and np.all(q <= np.asarray(upper) - margin))
 
 
-def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None, body=None, lift=griff.LIFT):
+def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None, body=None, lift=griff.LIFT,
+               grasps=None):
     """Find and plan a grasp of object name standing at center.
 
     lift: how far the object is lifted after closing, m.
     body: the object as a collision body. With it, the object is hung onto the gripper
     where it will be after the approach, not where the arm happens to stand.
+    grasps: the poses to try, in this order, for example griff.box_candidates(). None: those for round objects.
     check(step_name, result) -> True if the planned path is acceptable.
     drive(step_name, result) -> True after the path was driven. Without drive
     the scene is restored afterwards; with drive the object stays on the gripper.
@@ -57,7 +59,7 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
     out = Outcome()
     check = check or (lambda step, result: True)
     tried = set()
-    for g in griff.candidates(center, grip_height, lift):
+    for g in griff.candidates(center, grip_height, lift) if grasps is None else grasps:
         for seed in SEEDS:
             q_grasp = planer.ik_solution(g.position, g.quaternion, seed=seed, avoid_collisions=False)
             if q_grasp is None:

@@ -11,8 +11,16 @@ import numpy as np
 
 YAW_STEPS_DEG = (0, 15, -15, 30, -30, 45, -45)
 PITCH_STEPS_DEG = (0, 20, 40)
+BOX_TURN_MAX_DEG = 60   # so weit darf der Greifer an einer Schachtel seitlich stehen
+# Eine Schachtel von 40 x 60 mm hält in jeder Drehung zwischen den Backen, gerechnet in MuJoCo mit 20 N und Reibwerten von
+# 0,4 bis 1,0. Steht sie wenig schräg, dreht sie sich beim Schließen gerade. Steht sie sehr schräg, sitzt sie fest über Eck.
+# Dazwischen verkantet sie und rutscht bis 2,2 mm. Deshalb ist jede Richtung erlaubt, und die flachste geht vor.
+# So gibt es an jedem Platz der Griffserie waagrechte Griffe.
+BOX_SKEW_STEP_DEG = 5
 PRE_GRASP = 0.10        # Abstand vor dem Griff, entlang der Anfahrrichtung
 LIFT = 0.05             # Anheben nach dem Greifen
+GRIP_HEIGHT = 0.06      # so hoch über dem Tisch steht die Mitte der Backen, wenn der Gegenstand hoch genug ist
+GRIP_BELOW_TOP = 0.025  # so weit unter der Oberkante bleibt sie: halbe Backenhöhe 8,5 mm und Reserve
 
 
 @dataclass(frozen=True)
@@ -23,11 +31,22 @@ class Grasp:
     rotation: np.ndarray    # columns x, y, z of arm_grasp_point
     pre: tuple              # pre-grasp position
     lift: tuple             # position after lifting
+    width: float = None     # room a box needs between the jaws, m; None: as measured, for round objects
+    side: float = None      # side of the box the jaws close over, m
 
     @property
     def quaternion(self):
         """x, y, z, w"""
         return quat_from_matrix(self.rotation)
+
+
+def grip_height(height):
+    """Height of the grip point above the table for an object of this height, m.
+
+    High, because the forearm hangs only just above the table: At half the height of the cup it was 3 mm away at some
+    places, and the arm sags by 5 mm.
+    """
+    return max(0.03, min(GRIP_HEIGHT, height - GRIP_BELOW_TOP))
 
 
 def grasp_rotation(yaw, pitch):
@@ -43,16 +62,44 @@ def candidates(center, grip_height, lift=LIFT):
     The base direction points from the shoulder to the object. Around it the
     gripper may turn sideways and tilt down; the order is the preference.
     """
+    return _grasps(center, grip_height, [(dyaw, None, None) for dyaw in YAW_STEPS_DEG], lift)
+
+
+def box_candidates(center, grip_height, yaw, width, length, lift=LIFT):
+    """Grasp poses for a box that stands turned. yaw: direction of its long side, width and length: its sides, m.
+
+    Best are the four directions in which the pads lie flat on a side: along the long side the jaws close over the
+    width, along the short side over the length (Grasp.side). The arm reaches only part of them, so the gripper may
+    stand askew, the flattest poses first, up to 45 degrees, where the pads hold two opposite edges. Tilted poses come
+    last, because the box then hangs tilted in „Tragen am Tisch“. Grasp.width is the room the box needs between the
+    jaws. If it turns itself flat while they close, it ends up as wide as side.
+    """
+    base = math.atan2(center[1], center[0])
+    turns = []
+    for skew in range(0, 46, BOX_SKEW_STEP_DEG):
+        here = []
+        for k in range(4):
+            side, depth = (width, length) if k % 2 == 0 else (length, width)
+            room = side * math.cos(math.radians(skew)) + depth * math.sin(math.radians(skew))
+            flat = math.degrees(math.remainder(yaw + k * math.pi / 2 - base, math.tau))
+            # 45 Grad von dieser Seite sind auch 45 Grad von der nächsten, deshalb dort nur eine Richtung
+            here += [(flat + s, room, side) for s in sorted({skew, -skew} - {-45}) if abs(flat + s) <= BOX_TURN_MAX_DEG]
+        turns += sorted(here, key=lambda turn: abs(turn[0]))
+    return _grasps(center, grip_height, turns, lift)
+
+
+def _grasps(center, grip_height, turns, lift):
+    """Grasps for every pitch and every turn (degrees from the base direction, width, side)."""
     base = math.atan2(center[1], center[0])
     out = []
     for pitch in PITCH_STEPS_DEG:
-        for dyaw in YAW_STEPS_DEG:
+        for dyaw, width, side in turns:
             yaw, tilt = base + math.radians(dyaw), math.radians(pitch)
             rot = grasp_rotation(yaw, tilt)
             pos = np.array([center[0], center[1], grip_height])
             approach = rot[:, 2]
             out.append(Grasp(dyaw, pitch, tuple(pos), rot, tuple(pos - PRE_GRASP * approach),
-                             tuple(pos + np.array([0.0, 0.0, lift]))))
+                             tuple(pos + np.array([0.0, 0.0, lift])), width, side))
     return out
 
 

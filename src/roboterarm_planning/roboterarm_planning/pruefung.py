@@ -45,14 +45,20 @@ def surface_points(triangles, spacing=0.004, seed=0):
     return np.vstack([corners, inside])
 
 
-def held_surface(body, below, spacing=0.005):
-    """Surface points of an object held upright at the grasp point, in the frame arm_grasp_point.
+def held_surface(body, below, spacing=0.005, pitch=0.0):
+    """Surface points of an object that stood upright when it was grasped, in the frame arm_grasp_point.
 
     body: szene.Cylinder or szene.Box of the object, only its size counts. below: height of the
     grasp point above the bottom of the object. The object stands along x of the grasp point, the
     camera side, which points up when the gripper is level. A box shows its width (size[1]) to the
     jaws and its depth (size[0]) along the approach, as when it is grasped from the front.
+    pitch: how far the gripper pointed down when it grasped, rad (Grasp.pitch_deg).
     """
+    c, s = math.cos(pitch), math.sin(pitch)
+    return _upright_surface(body, below, spacing) @ np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+
+
+def _upright_surface(body, below, spacing):
     if hasattr(body, 'radius'):
         r, h = body.radius, body.height
         ring = np.arange(0.0, 2 * math.pi, spacing / r)
@@ -163,21 +169,9 @@ def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_
     Returns (index, link, body name, joint vector) for the first hit.
     """
     bodies = list(scene.obstacles) + list(extra)
-    positions = np.asarray(positions, float)
-    dense = [positions[0]]
-    for a, b in zip(positions[:-1], positions[1:]):
-        n = max(1, int(math.ceil(np.degrees(np.abs(b - a)).max() / step_deg)))
-        dense += [a + (b - a) * (i / n) for i in range(1, n + 1)]
     boxes = [(body, *(_bounds(body)[0] - margin, _bounds(body)[1] + margin)) for body in bodies]
-    for index, q in enumerate(dense):
-        joints = dict(zip(joint_names, q))
-        world = geometry.world_points(joints)
-        if attached:
-            poses = geometry.poses(joints)
-            for link, name, pts in attached:
-                r, t = poses[link]
-                world[name] = np.asarray(pts, float) @ r.T + t
-        for link, pts in world.items():
+    for index, q in enumerate(_dense(positions, step_deg)):
+        for link, pts in _surfaces(geometry, joint_names, q, attached).items():
             lo, hi = pts.min(0), pts.max(0)
             for body, blo, bhi in boxes:
                 if (link, body.name) in skip or np.any(hi < blo) or np.any(lo > bhi):
@@ -186,6 +180,71 @@ def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_
                 if len(near) and body.contains(near, margin).any():
                     return index, link, body.name, q
     return None
+
+
+def _dense(positions, step_deg):
+    """The path filled in so that no joint moves more than step_deg from one pose to the next."""
+    positions = np.asarray(positions, float)
+    out = [positions[0]]
+    for a, b in zip(positions[:-1], positions[1:]):
+        n = max(1, int(math.ceil(np.degrees(np.abs(b - a)).max() / step_deg)))
+        out += [a + (b - a) * (i / n) for i in range(1, n + 1)]
+    return out
+
+
+def _surfaces(geometry, joint_names, q, attached):
+    """Surface points of every link and of what the arm carries, by name."""
+    joints = dict(zip(joint_names, q))
+    world = geometry.world_points(joints)
+    if attached:
+        poses = geometry.poses(joints)
+        for link, name, pts in attached:
+            r, t = poses[link]
+            world[name] = np.asarray(pts, float) @ r.T + t
+    return world
+
+
+def clearances(geometry, scene, joint_names, q, up_to, extra=(), skip=(), attached=()):
+    """Distance of every link to every body that is nearer than up_to: {(link, body name): m}, 0 inside."""
+    out = {}
+    for link, pts in _surfaces(geometry, joint_names, q, attached).items():
+        for body in list(scene.obstacles) + list(extra):
+            lo, hi = _bounds(body)
+            if (link, body.name) in skip or np.any(pts.max(0) < lo - up_to) or np.any(pts.min(0) > hi + up_to):
+                continue
+            near = pts[np.all((pts >= lo - up_to) & (pts <= hi + up_to), axis=1)]
+            if len(near):
+                distance = float(_distance(near, body).min())
+                if distance < up_to:
+                    out[link, body.name] = distance
+    return out
+
+
+def too_near(geometry, scene, joint_names, positions, margin, extra=(), skip=(), attached=(), step_deg=2.0):
+    """Where a path comes nearer than margin to a body: (link, body name, distance in m) of the nearest spot, or None.
+
+    The arm sags under its weight, so a planned path needs more than no contact. Where the first or the last pose is
+    nearer by itself, that distance counts for the whole path instead of margin.
+    """
+    def near(q):
+        return clearances(geometry, scene, joint_names, q, margin, extra, skip, attached)
+    dense = _dense(positions, step_deg)
+    first, last = near(dense[0]), near(dense[-1])
+    worst = None
+    for q in dense[1:-1]:
+        for pair, distance in near(q).items():
+            if distance < min(first.get(pair, margin), last.get(pair, margin)) - 1e-3:
+                if worst is None or distance < worst[2]:
+                    worst = (*pair, distance)
+    return worst
+
+
+def _distance(points, body):
+    """Distance of points from the surface of a scene body, m, 0 inside."""
+    p = np.abs(points - np.array(body.center, float))
+    if hasattr(body, 'size'):
+        return np.linalg.norm(np.maximum(p - np.array(body.size, float) / 2, 0.0), axis=1)
+    return np.hypot(np.maximum(np.hypot(p[:, 0], p[:, 1]) - body.radius, 0.0), np.maximum(p[:, 2] - body.height / 2, 0.0))
 
 
 def _bounds(body):

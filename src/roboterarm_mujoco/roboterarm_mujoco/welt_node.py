@@ -14,6 +14,8 @@ Anders als mit den Attrappen:
     doppelt. Sendet jemand anderes darauf, wirkt es wie bisher.
   - sim/gegenstaende_lage ist neu: [Art, Name, x, y, z, qx, qy, qz, qw, Zustand], die Mitte jedes Gegenstands im
     Rahmen arm_base_link. sim/gegenstaende kann nicht ausdrücken, dass etwas gekippt ist.
+  - sim/stoesse ist neu: [Teil des Arms, worauf, Anzahl, größte Kraft N, zuletzt bei s], sobald der Arm Tisch,
+    Körper oder sich selbst berührt. Beim ersten Mal kommt eine Warnung.
 
 Gestartet wird es über das Programm welt_mujoco, siehe attrappe_mujoco.py.
 """
@@ -41,6 +43,7 @@ class GreiferSeite(GreiferAttrappeNode):
         self._physik = welt, sperre                 # vor super(): das ruft mechanik()
         super().__init__()
         self.lagen = self.create_publisher(String, 'sim/gegenstaende_lage', LATCHED)
+        self.stoesse, self._gemeldet = self.create_publisher(String, 'sim/stoesse', LATCHED), None
 
     def mechanik(self, cfg, geraet):
         self.welt, sperre = self._physik
@@ -58,7 +61,15 @@ class GreiferSeite(GreiferAttrappeNode):
     def publish(self):
         with self.fake.lock:
             lagen = self.welt.lagen() if self.welt.changed else None
+            stoesse = [[*paar, n, round(kraft, 1), round(zeit, 2)] for paar, (n, kraft, zeit) in self.welt.stoesse.items()]
         super().publish()
+        if stoesse != self._gemeldet:
+            bekannt = {tuple(s[:2]) for s in self._gemeldet or ()}
+            for teil, worauf, _n, kraft, zeit in stoesse:
+                if (teil, worauf) not in bekannt:
+                    self.get_logger().warning(f'Stoß: {teil} an {worauf} mit {kraft:.0f} N bei {zeit:.2f} s')
+            self._gemeldet = stoesse
+            self.stoesse.publish(String(data=json.dumps(stoesse)))
         if lagen is not None:
             self.lagen.publish(String(data=json.dumps(lagen)))
 

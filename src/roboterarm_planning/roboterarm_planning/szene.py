@@ -43,6 +43,14 @@ class Cylinder:
         return (np.hypot(p[:, 0], p[:, 1]) <= self.radius + margin) & (np.abs(p[:, 2]) <= self.height / 2 + margin)
 
 
+def grown(body, by):
+    """The same body, larger by this much on every side, under its own name luft_<name>."""
+    name = f'luft_{body.name}'
+    if isinstance(body, Box):
+        return Box(name, body.center, tuple(s + 2 * by for s in body.size))
+    return Cylinder(name, body.center, body.radius + by, body.height + 2 * by)
+
+
 @dataclass(frozen=True)
 class Scene:
     floor_z: float          # floor height in the arm frame

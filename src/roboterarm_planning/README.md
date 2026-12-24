@@ -11,12 +11,13 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/koerper.py` | Liest ein Körpermodell, lehnt fehlerhafte ab, rechnet es in den Armrahmen um. Ohne ROS. |
 | `roboterarm_planning/koerper_pruefen.py` | Prüft ein Körpermodell gegen den Arm: feste Haltungen, Kalibrierlagen, Arbeit am Tisch. Ohne ROS. |
 | `roboterarm_planning/szene.py` | Baut die Szene aus Körpermodell, Tisch und Boden, ohne ROS. |
-| `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. |
-| `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene, ohne ROS. |
-| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. |
+| `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. Für runde Gegenstände `candidates`, für eine gedrehte Schachtel `box_candidates`. |
+| `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene und misst ihre Abstände, ohne ROS. |
+| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. Mit `extra` stehen Körper nur für diese eine Planung im Weg. |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
-| `test/test_planung.py` | 48 Prüfungen, ohne ROS. |
+| `test/test_planung.py` | 97 Prüfungen, ohne ROS. |
+| `test/test_planer.py` | Was in der Anfrage an MoveIt steht. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
 ## Szene und Körpermodell
 
@@ -65,11 +66,19 @@ Seitengriff: Der Greifer kommt waagrecht oder leicht von oben, die Backen schlie
 
 Bei der Anfahrt darf der Greifer den Gegenstand berühren, sonst wäre jeder Griff eine Kollision.
 
+Pilz lehnt knapp 1 % der geraden Bahnen ab, weil ein Gelenk seine Beschleunigungsgrenze durch Rechenrauschen um wenige Prozent überschreitet. 33 cm hinter der Tischkante traf es beim Zustellen jede fünfte (9 von 45). Dieselbe Gerade wird dann mit halbem Tempo noch einmal geplant, damit gelangen alle 9.
+
+**Höhe:** Der Greifpunkt liegt 6 cm über dem Tisch, bei niedrigen Gegenständen 2,5 cm unter der Oberkante, nie unter 3 cm (`grip_height`). Bis zum 23.12.2026 war es die halbe Höhe des Gegenstands. Beim Becher kam der Arm der Tischplatte damit an einigen Plätzen bis auf 3 mm nahe, und er hängt am Greifpunkt um 5 mm durch.
+
+**Schachtel:** Sie steht meist gedreht. `box_candidates` probiert mit waagrechter Hand zuerst die Richtungen, in denen die Backen flach anliegen, dann immer schrägere bis 45°, also über Eck. Geneigte Griffe kommen zuletzt, weil die Schachtel damit in „Tragen am Tisch“ schief hängt. Mit MuJoCo gerechnet (40 × 60 mm, 20 N, Reibwerte 0,4 bis 1,0) hält sie in jeder Drehung: Steht sie wenig schräg, dreht sie sich beim Schließen gerade. Steht sie sehr schräg, sitzt sie fest über Eck. Dazwischen verkantet sie und rutscht bis 2,2 mm. Nur flache Griffe erreicht der Arm an den zehn Plätzen der Griffserie (`ablauf_serie.py`) bei 40 % der Drehungen.
+
 Der Vorgriff bleibt mindestens 1° vor jeder Gelenkgrenze (`LIMIT_MARGIN`). Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Läge ein Gelenk auf seiner Grenze, lehnte MoveIt das ab. Mit 2° fiel die vorderste Reihe der Griffkarte weg, dort steht J3 im Vorgriff bei 148° bis 149°.
 
 ## Unabhängige Prüfung
 
 MoveIt prüft mit den einfachen Kollisionskörpern. `pruefung.py` legt Punkte im Abstand von etwa 4 mm auf die genaue Oberfläche jedes Glieds und prüft jede Bahn in Schritten von höchstens 1° gegen die Szene. So fällt ein Fehler in den Kollisionskörpern oder in MoveIt auf. Was der Arm hält, prüft sie mit: `held_surface` legt Punkte auf den Gegenstand am Greifpunkt, `check_path(..., attached=...)` führt ihn mit dem Greifer mit.
+
+`check_path` meldet nur Berührungen der geplanten Bahn. Der wirkliche Arm hängt aber etwas darunter. Deshalb nennt `clearances` die Abstände einer Stellung und `too_near` die engste Stelle einer Bahn, die näher als gefordert kommt. `roboterarm_nachmessen` fährt damit nur Bahnen, die 10 mm Luft lassen, siehe dort unter „Wie der Arm fährt“.
 
 ## Griffkarte
 

@@ -154,6 +154,36 @@ def test_gegenstaende_stehen_still_und_wiegen_richtig():
     assert welt.listing()[0][5] == pytest.approx(welt.szene.table_top_z, abs=1e-4)
 
 
+def test_stoss_gegen_den_tisch_wird_gemeldet_greifen_nicht():
+    """Schließen, Heben und Pad an Pad sind kein Stoß. Drückt die Hand auf die Platte, steht es mit Kraft in stoesse."""
+    welt, p, wege = vor_dem_griff('dose')
+    p.greife(20.0)
+    p.fahre(wege['heben'], 1.0)
+    p.halte(0.2)
+    assert welt.held == 'ziel' and welt.stoesse == {}
+
+    leer = MujocoWelt(CFG, URDF, SIM, netze=False)
+    p = Pruefstand(leer)
+    p.freigeben()
+    p.servo_ein()
+    p._ziel(-1.0, 0.3, 60.0)
+    p._bis_stillstand()
+    assert leer.greifer.anliegend == 2 and leer.stoesse == {}, 'Pad an Pad'
+
+    ueber_dem_tisch = np.radians([0, 35, 0, 90, 90, -20])                       # Bereit
+    welt = MujocoWelt(CFG, URDF, SIM, start=ueber_dem_tisch, netze=False)
+    p = Pruefstand(welt)
+    p.freigeben()
+    p.halte(0.2)
+    assert welt.stoesse == {}
+    welt.set_power(False)                                                       # der Arm fällt auf die Platte
+    for _ in range(1500):
+        welt.step(0.001)
+    getroffen = {teil: (n, kraft, zeit) for (teil, worauf), (n, kraft, zeit) in welt.stoesse.items() if worauf == 'tisch'}
+    assert {'arm_link4'} <= set(getroffen) and any(t.startswith('arm_finger') for t in getroffen), welt.stoesse
+    assert all(n >= 1 and kraft > 2.0 and 0.2 < zeit < 0.6 for n, kraft, zeit in getroffen.values()), getroffen
+
+
 def test_neue_gegenstaende_ersetzen_alte_und_mehr_als_platz_ist_ein_fehler():
     welt = MujocoWelt(CFG, URDF, SIM, netze=False)
     welt.place([['dose', 'a', 0.45, 0.0, 0.0]])
@@ -259,6 +289,34 @@ def test_t8_ein_finger_schiebt_zur_mitte_ohne_zu_kippen(art, versatz, oeffnung):
     p.greife(20.0)
     assert abs(im_griff(welt)[1, 3]) < 1e-3, 'in der Mitte zwischen den Backen'
     assert math.degrees(neigung[0]) < 1.0 and welt.held == 'ziel'
+
+
+@pytest.mark.parametrize('schraeg, danach', [(20, 0), (45, 45)])
+def test_schachtel_haelt_auch_schraeg_und_ueber_eck(schraeg, danach):
+    """Wenig schräg dreht sie sich beim Schließen gerade. Über Eck bleibt sie, wie sie steht, und hält trotzdem."""
+    welt = MujocoWelt(CFG, URDF, SIM, netze=False)
+    welt.place([['dose', 'ziel', *PLATZ, 0.0]])                 # an etwas Rundem gesucht: eine Handstellung am Platz
+    p = Pruefstand(welt)
+    wege = p.griff_fuer('ziel')
+    hand = wege['griff'].rotation
+    quer = math.atan2(hand[1, 2], hand[0, 2]) + math.pi / 2     # so gedreht läge die schmale Seite flach an
+    welt.place([['schachtel', 'ziel', *PLATZ, quer + math.radians(schraeg)]])
+    welt.q[:] = wege['vorgriff'][-1]
+    welt.aktualisieren()
+    p.freigeben()
+    p.servo_ein()
+    p.oeffne()
+    p.fahre(wege['anfahrt'], 1.5)
+    p.greife(20.0)
+
+    def steht_schraeg():
+        return math.degrees(math.acos(min(1.0, abs(float(welt.greiflage()[:3, 1] @ welt.lage('ziel')[:3, 0])))))
+    assert steht_schraeg() == pytest.approx(danach, abs=2.0)
+    vorher = im_griff(welt)
+    p.fahre(wege['heben'], 1.0)
+    p.halte(0.5)
+    weg, winkel = rutschen(vorher, im_griff(welt))
+    assert welt.held == 'ziel' and weg < 0.5 and winkel < 1.5, (weg, winkel)
 
 
 @pytest.mark.parametrize('art', ['dose', 'becher', 'schachtel'])

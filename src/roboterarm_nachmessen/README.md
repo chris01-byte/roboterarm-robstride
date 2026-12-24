@@ -17,6 +17,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 19 Prüfungen, ohne ROS und ohne Hardware |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
+| `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
 ## Wie gemessen wird
 
@@ -33,6 +34,19 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 8. Das Ganze für drei Bilder, die nach dem Halt aufgenommen sind. Ergebnis ist der Median von Lage, Maßen und Tischhöhe.
 
 Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung.
+
+## Wie der Arm fährt
+
+Jede freie Fahrt von `Looker.drive` lässt 10 mm Luft zu Tisch, Körper des Roboters und Gegenständen (`ABSTAND` in `ablauf.py`). Der Grund: Geprüft wird die geplante Bahn, der Arm hängt aber am Greifpunkt bis 5,5 mm darunter. Mit echtem Kontakt in MuJoCo streifte er auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).
+
+1. MoveIt plant mit einem Tisch und Gegenständen, die nach jeder Seite 10 mm dicker sind. Diese Körper gelten nur für die eine Anfrage und kommen nicht in die Szene.
+2. Die eigene Prüfung misst die Abstände der Bahn nach (`too_near` in `roboterarm_planning`), auch zum Körper des Roboters.
+3. Steht der Arm am Start oder am Ziel selbst näher, kann Schritt 1 nichts finden. Dann plant MoveIt ohne die dickeren Körper, und es gilt die erste Bahn, die nirgends näher kommt als Start und Ziel.
+4. Findet sich keine, bleibt der Arm stehen.
+
+Nur auszusortieren reichte nicht: OMPL kürzt seine Bahnen, bis sie an den Hindernissen entlangstreichen. An den zehn Plätzen der Griffserie waren auf dem Weg zum Suchblick und zurück nach Ruhe 35 von 80 Bahnen zu knapp oder ungültig. Mit dem dickeren Tisch kam keine mehr dem Tisch zu nah.
+
+Ein Griff gilt nur als geplant, wenn auch Vorgriff, Anfahrt und Anheben den Abstand einhalten (`Looker.enough_room`). `drive(..., margin=0)` ist der frühere Stand.
 
 ## Genauigkeit in künstlichen Bildern
 

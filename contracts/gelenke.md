@@ -108,7 +108,7 @@ Regeln am Tisch, entschieden am 20.12.2026:
 - Der Arm bewegt sich nur, wenn der Roboter steht. Beim Zurückfahren bleibt er in „Tragen am Tisch“.
 - Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit, so wie MoveIt.
 
-Gerechnet in der Prüfszene, also für den Körper des HomeMy; für den Amadeus gilt das noch nicht. Der Gegenstand ist in halber Höhe gegriffen, höchstens 6 cm über seinem Boden. Prüfungen: `src/roboterarm_planning/test/test_planung.py`. J3 und J4 stehen dabei 16° und 11° vor ihren Grenzen.
+Gerechnet in der Prüfszene, also für den Körper des HomeMy; für den Amadeus gilt das noch nicht. Der Gegenstand ist 6 cm über seinem Boden gegriffen, ein niedriger tiefer (`grip_height` in `griff.py`). Zur Platte sind es dann 79,8 mm, gerundet 8 cm. Prüfungen: `src/roboterarm_planning/test/test_planung.py`. J3 und J4 stehen dabei 16° und 11° vor ihren Grenzen.
 
 ## Feste Rahmen am letzten Glied
 

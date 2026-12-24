@@ -29,6 +29,7 @@ ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
 - Die Mechanik des Greifers rechnet im Takt des Arms, auch im Gleichtakt.
 - Auf `sim/nutzlast` sendet der Greifer nichts. Der Gegenstand hängt wirklich an den Fingern und zählte sonst doppelt.
 - `sim/gegenstaende_lage` ist neu: `[Art, Name, x, y, z, qx, qy, qz, qw, Zustand]` je Gegenstand, die Mitte im Rahmen `arm_base_link`. `sim/gegenstaende` kann nicht ausdrücken, dass etwas gekippt ist.
+- `sim/stoesse` ist neu: `[Teil des Arms, worauf, Anzahl, größte Kraft N, zuletzt bei s]`, sobald der Arm Tisch, Körper oder sich selbst mit mehr als 2 N berührt. Beim ersten Mal kommt dazu eine Warnung. Der Gegenstand im Griff zählt nicht. Die Kräfte sind nur Anhaltswerte, sie hängen von der Härte des Kontakts ab.
 
 Auch der Arm allein lässt sich so starten, mit Körper und Fingern, auf Wunsch ohne Tisch:
 
@@ -147,6 +148,7 @@ Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie über
 | `test_welt_node.py` | der gemeinsame Knoten: Namen, Themen und Dienste wie die beiden Attrappen, Gegenstände setzen, melden und kippen, der Greifer im Takt des Arms. Spricht nur innerhalb des Prozesses |
 | `test_start.py` | welche Programme die Startdateien starten, je nach `physik` (T16). Startet selbst nichts |
 | `test_vorfuehrung.py` | die Vorführung hebt jeden Gegenstand und verliert nur die Schachtel |
+| `test_serie.py` | die Auswertung der Griffserie `ablauf_serie.py`: 90 %, jeder Fehler im Halt, nur neue Stöße zählen |
 | `test_studie.py` | Regel und Grenze beim Anheben, Mehrbedarf beim Tragen, 20 N im ungünstigsten Fall, Stromausfall am Tisch |
 | `test_programm.py` | Abbruch ohne MuJoCo, Haken in `fake_bus_node.py` |
 

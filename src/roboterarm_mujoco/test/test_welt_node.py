@@ -58,7 +58,8 @@ def test_namen_themen_und_dienste_wie_die_beiden_attrappen(geraet):
     welt = WeltNode()
     try:
         assert namen(welt, welt.greifer_seite) == (
-            knoten, schreibt - {'/pruefung/sim/nutzlast'} | {'/pruefung/sim/gegenstaende_lage'}, liest, dienste)
+            knoten, schreibt - {'/pruefung/sim/nutzlast'} | {'/pruefung/sim/gegenstaende_lage', '/pruefung/sim/stoesse'},
+            liest, dienste)
         assert os.path.islink(geraet), 'der Greifer-Treiber findet den Servo am selben Pfad'
     finally:
         welt.destroy_node()
