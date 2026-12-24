@@ -175,24 +175,14 @@ class Pruefstand:
         raise KeinGriff(f'keine freie Greiflage für {name} bei {np.round(w.lage(name)[:3, 3], 3)}')
 
     def _kandidaten(self, name, heben, hoehe):
-        """Greiflagen aus der Planung. An einem Quader steht die Hand quer zur Schmalseite."""
+        """Greiflagen aus der Planung. An einer Schachtel liegen die Backen flach an einer Seite."""
         w = self.welt
         t, form = w.lage(name), w.szene.objects[w.objects[name].kind]
-        hoehe = float(np.clip(form['hoehe'] / 2, 0.03, 0.06)) if hoehe is None else hoehe
-        lagen = griff.candidates(t[:2, 3], w.unterkante(name) + hoehe, lift=heben)
+        hoehe = w.unterkante(name) + (float(np.clip(form['hoehe'] / 2, 0.03, 0.06)) if hoehe is None else hoehe)
         if form['form'] == 'zylinder':
-            return lagen
-        # Die Schmalseite (tiefe) liegt auf der x-Achse des Quaders. Die Anfahrt steht senkrecht darauf,
-        # von den beiden Richtungen die, die eher von der Schulter weg zeigt.
-        gier = math.atan2(t[1, 0], t[0, 0]) + math.pi / 2
-        if math.cos(gier - math.atan2(t[1, 3], t[0, 3])) < 0:
-            gier += math.pi
-        out = []
-        for g in (k for k in lagen if k.yaw_deg == 0):
-            dreh = griff.grasp_rotation(gier, math.radians(g.pitch_deg))
-            out.append(griff.Grasp(0, g.pitch_deg, g.position, dreh,
-                                   tuple(np.array(g.position) - griff.PRE_GRASP * dreh[:, 2]), g.lift))
-        return out
+            return griff.candidates(t[:2, 3], hoehe, lift=heben)
+        lange_seite = math.atan2(t[1, 0], t[0, 0]) + math.pi / 2           # breite liegt auf der y-Achse des Quaders
+        return griff.box_candidates(t[:2, 3], hoehe, lange_seite, form['tiefe'], form['breite'], lift=heben)
 
     def _wege(self, drehung, punkte, start, oeffnung, koerper):
         def lage(punkt):

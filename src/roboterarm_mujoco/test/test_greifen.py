@@ -291,6 +291,34 @@ def test_t8_ein_finger_schiebt_zur_mitte_ohne_zu_kippen(art, versatz, oeffnung):
     assert math.degrees(neigung[0]) < 1.0 and welt.held == 'ziel'
 
 
+@pytest.mark.parametrize('schraeg, danach', [(20, 0), (45, 45)])
+def test_schachtel_haelt_auch_schraeg_und_ueber_eck(schraeg, danach):
+    """Wenig schräg dreht sie sich beim Schließen gerade. Über Eck bleibt sie, wie sie steht, und hält trotzdem."""
+    welt = MujocoWelt(CFG, URDF, SIM, netze=False)
+    welt.place([['dose', 'ziel', *PLATZ, 0.0]])                 # an etwas Rundem gesucht: eine Handstellung am Platz
+    p = Pruefstand(welt)
+    wege = p.griff_fuer('ziel')
+    hand = wege['griff'].rotation
+    quer = math.atan2(hand[1, 2], hand[0, 2]) + math.pi / 2     # so gedreht läge die schmale Seite flach an
+    welt.place([['schachtel', 'ziel', *PLATZ, quer + math.radians(schraeg)]])
+    welt.q[:] = wege['vorgriff'][-1]
+    welt.aktualisieren()
+    p.freigeben()
+    p.servo_ein()
+    p.oeffne()
+    p.fahre(wege['anfahrt'], 1.5)
+    p.greife(20.0)
+
+    def steht_schraeg():
+        return math.degrees(math.acos(min(1.0, abs(float(welt.greiflage()[:3, 1] @ welt.lage('ziel')[:3, 0])))))
+    assert steht_schraeg() == pytest.approx(danach, abs=2.0)
+    vorher = im_griff(welt)
+    p.fahre(wege['heben'], 1.0)
+    p.halte(0.5)
+    weg, winkel = rutschen(vorher, im_griff(welt))
+    assert welt.held == 'ziel' and weg < 0.5 and winkel < 1.5, (weg, winkel)
+
+
 @pytest.mark.parametrize('art', ['dose', 'becher', 'schachtel'])
 def test_verlieren_zieht_den_gegenstand_wirklich_aus_den_backen(art):
     """Aus 30 mm Höhe wie in ablauf_greifen: Danach steht er vor den Fingern, und sie schließen weiter."""

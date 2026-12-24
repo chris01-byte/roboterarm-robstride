@@ -101,6 +101,41 @@ def test_grasp_frame():
     assert g.lift == pytest.approx((0.4, 0.0, -0.2))
 
 
+@pytest.mark.parametrize('turned', range(0, 180, 15))
+@pytest.mark.parametrize('center', [(0.37, -0.25), (0.44, 0.05), (0.58, -0.05)])
+def test_box_grasps_lie_flat_on_a_side(center, turned):
+    """Wie auch immer die Schachtel steht: Erst kommen alle Griffe mit waagrechter Hand, zuerst flach an eine Seite, danach
+    immer schrägere bis über Eck. side nennt die Seite, width den Platz, den sie zwischen den Backen braucht."""
+    yaw, width, length = math.radians(turned), 0.040, 0.060
+    long_side = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+    grasps = griff.box_candidates(center, -0.25, yaw, width, length)
+    skews = []
+    for g in grasps:
+        to_long = math.degrees(math.acos(min(1.0, abs(float(g.rotation[:, 1] @ long_side)))))     # Backenachse zur langen Seite
+        skew = 90.0 - to_long if g.side == width else to_long
+        depth = length if g.side == width else width
+        skews.append(round(skew, 3))
+        assert skew <= 45.0 + 1e-3
+        assert g.width == pytest.approx(g.side * math.cos(math.radians(skew)) + depth * math.sin(math.radians(skew)), abs=1e-5)
+        assert abs(g.yaw_deg) <= griff.BOX_TURN_MAX_DEG and g.width + 0.010 < 0.085, 'passt mit 5 mm Luft je Seite hinein'
+        assert g.position == pytest.approx((*center, -0.25)) and np.linalg.det(g.rotation) == pytest.approx(1.0)
+    assert [g.pitch_deg for g in grasps] == sorted(g.pitch_deg for g in grasps) and grasps[0].pitch_deg == 0
+    for pitch in griff.PITCH_STEPS_DEG:
+        same = [s for g, s in zip(grasps, skews) if g.pitch_deg == pitch]
+        assert same == sorted(same) and same[0] == pytest.approx(0.0, abs=1e-3)
+    flat = [abs(g.yaw_deg) for g, s in zip(grasps, skews) if s < 1e-3 and g.pitch_deg == 0]
+    assert flat == sorted(flat) and flat[0] <= 45.0 + 1e-6
+
+    # Alle 5° gibt es eine Richtung, über den ganzen Bereich der Hand, und keine doppelt
+    directions = sorted(g.yaw_deg for g in grasps if g.pitch_deg == 0)
+    assert np.diff(directions) == pytest.approx(griff.BOX_SKEW_STEP_DEG, abs=1e-6)
+    assert directions[0] < -55.0 and directions[-1] > 55.0
+
+
+def test_round_objects_leave_the_width_to_the_measurement():
+    assert {(g.width, g.side) for g in griff.candidates((0.4, 0.0), -0.25)} == {(None, None)}
+
+
 def test_grasp_candidates_tilt_down_and_turn():
     all_ = griff.candidates((0.3, 0.3), -0.25)
     assert len(all_) == len(griff.YAW_STEPS_DEG) * len(griff.PITCH_STEPS_DEG)
