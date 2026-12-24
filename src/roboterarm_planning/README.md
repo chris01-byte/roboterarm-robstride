@@ -16,7 +16,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. Mit `extra` stehen Körper nur für diese eine Planung im Weg. |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
-| `test/test_planung.py` | 94 Prüfungen, ohne ROS. |
+| `test/test_planung.py` | 97 Prüfungen, ohne ROS. |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
 ## Szene und Körpermodell

@@ -97,7 +97,7 @@ Am 21.12.2026 im Gleichtakt, auf einem Rechner mit 4 Kernen: alle sechs ohne Feh
 - **Vorher:** Ohne Gleichtakt schaffte derselbe Rechner beim Greifen am selben Tag nur 8 von 10, weil die Sollwerte unter Last zu spät kamen.
 - **Greifen im Gleichtakt:** Lage nach dem Nachmessen im Mittel 0,23 mm daneben, die Dose nach dem Absetzen höchstens 1,15 mm vom Platz davor.
 
-Am 24.12.2026 `ablauf_serie.py` mit `physik:=mujoco`: 90 von 90 Griffen, jeder Fehlerfall endet im Halt, und der Arm stößt nirgends an. Einzelheiten: [`docs/mujoco_bericht.md`](../../docs/mujoco_bericht.md), Abschnitt C6.
+Am 24.12.2026 `ablauf_serie.py` mit `physik:=mujoco`: 90 von 90 Griffen, auf den Fahrten stößt der Arm nirgends an, und jeder Fehlerfall endet im Halt. Einzelheiten: [`docs/mujoco_bericht.md`](../../docs/mujoco_bericht.md), Abschnitt C6.
 
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |

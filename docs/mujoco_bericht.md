@@ -1,6 +1,6 @@
 # MuJoCo: Bericht
 
-Bericht zum Auftrag in [`mujoco_konzept.md`](mujoco_konzept.md). Nach jeder Stufe kommt ein Abschnitt dazu.
+Bericht zum Auftrag in [`mujoco_konzept.md`](mujoco_konzept.md). Nach jeder Stufe kommt ein Abschnitt dazu, am Ende die Griffserie C6 aus dem Masterplan.
 
 ## M0: Einrichten und Rauchtest
 
@@ -566,3 +566,110 @@ Was am echten Greifer zu messen ist, immer mit einer anwesenden Person:
 ### Frage an die Person
 
 Darf `mujoco/m4-auswertung` nach `main`, als Vorspulen ohne Zusammenführungscommit? Antwort vom 22.12.2026: ja.
+
+## C6: Griffserie und Fehlerfälle
+
+Stand: 24.12.2026, Zweig `mujoco/c6-griffserie` von `main` mit Commit 4ac501b, 590 Prüfungen ohne Fehler. Das ist der Meilenstein C6 des Masterplans in der Stufe „gerechnet“, mit der Physik aus diesem Auftrag. Am echten Arm ist nichts davon geprüft.
+
+### Kurz
+
+- **90 von 90 Griffen gelingen,** verlangt sind 81. Dose, Becher und Schachtel stehen an zehn Plätzen, je dreimal, die Schachtel zufällig gedreht.
+- **Jeder Fehler endet im Halt,** auch der Not-Halt mitten im Anheben.
+- **Der Arm streift den Tisch nicht mehr.** Im ersten Probelauf tat er das auf 2 von 34 freien Fahrten, jetzt auf keiner von über tausend Bahnen. Gemerkt hat das nur die Kontaktphysik.
+- **Eine gedrehte Schachtel ist jetzt an allen zehn Plätzen greifbar,** mit waagrechter Hand und zur Not über Eck.
+
+### Was gemacht ist
+
+| Commit | Inhalt |
+| --- | --- |
+| daf22a1 | MuJoCo meldet, wo der Arm anstößt (`sim/stoesse`) |
+| 1aba405 | Schachteln in jeder Drehung greifen |
+| b2964bb | Fahrten lassen 10 mm Luft, Greifpunkt 6 cm über dem Tisch |
+| 0af5124 | Die Bahnprüfung kennt geneigt gegriffene Gegenstände |
+| 09004da | Abgelehnte gerade Bahnen mit halbem Tempo noch einmal planen |
+| c183160 | Ablauf `ablauf_serie.py` und seine Auswertung |
+
+### Ergebnis der Serie
+
+`greifen_sim.launch.py physik:=mujoco` und `ablauf_serie.py`, im Gleichtakt, Dauer 2 h 23 min. Ein Griff zählt nur, wenn jeder Schritt besteht und der Arm nirgends anstößt.
+
+Alle 90 gelingen: jeder Gegenstand an jedem Platz dreimal von drei, immer mit waagrechter Hand. In 1016 gefahrenen Bahnen stieß der Arm nirgends an, außer beim Fall nach dem Not-Halt. Von den 30 Schachteln saßen 17 flach zwischen den Backen und 13 schräg oder über Eck. Sieben Griffe brauchten bei einer geraden Bahn den zweiten Versuch mit halbem Tempo.
+
+Davor gab es zwei abgebrochene Anläufe mit denselben Lagen und Drehungen: 14 von 16 und 37 von 39 Griffen. Beide endeten, um gefundene Fehler zu beheben, siehe unten. Weil die Fehler an denselben Lagen gefunden wurden, mit denen die Serie dann bestand, liefen danach noch zehn Schachtelgriffe mit anderem Startwert (`--runden 1 --arten schachtel --zufall 2026`): 10 von 10, ohne Stoß.
+
+Mittel und größter Wert:
+
+| | Dose | Becher | Schachtel |
+| --- | --- | --- | --- |
+| Lage nach dem Nachmessen daneben | 0,34 mm, 0,69 mm | 0,49 mm, 0,85 mm | 0,31 mm, 0,85 mm |
+| Mitte der Hand quer daneben vor dem Schließen | 0,20 mm, 0,55 mm | 0,55 mm, 1,14 mm | 0,56 mm, 1,86 mm |
+| nach dem Absetzen neben dem alten Platz | 0,28 mm, 0,46 mm | 0,57 mm, 1,27 mm | 1,91 mm, 12,46 mm |
+
+Vor dem Schließen verschob die Hand nie etwas. Die 12 mm bei der Schachtel entstehen, wenn sie sich beim Schließen gerade dreht: Dabei wandert ihre Mitte. Das betraf 3 von 30.
+
+Nach allen Änderungen bestehen auch die übrigen betroffenen Abläufe: `ablauf_greifen.py` und `ablauf_nachmessen.py` mit beiden Physiken (je 10 von 10 Griffen mit beiden Fehlerfällen, je 8 von 8 Plätzen), `ablauf_planung.py` (22 von 30 Stellen greifbar, wie vorher), `ablauf_kalibrierung.py` und `ablauf_sim.py` mit Arm und Greifer in einer Welt.
+
+### Fehlerfälle
+
+| Fall | Was geschah |
+| --- | --- |
+| Es steht nichts an der gemeldeten Stelle | „kein Gegenstand an der Stelle“ nach der ersten Messung, zurück nach Ruhe |
+| Die Dose steht 45 cm hinter der Kante | gemessen, aber „keine Lösung für den Griff“, zurück nach Ruhe |
+| Becher und Schachtel rutschen nach dem Anheben heraus | Verlust erkannt, Halt, gerade zurück, Ruhe |
+| Not-Halt mitten im Anheben: der Motorstrom fällt aus | die Fahrt bricht ab, alle Motoren sind aus und bleiben es, der Unterarm fällt auf die Tischplatte (gerechnet 343 N), die Dose bleibt im Griff |
+
+Nach jedem Fehler steht der Arm in Ruhe und hat nichts berührt. Nur beim Not-Halt fällt er, das ist so gewollt (Entscheidung vom 21.12.2026). Danach gibt niemand von selbst wieder frei.
+
+### Was die Probeläufe gezeigt haben
+
+**1. Der Arm streifte den Tisch.** Er hängt am Greifpunkt bis 5,5 mm unter der geplanten Bahn, und die Prüfung fragte nur, ob sich etwas berührt. MuJoCo meldete auf 2 von 34 freien Fahrten Stöße mit 15 und 35 N, einmal auf dem Weg zum Suchblick, einmal zurück nach Ruhe.
+
+- Jetzt lässt jede freie Fahrt 10 mm Luft, und auch Vorgriff, Anfahrt und Anheben halten sie ein.
+- Der Greifpunkt liegt 6 cm über dem Tisch statt in halber Höhe des Gegenstands. Beim Becher war der Arm der Platte an drei der zehn Plätze auf 3 bis 4 mm nahe.
+
+**2. Zu knappe Bahnen nur auszusortieren reichte nicht.** OMPL sucht zufällig und kürzt seine Bahnen, bis sie an den Hindernissen entlangstreichen. In einem abgebrochenen Lauf fand sich in sieben Versuchen keine passende Bahn, und ein Griff fiel aus. Jetzt plant MoveIt mit einem Tisch, der 10 mm dicker ist. Gemessen an den zehn Plätzen, je vier Planungen:
+
+| Fahrt | vorher brauchbar | mit dickerem Tisch |
+| --- | --- | --- |
+| Ruhe zum Suchblick | 25 von 40 | 39 von 40 |
+| Vorgriff nach Ruhe | 20 von 40 | 30 von 40 |
+
+Die übrigen 11 kommen der Glocke des Roboters zu nah (7) oder starten so tief am Tisch, dass der dickere Tisch schon im Weg ist (4). Für sie plant `Looker.drive` noch bis zu zwölfmal ohne ihn. Dabei darf Pilz nur einmal ran, denn er plant für dieselbe Fahrt immer dieselbe Bahn. Beim zweiten Anlauf kam sie zwölfmal hintereinander und war jedes Mal zu knapp.
+
+**3. Eine gedrehte Schachtel war oft nicht greifbar.** Nur flach an einer Seite erreicht der Arm 40 % der Drehungen. Zuerst waren deshalb bis 30° Schräge über die schmale und 15° über die lange Seite erlaubt, damit 85 %. Dann wären 7 der 30 Schachteln der Serie schon rechnerisch ausgefallen. Nachgerechnet hält sie aber in jeder Drehung. Größtes Rutschen beim Heben und Tragen, 20 N je Finger, 1 mm neben der Mitte gegriffen:
+
+| Schräge zur schmalen Seite | Reibwert 0,4 | 0,6 | 0,8 | 1,0 |
+| --- | --- | --- | --- | --- |
+| 0 bis 20° | dreht sich gerade, 0,2 mm | dreht sich gerade, 0,2 mm | dreht sich gerade, 0,2 mm | bleibt bis 7° schräg, 0,3 mm |
+| 25 bis 30° | dreht sich gerade, 0,2 mm | dreht sich gerade, 0,2 mm | dreht sich gerade, 0,9 mm | verkantet, 2,2 mm |
+| 35 bis 50° | bis 35° gerade, dann über Eck, 0,2 mm | sitzt über Eck, 0,2 mm | sitzt über Eck, 0,2 mm | sitzt über Eck, 0,2 mm |
+
+Über die lange Seite sitzt sie ab 15° ebenso fest über Eck. Bei 5 bis 10° verkantet sie und rutscht bis 1,6 mm. Jetzt ist jede Richtung erlaubt, die flachste geht vor, und geneigte Griffe kommen zuletzt. So ist für 300 von 300 gerechneten Stellungen ein waagrechter Griff da.
+
+**4. Gerade Bahnen scheitern selten an einer Gelenkgrenze.** Pilz lehnte in allen Läufen zusammen 7 von rund 790 geraden Bahnen ab, weil ein Gelenk seine Beschleunigungsgrenze durch Rechenrauschen leicht überschritt, meist um 0,4 bis 11 %. An Platz 9 traf es beim Zustellen 9 von 45 Bahnen. Jetzt wird dieselbe Gerade mit halbem Tempo noch einmal geplant. Damit gelangen alle 9.
+
+**5. Die eigene Prüfung nahm immer eine waagrechte Hand an.** Bei einem geneigten Griff hing der Gegenstand in ihrem Modell schief und schien dem Tisch zu nah. Eine gute Bahn fiel deshalb durch. `held_surface` kennt jetzt die Neigung. Dabei kam heraus, dass ein geneigt gegriffener Gegenstand in „Tragen am Tisch“ wirklich schief hängt. An allen zehn Plätzen gibt es aber waagrechte Griffe, sie gehen jetzt vor.
+
+### Grenzen
+
+- **Nur gerechnet.** Reibwert 0,6, Massen und Kontakt sind Annahmen, siehe M2 und M4. Die Schachtel ist starr. Ob eine Pappschachtel mit 20 N über Eck Dellen bekommt, zeigt erst G5.
+- **Drei Formen, freier Tisch, ein Gegenstand.** Nachbarn, schmale Lücken und Schachteln über 65 mm Breite sind nicht dabei.
+- **Künstliche Tiefenbilder** ohne Glanz und Löcher, siehe `roboterarm_nachmessen`.
+- **Die Kräfte der Stöße** sind Anhaltswerte. Sie hängen von der Härte des Kontakts in `mujoco.yaml` ab.
+
+### Befunde
+
+- **MoveIt 2.12.4 kann abstürzen, wenn der Arm keine Winkel meldet.** Beim bloßen Planen mit nicht freigegebenem Arm (Winkel NaN) endete `move_group` mit einem Speicherfehler, sobald ein Start in einer Kollision stand (`CheckStartStateCollision`). Mit freigegebenem Arm kam das in 16 solchen Fällen nicht vor. MoveIt sieht dort die aktuelle Stellung an, nicht die angefragte. `Looker.drive` fragt MoveIt ohne gültige Winkel jetzt gar nicht erst.
+- **Stöße und Verkanten hätte die Regel-Attrappe nicht gezeigt.** Sie kennt beides nicht.
+- **`contracts/gelenke.md`** nennt für „Tragen am Tisch“ einen Gegenstand „in halber Höhe gegriffen, höchstens 6 cm über seinem Boden“. Die Grenze von 6 cm gilt weiter, die halbe Höhe nicht mehr. Der Satz ist unverändert, weil Verträge nur nach Rückfrage geändert werden.
+
+### Offene Punkte
+
+- **Am echten Greifer (G5):** eine Pappschachtel mit 20 N flach und über Eck greifen und nach Dellen sehen.
+- **„Tragen am Tisch“ bei geneigtem Griff:** Die Haltung ist fest, der Gegenstand hängt dann schief. Zu klären ist, ob sie der Neigung folgen soll.
+- **Kalibrierung und `ablauf_planung.py`** planen noch ohne den Abstand von 10 mm. Beide bestehen, und beide prüfen jede Bahn auf Berührung.
+- **`test_greifer.py` fällt unter Last häufiger aus als gedacht:** am 24.12.2026 zweimal in vier Durchgängen, in denen zwei Testläufe gleichzeitig liefen, einzeln nie. Der Vorschlag aus M4 gilt weiter.
+
+### Frage an die Person
+
+Darf `mujoco/c6-griffserie` nach `main`, als Vorspulen ohne Zusammenführungscommit? Mit dabei ist der Commit mit der Zustimmung zu T4 (b6d72dc).
