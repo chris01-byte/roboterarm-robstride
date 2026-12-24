@@ -49,3 +49,18 @@ def test_ohne_pilz_sucht_gleich_ompl(ohne_moveit):
     result, erste = ohne_moveit.joints([0.1] * 6, start=[0.0] * 6, pilz=False)
     assert not result.ok and erste is None
     assert [g.request.pipeline_id for g in ohne_moveit.anfragen] == [planer.OMPL] * planer.OMPL_ATTEMPTS
+
+
+def test_eine_abgelehnte_gerade_wird_mit_halbem_tempo_noch_einmal_geplant(ohne_moveit):
+    """Pilz lehnt knapp 1 % der Geraden ab, weil ein Gelenk seine Grenze um etwa 1 % überschreitet."""
+    ohne_moveit.pose((0.4, 0.0, -0.3), (0.0, 0.0, 0.0, 1.0), start=[0.0] * 6, linear=True)
+    tempo = [g.request.max_velocity_scaling_factor for g in ohne_moveit.anfragen]
+    assert tempo == pytest.approx([planer.LINEAR_SCALING, planer.LINEAR_SCALING / 2])
+    assert {g.request.planner_id for g in ohne_moveit.anfragen} == {'LIN'}
+    assert all(g.planning_options.plan_only for g in ohne_moveit.anfragen)
+
+
+@pytest.mark.parametrize('wie', [dict(linear=False), dict(linear=True, execute=True)])
+def test_bogen_und_sofort_gefahrene_geraden_bekommen_keinen_zweiten_versuch(ohne_moveit, wie):
+    ohne_moveit.pose((0.4, 0.0, -0.3), (0.0, 0.0, 0.0, 1.0), start=[0.0] * 6, **wie)
+    assert len(ohne_moveit.anfragen) == 1

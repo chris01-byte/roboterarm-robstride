@@ -400,11 +400,17 @@ class Planer:
 
         Straight lines run at LINEAR_SCALING of the Cartesian limit by default: near the
         table the elbow and shoulder would otherwise have to turn faster than allowed.
+        A joint can still just reach its limit there. Small errors of the inverse kinematics then carry
+        it over by about 1 %, and Pilz refuses. So a line that was refused is planned once more at half
+        the speed, unless it was to be driven right away.
         """
         if scaling is None:
             scaling = LINEAR_SCALING if linear else 1.0
-        return self.plan(self.pose_goal(position, quaternion), start, planner='LIN' if linear else 'PTP',
-                         execute=execute, scaling=scaling)
+        goal, planner = self.pose_goal(position, quaternion), 'LIN' if linear else 'PTP'
+        result = self.plan(goal, start, planner=planner, execute=execute, scaling=scaling)
+        if linear and not result.ok and not execute:
+            result = self.plan(goal, start, planner=planner, scaling=scaling / 2)
+        return result
 
 
 def _quaternion(r):

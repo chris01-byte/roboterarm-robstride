@@ -66,6 +66,8 @@ Seitengriff: Der Greifer kommt waagrecht oder leicht von oben, die Backen schlie
 
 Bei der Anfahrt darf der Greifer den Gegenstand berühren, sonst wäre jeder Griff eine Kollision.
 
+Pilz lehnt knapp 1 % der geraden Bahnen ab, weil ein Gelenk seine Beschleunigungsgrenze durch Rechenrauschen um wenige Prozent überschreitet. 33 cm hinter der Tischkante traf es beim Zustellen jede fünfte (9 von 45). Dieselbe Gerade wird dann mit halbem Tempo noch einmal geplant, damit gelangen alle 9.
+
 **Höhe:** Der Greifpunkt liegt 6 cm über dem Tisch, bei niedrigen Gegenständen 2,5 cm unter der Oberkante, nie unter 3 cm (`grip_height`). Bis zum 23.12.2026 war es die halbe Höhe des Gegenstands. Beim Becher kam der Arm der Tischplatte damit an einigen Plätzen bis auf 3 mm nahe, und er hängt am Greifpunkt um 5 mm durch.
 
 **Schachtel:** Sie steht meist gedreht. `box_candidates` probiert mit waagrechter Hand zuerst die Richtungen, in denen die Backen flach anliegen, dann immer schrägere bis 45°, also über Eck. Geneigte Griffe kommen zuletzt, weil die Schachtel damit in „Tragen am Tisch“ schief hängt. Mit MuJoCo gerechnet (40 × 60 mm, 20 N, Reibwerte 0,4 bis 1,0) hält sie in jeder Drehung: Steht sie wenig schräg, dreht sie sich beim Schließen gerade. Steht sie sehr schräg, sitzt sie fest über Eck. Dazwischen verkantet sie und rutscht bis 2,2 mm. Nur flache Griffe erreicht der Arm an den zehn Plätzen der Griffserie (`ablauf_serie.py`) bei 40 % der Drehungen.
