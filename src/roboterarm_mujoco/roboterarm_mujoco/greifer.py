@@ -24,6 +24,7 @@ from .arm import MujocoArm
 GREIFER_TAKT = 5            # so viele Schritte von 1 ms je Schritt der Spindel, wie die Attrappe mit 200 Hz
 KIPPGRENZE = math.radians(20.0)     # so weit aus der Senkrechten gilt ein Gegenstand als umgefallen
 KONTAKT_N = 0.3             # ab dieser Normalkraft liegt ein Pad an
+STOSS_N = 2.0               # ab dieser Kraft gilt es als Stoß, wenn der Arm Tisch, Körper oder sich selbst berührt
 BEWEGT = 1e-4               # ab so viel m oder rad gilt ein Gegenstand als bewegt und wird neu gemeldet
 ZUG_M_S = 0.25              # so schnell zieht lose() einen Gegenstand aus den Backen
 ZUG_S = 0.02                # Zeitkonstante dieses Zugs
@@ -109,6 +110,13 @@ class MujocoWelt(MujocoArm):
         self._finger_q = np.array([m.jnt_qposadr[m.joint(n + '_s').id] for n in modell.FINGER])
         self._finger_z = np.array([m.jnt_qposadr[m.joint(n + '_z').id] for n in modell.FINGER])
         self._padreibung = m.geom_friction[self._pads].copy()
+        self._teile = self._armteile()
+        self._umgebung = {i: m.geom(i).name[len(modell.SZENE):] for i in range(m.ngeom)
+                          if m.geom(i).name.startswith(modell.SZENE)}
+        self._ist_arm, self._ist_umgebung = np.zeros(m.ngeom, bool), np.zeros(m.ngeom, bool)
+        self._ist_arm[list(self._teile)], self._ist_umgebung[list(self._umgebung)] = True, True
+        self._kraft6 = np.zeros(6)
+        self.stoesse, self._stoss_an = {}, set()    # (Teil, worauf) -> [Anzahl, größte Kraft N, zuletzt bei s]
         self._verliert = None       # beim Verlieren: (Gegenstand, Ende)
         self._griff = m.body(modell.GREIFPUNKT).id
         self._lenker = [[k for k in range(m.nbody) if m.body(k).name.startswith(modell.LENKER)
@@ -147,6 +155,7 @@ class MujocoWelt(MujocoArm):
             self._herausziehen()
 
     def _nach_schritt(self, h):
+        self._stoesse_suchen()                      # in jedem Schritt, ein Schlag dauert nur wenige ms
         self._kraftsumme += -self.data.actuator_force[self._steller]        # positiv: der Finger drückt zu
         self._takt += 1
         if self._takt < GREIFER_TAKT:
@@ -157,6 +166,39 @@ class MujocoWelt(MujocoArm):
         self.greifer.anliegend = int(sum(liegt_an))
         self.greifer.kraft = float(np.maximum(kraft, 0.0).mean()) if any(liegt_an) else 0.0
         self._zustaende(haelt)
+
+    def _armteile(self):
+        """Kollisionskörper, die sich mit dem Arm bewegen: Nummer -> Name des Glieds."""
+        m, out = self.model, {}
+        erstes = m.jnt_bodyid[m.joint(self.joints[0].name).id]
+        for i in range(m.ngeom):
+            k = m.geom_bodyid[i]
+            while k and k != erstes:
+                k = m.body_parentid[k]
+            if k and m.geom_contype[i]:
+                out[i] = m.body(m.geom_bodyid[i]).name
+        return out
+
+    def _stoesse_suchen(self):
+        """Merkt sich, wo der Arm Tisch, Körper oder sich selbst berührt. Der Gegenstand und Pad an Pad gehören zum
+        Greifen und zählen nicht."""
+        d, an = self.data, set()
+        if d.ncon:
+            g1, g2 = d.contact.geom1[:d.ncon], d.contact.geom2[:d.ncon]
+            arm1, arm2 = self._ist_arm[g1], self._ist_arm[g2]
+            for i in np.flatnonzero(arm1 & (arm2 | self._ist_umgebung[g2]) | arm2 & self._ist_umgebung[g1]):
+                teil, worauf = (int(g1[i]), int(g2[i])) if arm1[i] else (int(g2[i]), int(g1[i]))
+                paar = self._teile[teil], self._teile.get(worauf) or self._umgebung[worauf]
+                mujoco.mj_contactForce(self.model, d, int(i), self._kraft6)
+                kraft = float(self._kraft6[0])
+                if kraft < STOSS_N or set(paar) <= set(modell.FINGER):
+                    continue
+                eintrag = self.stoesse.setdefault(paar, [0, 0.0, 0.0])
+                if paar not in self._stoss_an:
+                    eintrag[0], eintrag[2] = eintrag[0] + 1, self.time
+                eintrag[1] = max(eintrag[1], kraft)
+                an.add(paar)
+        self._stoss_an = an
 
     def _kontakte(self):
         """Je Finger, ob er gegen etwas drückt, und welche Gegenstände an beiden Pads anliegen."""

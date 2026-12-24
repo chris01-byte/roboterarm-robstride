@@ -154,6 +154,36 @@ def test_gegenstaende_stehen_still_und_wiegen_richtig():
     assert welt.listing()[0][5] == pytest.approx(welt.szene.table_top_z, abs=1e-4)
 
 
+def test_stoss_gegen_den_tisch_wird_gemeldet_greifen_nicht():
+    """Schließen, Heben und Pad an Pad sind kein Stoß. Drückt die Hand auf die Platte, steht es mit Kraft in stoesse."""
+    welt, p, wege = vor_dem_griff('dose')
+    p.greife(20.0)
+    p.fahre(wege['heben'], 1.0)
+    p.halte(0.2)
+    assert welt.held == 'ziel' and welt.stoesse == {}
+
+    leer = MujocoWelt(CFG, URDF, SIM, netze=False)
+    p = Pruefstand(leer)
+    p.freigeben()
+    p.servo_ein()
+    p._ziel(-1.0, 0.3, 60.0)
+    p._bis_stillstand()
+    assert leer.greifer.anliegend == 2 and leer.stoesse == {}, 'Pad an Pad'
+
+    ueber_dem_tisch = np.radians([0, 35, 0, 90, 90, -20])                       # Bereit
+    welt = MujocoWelt(CFG, URDF, SIM, start=ueber_dem_tisch, netze=False)
+    p = Pruefstand(welt)
+    p.freigeben()
+    p.halte(0.2)
+    assert welt.stoesse == {}
+    welt.set_power(False)                                                       # der Arm fällt auf die Platte
+    for _ in range(1500):
+        welt.step(0.001)
+    getroffen = {teil: (n, kraft, zeit) for (teil, worauf), (n, kraft, zeit) in welt.stoesse.items() if worauf == 'tisch'}
+    assert {'arm_link4'} <= set(getroffen) and any(t.startswith('arm_finger') for t in getroffen), welt.stoesse
+    assert all(n >= 1 and kraft > 2.0 and 0.2 < zeit < 0.6 for n, kraft, zeit in getroffen.values()), getroffen
+
+
 def test_neue_gegenstaende_ersetzen_alte_und_mehr_als_platz_ist_ein_fehler():
     welt = MujocoWelt(CFG, URDF, SIM, netze=False)
     welt.place([['dose', 'a', 0.45, 0.0, 0.0]])
