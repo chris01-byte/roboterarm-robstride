@@ -45,14 +45,20 @@ def surface_points(triangles, spacing=0.004, seed=0):
     return np.vstack([corners, inside])
 
 
-def held_surface(body, below, spacing=0.005):
-    """Surface points of an object held upright at the grasp point, in the frame arm_grasp_point.
+def held_surface(body, below, spacing=0.005, pitch=0.0):
+    """Surface points of an object that stood upright when it was grasped, in the frame arm_grasp_point.
 
     body: szene.Cylinder or szene.Box of the object, only its size counts. below: height of the
     grasp point above the bottom of the object. The object stands along x of the grasp point, the
     camera side, which points up when the gripper is level. A box shows its width (size[1]) to the
     jaws and its depth (size[0]) along the approach, as when it is grasped from the front.
+    pitch: how far the gripper pointed down when it grasped, rad (Grasp.pitch_deg).
     """
+    c, s = math.cos(pitch), math.sin(pitch)
+    return _upright_surface(body, below, spacing) @ np.array([[c, 0.0, -s], [0.0, 1.0, 0.0], [s, 0.0, c]])
+
+
+def _upright_surface(body, below, spacing):
     if hasattr(body, 'radius'):
         r, h = body.radius, body.height
         ring = np.arange(0.0, 2 * math.pi, spacing / r)

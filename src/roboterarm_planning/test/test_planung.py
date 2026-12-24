@@ -238,6 +238,16 @@ def held(scene, kind):
     return [('arm_grasp_point', 'last', held_surface(body, min(max(o['hoehe'] / 2, 0.03), 0.06)))]
 
 
+@pytest.mark.parametrize('pitch', [0, 20, 40])
+def test_the_held_object_hangs_as_it_stood_when_the_gripper_tilted(pitch):
+    """Mit geneigter Hand gegriffen: Aus Sicht des Greifers hängt der Gegenstand schief, am Griff selbst steht er senkrecht."""
+    can, below = szene.Cylinder('dose', (0, 0, 0), 0.0325, 0.115), 0.06
+    rotation = griff.grasp_rotation(math.radians(25), math.radians(pitch))
+    points = held_surface(can, below, pitch=math.radians(pitch)) @ rotation.T            # wie er auf dem Tisch steht
+    assert points[:, 2].min() == pytest.approx(-below, abs=1e-9) and points[:, 2].max() == pytest.approx(0.055, abs=1e-9)
+    assert np.hypot(points[:, 0], points[:, 1]).max() == pytest.approx(can.radius, abs=1e-9)
+
+
 def back_off(scene, dx):
     """Die Szene, nachdem der Roboter dx gerade zurückgefahren ist: der Tisch steht dx weiter weg."""
     obstacles = tuple(dataclasses.replace(b, center=(b.center[0] + dx, *b.center[1:])) if b.name == 'tisch' else b
