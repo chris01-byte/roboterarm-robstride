@@ -1,13 +1,16 @@
 """Prüft den Wächter für Freigabebefehle (A4) ohne ROS."""
 import math
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.waechter import Waechter, momentgrenzen_rahmen, ohne_strom, unbestaetigt, winkel_einwand
+from roboterarm_robstride.waechter import (AUS, FREI, GEREGELT, HAELT, PAUSE, Waechter, momentgrenzen_rahmen, ohne_strom,
+                                           ueberwachung_rahmen, unbestaetigt, winkel_einwand)
 
+CFG = joints.load()
 HOST = 253
 MOTOREN = (1, 2, 3, 4, 5, 6)
 RS02 = p.PROFILES['RS02']
@@ -28,17 +31,81 @@ def uhr():
 
 @pytest.fixture
 def w(uhr):
-    return Waechter(MOTOREN, clock=uhr, fenster_max_s=15.0, stopp_pause_s=0.1)
+    return Waechter(CFG, clock=uhr, fenster_max_s=15.0, stopp_pause_s=0.1)
 
 
-def test_everything_but_enable_passes_unchanged(w):
+def geregelt(w):
+    """Von einer Person freigegeben, der Bahnregler läuft."""
+    w.oeffnen()
+    for m in MOTOREN:
+        w.weiter(p.make_enable(m, HOST))
+    w.schliessen()
+    w.regler_laeuft()
+    for m in MOTOREN:
+        assert len(w.weiter(ziel(m, 0.1))) == 1
+    assert w.stufe == GEREGELT
+    return w
+
+
+def test_while_nothing_holds_everything_but_enable_and_force_passes(w):
     frames = [p.make_stop(3, HOST), p.make_stop(3, HOST, clear_fault=True), p.make_read_param(2, HOST, 0x7019),
-              p.make_write_param(2, HOST, 0x7028, 4000), p.make_set_zero(5, HOST), p.make_get_id(1, HOST),
-              p.make_motion(1, p.PROFILES['RS02'], 0.1, 0.0, 0.0, 50.0, 1.0)]
+              p.make_write_param(2, HOST, p.PARAM_RUN_MODE, 0), p.make_set_zero(5, HOST), p.make_get_id(1, HOST),
+              p.make_motion(1, p.PROFILES['RS02'], 0.1, 0.0, 0.0, 0.0, 1.0)]
     for f in frames:
         assert w.weiter(f) == [f]
-    assert w.zustand() == {'fenster_offen': False, 'durchgelassen': 0, 'gesperrt': 0, 'letzte_sperre_motor': None,
-                           'ohne_moment_bis_regler': False, 'ohne_moment': 0, 'momentgrenzen': None}
+    kraft = p.decode_motion(w.weiter(ziel(1, 1.0))[0], RS02)
+    assert kraft.kp == 0.0 and w.weiter(ziel(9, 1.0)) == [], 'Motor 9 gibt es nicht'
+    z = w.zustand()
+    assert z['zustand'] == AUS and z['aufgehalten'] == 0 and z['gesperrt'] == 0 and z['ohne_moment'] == 1
+    assert w.takt() == [], 'von sich aus schickt er nichts'
+
+
+@pytest.mark.parametrize('stufe', [AUS, GEREGELT])
+def test_the_watchdog_of_the_driver_is_answered_and_never_passed_on(w, stufe):
+    frage = p.make_read_param(2, HOST, p.PARAM_CAN_TIMEOUT)
+    assert w.antwort(frage) is None and w.weiter(frage) == [frage], 'ohne Vorgabe des Treibers antwortet der Motor'
+    if stufe == GEREGELT:
+        geregelt(w)
+    schreiben, frage = ueberwachung_rahmen([2], HOST, 4000)
+    assert w.weiter(schreiben) == [] and w.weiter(frage) == []
+    assert p.decode_param_reply(w.antwort(frage)) == (2, HOST, p.PARAM_CAN_TIMEOUT, 4000)
+    andere = p.make_read_param(2, HOST, p.PARAM_MECH_POS)
+    assert w.antwort(andere) is None and w.weiter(andere) == [andere]
+    assert [p.param_unpack(p.PARAM_CAN_TIMEOUT, f.data[4:8]) for f in ueberwachung_rahmen(MOTOREN, HOST)[::2]] == [0] * 6
+
+
+def test_a_new_enable_never_reaches_a_motor_that_holds(w):
+    """Auch nicht, wenn eine Person neu freigibt: Der Motor vergäße kurz seinen Sollwert."""
+    geregelt(w).halten('Test')
+    w.oeffnen()
+    assert w.weiter(p.make_enable(2, HOST)) == [] and w.durchgelassen == 6 and not w.sperren
+
+
+def test_an_enable_outside_the_window_makes_the_guard_hold(w):
+    geregelt(w)
+    assert w.weiter(p.make_enable(4, HOST)) == []
+    assert w.stufe == HAELT and 'arm_j4' in w.grund and w.zustand()['letzte_sperre_motor'] == 4
+    gehalten = w.takt()
+    assert [f.destination for f in gehalten] == list(MOTOREN) and all(p.holds_position(f) for f in gehalten)
+
+
+def test_missing_targets_are_a_pause_that_heals_by_itself(w, uhr):
+    geregelt(w)
+    uhr.t += 0.4
+    assert w.takt() == [] and w.stufe == GEREGELT
+    uhr.t += 0.2
+    assert len(w.takt()) == 6 and w.stufe == PAUSE
+    neu = ziel(1, 0.2)
+    assert w.weiter(neu) == [neu] and w.stufe == GEREGELT and w.grund is None
+
+
+def test_old_temperatures_do_not_count_after_a_release(w):
+    w.temperatur[3] = 120.0
+    geregelt(w).pruefen()
+    assert w.stufe == GEREGELT
+    w.temperatur[3] = 99.9
+    w.pruefen()
+    assert w.stufe == GEREGELT and list(w.zustand()['zu_warm']) == ['arm_j3']
 
 
 def test_enable_passes_only_while_a_person_releases(w):
@@ -89,7 +156,7 @@ def test_closing_ends_the_window_at_once(w):
 
 def test_a_wachter_needs_motors():
     with pytest.raises(ValueError):
-        Waechter([])
+        Waechter(SimpleNamespace(joints=()))
 
 
 # ---- Momentgrenze ---------------------------------------------------------------------------
@@ -112,9 +179,6 @@ def test_a_missing_or_different_answer_is_not_confirmed():
 
 
 # ---- Winkel vor der Freigabe ----------------------------------------------------------------
-
-CFG = joints.load()
-
 
 def winkel(*grad):
     return {j.can_id: math.radians(g) for j, g in zip(CFG.joints, grad)}
@@ -182,8 +246,8 @@ def test_a_motor_whose_angle_stays_ambiguous_is_refused_in_the_config(joint, cha
 
 
 @pytest.fixture
-def sperre(uhr):
-    return Waechter(MOTOREN, clock=uhr, profile={m: RS02 for m in MOTOREN})
+def sperre(w):
+    return w
 
 
 def ziel(motor, winkel, kp=150.0, kd=2.0):
@@ -193,8 +257,8 @@ def ziel(motor, winkel, kp=150.0, kd=2.0):
 def test_after_a_release_targets_go_on_without_torque_until_the_controller_runs(sperre):
     """Wie nach einem Busaussetzer: Der Treiber schickt nach der neuen Freigabe noch den alten Sollwinkel 1,57."""
     f = ziel(4, 1.57)
-    assert sperre.weiter(f) == [f], 'vor der ersten Freigabe ändert der Wächter nichts'
     sperre.oeffnen()
+    assert sperre.stufe == FREI
     out = sperre.weiter(f)
     assert len(out) == 1 and out[0].destination == 4 and out[0].type == p.TYPE_MOTION
     m = p.decode_motion(out[0], RS02)
@@ -215,28 +279,28 @@ def test_targets_without_position_gain_pass_unchanged(sperre):
 
 
 def test_every_release_starts_without_torque_again(sperre):
-    sperre.oeffnen()
-    sperre.regler_laeuft()
+    geregelt(sperre)._aus('Der Strom war weg.')
     sperre.oeffnen()                                   # nach einem Fehler gibt eine Person neu frei
     assert p.decode_motion(sperre.weiter(ziel(2, 0.3))[0], RS02).kp == 0.0
 
 
-def test_without_profiles_targets_are_not_read(w):
-    w.oeffnen()
-    f = ziel(1, 3.0)
-    assert w.weiter(f) == [f]
+def test_the_controller_counts_only_after_a_release(sperre):
+    sperre.regler_laeuft()                             # niemand hat freigegeben
+    assert p.decode_motion(sperre.weiter(ziel(2, 0.3))[0], RS02).kp == 0.0 and sperre.stufe == AUS
+    geregelt(sperre).halten('Test')
+    sperre.regler_laeuft()
+    assert sperre.weiter(ziel(2, 0.3)) == [] and sperre.stufe == HAELT
 
 
 def test_the_watchdog_runs_on_the_wall_clock_even_in_lockstep():
     """Eine Startdatei darf ihn nicht auf Simulationszeit stellen, das bremste die Sollwerte (21.12.2026)."""
     rclpy = pytest.importorskip('rclpy')
     import threading
-    from types import SimpleNamespace
     from roboterarm_robstride import waechter_node as wn
     rclpy.init(args=['--ros-args', '-p', 'use_sim_time:=true'])
     try:
-        weg = wn.Weiterleitung(Waechter(MOTOREN), threading.Lock())
-        dienst = wn.WaechterNode(weg.w, weg.lock, weg, SimpleNamespace(joints=()))
+        weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
+        dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
         for node in (weg, dienst):
             assert node.get_parameter('use_sim_time').value is False, node.get_name()
             node.destroy_node()
@@ -251,7 +315,6 @@ def test_no_release_while_another_computer_could_reach_the_arm(monkeypatch, erla
     """Auch wenn es sich nicht feststellen lässt. Nur eine Simulation darf das mit heimnetz_erlaubt übergehen."""
     rclpy = pytest.importorskip('rclpy')
     import threading
-    from types import SimpleNamespace
     from std_srvs.srv import SetBool
     from roboterarm_robstride import waechter_node as wn
 
@@ -262,8 +325,8 @@ def test_no_release_while_another_computer_could_reach_the_arm(monkeypatch, erla
     monkeypatch.setattr(wn.netz, 'erreichbare', erreichbare)
     rclpy.init(args=['--ros-args', '-p', f'heimnetz_erlaubt:={str(erlaubt).lower()}'])
     try:
-        weg = wn.Weiterleitung(Waechter(MOTOREN), threading.Lock())
-        dienst = wn.WaechterNode(weg.w, weg.lock, weg, SimpleNamespace(joints=()))
+        weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
+        dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
         angefasst = []
         dienst.cm = SimpleNamespace(wait_for_service=lambda timeout_sec: angefasst.append('controller_manager'))
         for freigeben in (True, False):
@@ -272,6 +335,7 @@ def test_no_release_while_another_computer_could_reach_the_arm(monkeypatch, erla
             gesperrt = freigeben and wort is not None and not erlaubt
             assert antwort.success is False and (wort is not None and wort in antwort.message) == gesperrt
             assert angefasst == ([] if gesperrt else ['controller_manager']), 'abschalten geht immer'
+            assert freigeben or 'hat nicht bestätigt' in antwort.message, 'hier antwortet kein Motor'
         for node in (weg, dienst):
             node.destroy_node()
     finally:

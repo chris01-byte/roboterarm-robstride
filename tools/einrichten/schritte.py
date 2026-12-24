@@ -158,7 +158,7 @@ def _suchen(bus, dialog, nachfragen=True):
     return da
 
 
-def _aufnehmen(bus, gelenk, takte):
+def _aufnehmen(bus, gelenk):
     """Alle Einstellungen eines Motors. Bricht ab, wenn man ihn so nicht einrichten darf."""
     zustand = bus.zustand()
     if zustand.mode != p.MODE_RESET:
@@ -170,8 +170,12 @@ def _aufnehmen(bus, gelenk, takte):
     if fehlt := [p.PARAMS[i][0] for i in (GRENZE, ZAEHLUNG) if i not in werte]:
         raise Abbruch(f'Motor {bus.nummer} kennt {" und ".join(fehlt)} nicht. Seine Firmware ist vermutlich zu alt: '
                       'mit dem RobStride-Programm aktualisieren, dann neu starten.')
-    # Was Treiber und Wächter im Betrieb schreiben, darf das Speichern nicht im Motor festhalten.
-    betrieb = {p.PARAM_CAN_TIMEOUT: takte, GRENZE: gelenk.grenze if gelenk else 0}
+    if p.PARAM_CAN_TIMEOUT in werte and _wert(werte, p.PARAM_CAN_TIMEOUT):
+        raise Abbruch(f'In Motor {bus.nummer} ist eine Überwachung eingestellt (canTimeout). Damit ließe er los, sobald '
+                      'der Bus ausfällt. Motorstrom aus- und einschalten, dann neu starten. Steht sie dann immer noch da, '
+                      'ist sie gespeichert: mit dem RobStride-Programm auf 0 stellen.')
+    # Was der Wächter im Betrieb schreibt, darf das Speichern nicht im Motor festhalten.
+    betrieb = {GRENZE: gelenk.grenze if gelenk else 0}
     if stehen := [p.PARAMS[i][0] for i, wert in betrieb.items()
                   if wert and i in werte and abs(_wert(werte, i) - wert) < 0.01]:
         raise Abbruch(f'In Motor {bus.nummer} stehen noch Werte aus dem Betrieb ({", ".join(stehen)}). '
@@ -265,9 +269,9 @@ def _typ_pruefen(gelenk, typ, dialog, nachfragen):
         raise Abbruch(f'Die Momentgrenze passt nicht zu einem {gelenk.typ} ab Werk. Nichts geändert.')
 
 
-def _umstellen(bus, dialog, sichern, ziel, gelenk, takte, nachfragen):
+def _umstellen(bus, dialog, sichern, ziel, gelenk, nachfragen):
     """Der gemeinsame Weg von nummer und zurueck. ziel: (Nummer, zero_sta). gelenk None: ohne Typprüfung und Probe."""
-    vorher = _aufnehmen(bus, gelenk, takte)
+    vorher = _aufnehmen(bus, gelenk)
     typ, alt = _typ(vorher), (bus.nummer, _wert(vorher, ZAEHLUNG))
     ergebnis = {'gelenk': gelenk and gelenk.name, 'kennung': f'{bus.kennung:016X}', 'typ': typ, 'alt': alt, 'neu': ziel,
                 'vorher': vorher, 'zeilen': []}
@@ -354,18 +358,18 @@ def _gesendet(bus):
     return {p.TYPE_NAMES[art]: anzahl for art, anzahl in bus.sperre.sent.items()}
 
 
-def nummer(bus, gelenk, takte, dialog, sichern, nachfragen=True):
+def nummer(bus, gelenk, dialog, sichern, nachfragen=True):
     """Ein Motor am Tisch bekommt die Nummer seines Gelenks und zählt danach von -180 bis 180 Grad."""
     _ein_motor(bus, dialog, nachfragen)
-    return _umstellen(bus, dialog, sichern, (gelenk.nummer, 1), gelenk, takte, nachfragen)
+    return _umstellen(bus, dialog, sichern, (gelenk.nummer, 1), gelenk, nachfragen)
 
 
-def zurueck(bus, alt, takte, dialog, sichern, nachfragen=True):
+def zurueck(bus, alt, dialog, sichern, nachfragen=True):
     """Nummer und Zählung aus der Datei eines früheren Laufs. Der alte Nullpunkt lässt sich nicht wiederholen."""
     _ein_motor(bus, dialog, nachfragen)
     if alt['kennung'] != f'{bus.kennung:016X}':
         raise Abbruch('Die Datei gehört zu einem anderen Motor. Nichts geändert.')
-    return _umstellen(bus, dialog, sichern, tuple(alt['alt']), None, takte, nachfragen)
+    return _umstellen(bus, dialog, sichern, tuple(alt['alt']), None, nachfragen)
 
 
 # ---- nullpunkt ---------------------------------------------------------------------------------------------------
@@ -460,7 +464,7 @@ def _kamera_vorn(bus, gelenk, alle, hing, dialog):
         dialog.sagen('      Es sollen 90° sein. Stell nach.')
 
 
-def nullpunkt(bus, gelenke, alle, takte, dialog, sichern):
+def nullpunkt(bus, gelenke, alle, dialog, sichern):
     """Am hängenden Arm: Zuordnung und Drehsinn prüfen, dann jeden dieser Motoren auf null setzen und speichern.
 
     alle: die sechs Gelenke dieses Arms. Auch wer nicht genullt wird, wird beobachtet, falls er antwortet.
@@ -481,7 +485,7 @@ def nullpunkt(bus, gelenke, alle, takte, dialog, sichern):
     vorher = {}
     for g in gelenke:
         bus.nummer = g.nummer
-        vorher[g.name] = werte = _aufnehmen(bus, g, takte)
+        vorher[g.name] = werte = _aufnehmen(bus, g)
         if _typ(werte) not in (g.typ, None):
             raise Abbruch(f'Motor {g.nummer} ist ein {_typ(werte)}, {g.name} braucht einen {g.typ}.')
         if _wert(werte, ZAEHLUNG) != 1:

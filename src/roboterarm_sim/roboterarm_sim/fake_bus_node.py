@@ -6,13 +6,16 @@ einfaches Armmodell mit Schwerkraft, Reibung und Anschlägen.
 
 Prüfstand, alles unter sim/:
   sim/joint_states   wahre Gelenkwinkel der Attrappe
-  sim/zustand        Betriebsart und Momentgrenze je Motor, gezählte Nachrichten und wie alt die Rahmen
-                     ankommen, als JSON
+  sim/zustand        Betriebsart und Momentgrenze je Motor, gezählte Nachrichten, wie alt die Rahmen ankommen und die
+                     höchste Drehzahl eines Gelenks seit der letzten Meldung (schnellste, rad/s), als JSON
   sim/strom          Dienst: Motorstrom ein oder aus (std_srvs/SetBool)
   sim/bus            Dienst: Busleitung verbunden oder getrennt (std_srvs/SetBool)
   sim/werkszaehlung  Dienst: Ab dem nächsten Einschalten zählen die Motoren von 0 bis 360° wie ab Werk (true)
                      oder von -180 bis 180° wie am eingerichteten Arm (false) (std_srvs/SetBool)
   sim/nutzlast       Thema: Masse am Greifpunkt in kg (std_msgs/Float64)
+  sim/temperatur     Thema: So warm melden sich alle Motoren, in °C (std_msgs/Float64)
+  sim/motorfehler    Thema: Dieses Gelenk schaltet seinen Motor wegen eines Fehlers ab, leer löscht alle Fehler
+                     (std_msgs/String)
 
 Mit dem Parameter usb_geraet hängen die Motoren nicht an diesen Themen, sondern hinter einem nachgebildeten USB-Board
 von RobStride (board.py), unter diesem Pfad. Davor sitzt dann die Brücke usb_bruecke. Dazu kommt:
@@ -105,6 +108,9 @@ class FakeBusNode(Node):
         self.create_service(SetBool, 'sim/bus', self.on_bus)
         self.create_service(SetBool, 'sim/werkszaehlung', self.on_factory_count)
         self.create_subscription(Float64, 'sim/nutzlast', self.on_payload, 10)
+        self.create_subscription(Float64, 'sim/temperatur', self.on_temperature, 10)
+        self.create_subscription(String, 'sim/motorfehler', self.on_fault, 10)
+        self.schnellste = 0.0                          # höchste Drehzahl seit der letzten Meldung, rad/s
         self.gleichtakt = bool(self.get_parameter('gleichtakt').value)
         self.takt = None
         if self.gleichtakt:
@@ -125,6 +131,11 @@ class FakeBusNode(Node):
             self.create_service(SetBool, 'sim/usb', self.on_usb)
         self.get_logger().info('Motor-Attrappe läuft' + (' und gibt den Takt vor (/clock)' if self.gleichtakt else '')
                                + '. Es ist kein echter Bus und kein echter Motor beteiligt.')
+
+    def schritt(self):
+        out = self.arm.step(self.dt)
+        self.schnellste = max(self.schnellste, float(abs(self.arm.qd).max()))
+        return out
 
     def jetzt_ns(self):
         """Simulationszeit im Gleichtakt, sonst die Uhr des Knotens, in ns."""
@@ -150,7 +161,7 @@ class FakeBusNode(Node):
                 out = []
                 with self.lock:
                     for _ in range(schritte):
-                        out += self.arm.step(self.dt)
+                        out += self.schritt()
                     self.sim_time += schritte * self.dt
                     laufend = [m.can_id for m in self.arm.motors if m.powered and m.mode == p.MODE_RUN]
                 self.takt.tick(laufend)                 # vor der Uhr: Antworten auf diesen Takt zählen
@@ -219,7 +230,7 @@ class FakeBusNode(Node):
         out = []
         while self.sim_time + self.dt <= elapsed:
             with self.lock:
-                out += self.arm.step(self.dt)
+                out += self.schritt()
             self.sim_time += self.dt
             time.sleep(0)                               # wer auf die Sperre wartet, etwa das USB-Board, kommt jetzt dran
         self.send(out)
@@ -245,7 +256,9 @@ class FakeBusNode(Node):
                                  for j, m in zip(self.arm.joints, self.arm.motors)},
                 'gezaehlt': self.arm.counts(),
                 'verzug_ms': delays,
+                'schnellste': round(self.schnellste, 3),
             }
+            self.schnellste = 0.0
             if self.board is not None:
                 state['usb_board'] = {'zerstoert': self.board.zerstoert, 'vermischt': self.board.vermischt}
             if self.takt is not None:
@@ -287,6 +300,17 @@ class FakeBusNode(Node):
             ('von 0 bis 360°, wie ab Werk' if request.data else 'von -180 bis 180°')
         self.get_logger().warning(response.message)
         return response
+
+    def on_temperature(self, msg):
+        with self.lock:
+            for motor in self.arm.motors:
+                motor.temperature = float(msg.data)
+
+    def on_fault(self, msg):
+        with self.lock:
+            for joint, motor in zip(self.arm.joints, self.arm.motors):
+                motor.set_fault(p.FAULT_OVERCURRENT if joint.name == msg.data else 0)
+        self.get_logger().warning(f'Motorfehler: {msg.data or "keiner"}')
 
     def on_payload(self, msg):
         with self.lock:

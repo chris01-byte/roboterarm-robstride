@@ -22,7 +22,11 @@
 
 host_id: 253            # Absender des Treibers
 reader_host_id: 252     # Absender des Lesewerkzeugs
-watchdog_ticks: 4000    # Motor geht ohne Sollwert nach 0,2 s in Reset (20000 Ticks = 1 s)
+watchdog_ticks: 0       # Überwachung im Motor (canTimeout) aus, bleibt so: Reißt der Bus ab, hält jeder Motor von selbst
+                        # seinen letzten Sollwert. Mit einem Wert über null ließe er los, und der Arm fiele.
+absenken: {drehzahl: 0.35, gelenke: [arm_j2, arm_j4, arm_j6]}      # rad/s. So führt der Wächter den Arm nach unten:
+                        # diese drei fahren nach 0°, die anderen halten solange (absenken.py)
+temperatur_c: {warnung: 80, absenken: 100}      # laut Handbuch schaltet sich ein RS02 bei 130 bis 135 °C selbst ab
 limit_margin_deg: 3.0   # Der Treiber schaltet erst so weit hinter der Vertragsgrenze ab. J2 hat 6: Seine untere
                         # Grenze ist die Hängestellung, und nach einem Absturz hält die Reibung ihn bis etwa -4°.
 

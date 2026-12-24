@@ -21,7 +21,9 @@
     <joint name="${name}">
       <param name="model">${j['model']}</param>
       <param name="can_id">${j['can_id']}</param>
-      <param name="can_timeout_ticks">${cfg['watchdog_ticks']}</param>
+      <!-- Der Treiber verlangt einen Wert über null. Der Wächter gibt ihn nie an die Motoren weiter: Mit einer Überwachung
+           ließen sie los, sobald der Bus ausfällt, und der Arm fiele. -->
+      <param name="can_timeout_ticks">4000</param>
       <param name="kp">${j['kp']}</param>
       <param name="kd">${j['kd']}</param>
       <param name="direction">${j['direction']}</param>
@@ -51,12 +53,14 @@
       <!-- Aktivieren löscht keine Fehler und setzt keinen Nullpunkt. Beides bleibt ein eigener, bewusster Schritt. -->
       <param name="clear_faults_on_activate">false</param>
       <param name="set_zero_on_activate">false</param>
-      <param name="feedback_timeout_ms">500</param>
+      <!-- So lange wartet der Treiber auf Antworten, etwa wenn sich das USB-Kabel kurz löst. Der Arm steht solange, die
+           Motoren halten von selbst. Danach gibt er auf, und der Wächter hält, bis eine Person entscheidet. -->
+      <param name="feedback_timeout_ms">5000</param>
       <!-- A4: Der Treiber sendet an den Wächter (arm_waechter), nicht direkt an den Bus. Der Wächter lässt
            Freigabebefehle nur durch, während eine Person über arm/freigeben freigibt. -->
       <param name="can_tx_topic">arm_can/treiber</param>
       <!-- Die Wiederfreigabe des Treibers ("Run-mode recovery") lässt sich nicht abschalten. Der Wächter sperrt
-           ihre Freigabebefehle und hält alle Motoren an; nach 30 ms gibt der Treiber auf und meldet einen Fehler. -->
+           ihre Freigabebefehle und hält die übrigen Motoren; nach 30 ms gibt der Treiber auf und meldet einen Fehler. -->
       <param name="run_mode_recovery_timeout_ms">30</param>
       <param name="run_mode_recovery_retry_interval_ms">30</param>
     </hardware>

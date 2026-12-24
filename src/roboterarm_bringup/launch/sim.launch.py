@@ -74,7 +74,8 @@ def generate_launch_description():
                               description='Über die Brücke und ein nachgebildetes USB-Board zu den Motor-Attrappen'),
         Node(package='roboterarm_sim', executable='attrappe', output='screen', parameters=attrappe,
              condition=physik('attrappe')),
-        Node(package='roboterarm_robstride', executable='usb_bruecke', output='screen',
+        # Stürzen Brücke oder Wächter ab, halten die Motoren von selbst. Beide starten neu, und der Wächter hält weiter.
+        Node(package='roboterarm_robstride', executable='usb_bruecke', output='screen', respawn=True, respawn_delay=1.0,
              parameters=[{'geraet': usb, 'nur_lesen': False}], condition=IfCondition(LaunchConfiguration('board'))),
         # Derselbe Knoten roboterarm_attrappe, nur rechnet MuJoCo den Arm. Ohne MuJoCo bricht er ab.
         DeclareLaunchArgument('ansicht', default_value='false',
@@ -89,7 +90,7 @@ def generate_launch_description():
              condition=physik('mujoco', greifer=True)),
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
         # Die Ausnahme fürs Heimnetz gibt es nur hier. Eine Startdatei für echte Motoren darf sie nie setzen.
-        Node(package='roboterarm_robstride', executable='waechter', output='screen',
+        Node(package='roboterarm_robstride', executable='waechter', output='screen', respawn=True, respawn_delay=1.0,
              parameters=[{'heimnetz_erlaubt': netz.offen()}]),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
         Node(package='controller_manager', executable='ros2_control_node',

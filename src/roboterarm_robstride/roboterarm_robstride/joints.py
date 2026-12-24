@@ -31,6 +31,7 @@ class Joint:
     limit_torque: float = 0.0       # Momentgrenze im Motor (limit_torque), Nm am Motor vor dem Getriebe; 0: keine
     limit_margin: float = None      # so weit hinter der Vertragsgrenze schaltet der Treiber ab, rad; None: allgemein
     hang_tol: float = None          # so nahe an 0 steht das Gelenk am frei hängenden Arm, rad; None: irgendwo
+    sinks: bool = False             # beim Absenken fährt es nach 0, die anderen halten bis zum Schluss
 
     @property
     def profile(self):
@@ -66,9 +67,12 @@ class Joint:
 class ArmConfig:
     host_id: int
     reader_host_id: int
-    watchdog_ticks: int
+    watchdog_ticks: int             # Überwachung im Motor, 0: aus, er hält ohne Bus seinen letzten Sollwert
     limit_margin: float
     joints: tuple
+    lowering_speed: float = 0.35    # so schnell senkt der Wächter den Arm höchstens ab, rad/s am Gelenk
+    warm: float = 80.0              # ab hier warnt der Wächter, °C
+    hot: float = 100.0              # ab hier senkt er den Arm ab, bevor sich ein Motor selbst abschaltet, °C
 
     def by_can_id(self, can_id):
         for joint in self.joints:
@@ -102,7 +106,8 @@ def load(path=None):
                             float(j['position_offset']), math.radians(j['lower_deg']), math.radians(j['upper_deg']),
                             float(j['velocity']), float(j['effort']), float(j['kp']), float(j['kd']),
                             float(j['limit_torque']), math.radians(j.get('limit_margin_deg', raw['limit_margin_deg'])),
-                            math.radians(j['hang_tol_deg']) if 'hang_tol_deg' in j else None))
+                            math.radians(j['hang_tol_deg']) if 'hang_tol_deg' in j else None,
+                            name in raw['absenken']['gelenke']))
     ids = [j.can_id for j in joints]
     if len(set(ids)) != len(ids) or not all(1 <= i <= 127 for i in ids):
         raise ValueError('CAN ids must be unique and in 1..127')
@@ -118,5 +123,14 @@ def load(path=None):
                              'Put position_offset near the middle of the range')
         if j.hang_tol is not None and not 0.0 < j.hang_tol < j.turn / 4:
             raise ValueError(f'{j.name}: hang_tol_deg must be above 0 and below a quarter of a motor turn')
+    if int(raw['watchdog_ticks']) != 0:
+        raise ValueError('watchdog_ticks must stay 0: otherwise the motors let go when the bus fails, and the arm falls')
+    lowering, heat = raw['absenken'], raw['temperatur_c']
+    if unknown := set(lowering['gelenke']) - {j.name for j in joints}:
+        raise ValueError(f'absenken: unknown joints {sorted(unknown)}')
+    if not 0.0 < lowering['drehzahl'] <= 0.5 or not 40.0 <= heat['warnung'] < heat['absenken'] <= 110.0:
+        raise ValueError('absenken: drehzahl must be above 0 and at most 0.5 rad/s; temperatur_c: 40 <= warnung < '
+                         'absenken <= 110, the motors switch themselves off from about 130 on')
     return ArmConfig(int(raw['host_id']), int(raw['reader_host_id']), int(raw['watchdog_ticks']),
-                     math.radians(raw['limit_margin_deg']), tuple(joints))
+                     math.radians(raw['limit_margin_deg']), tuple(joints), float(lowering['drehzahl']),
+                     float(heat['warnung']), float(heat['absenken']))

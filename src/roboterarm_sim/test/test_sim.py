@@ -43,9 +43,9 @@ def run(arm, seconds, hold=None):
     return out
 
 
-def enable_all(arm):
+def enable_all(arm, watchdog=CFG.watchdog_ticks):
     for joint in arm.joints:
-        arm.handle(p.make_write_param(joint.can_id, HOST, p.PARAM_CAN_TIMEOUT, CFG.watchdog_ticks))
+        arm.handle(p.make_write_param(joint.can_id, HOST, p.PARAM_CAN_TIMEOUT, watchdog))
         arm.handle(p.make_enable(joint.can_id, HOST))
 
 
@@ -227,10 +227,11 @@ def test_arm_follows_a_slow_move():
     assert np.degrees(np.abs(arm.q - target)).max() < 1.0
 
 
-def test_watchdog_drops_the_arm_when_commands_stop():
+def test_with_a_watchdog_the_arm_drops_when_commands_stop():
+    """So war es bis zum 24.12.2026. Seitdem ist die Überwachung in den Motoren aus, siehe test_halten.py."""
     start = deg(0, 60, 0, 45, 0, 0)
     arm = make_arm(start)
-    enable_all(arm)
+    enable_all(arm, watchdog=4000)
     run(arm, 1.0, hold=start)
     sent = run(arm, 0.3)
     assert arm.modes() == [p.MODE_RESET] * 6
@@ -255,7 +256,7 @@ def test_power_loss_drops_the_arm_and_silences_the_bus():
 def test_bus_loss_triggers_the_watchdog():
     start = deg(0, 60, 0, 45, 0, 0)
     arm = make_arm(start)
-    enable_all(arm)
+    enable_all(arm, watchdog=4000)
     run(arm, 0.5, hold=start)
     arm.bus_connected = False
     assert run(arm, 0.5, hold=start) == []
@@ -527,7 +528,7 @@ def test_after_a_fault_the_old_target_pulls_the_arm_unless_the_watchdog_takes_it
     enable_all(arm)
     w = None
     if guard:
-        w = Waechter([j.can_id for j in CFG.joints], profile={j.can_id: j.profile for j in CFG.joints})
+        w = Waechter(CFG)
         w.oeffnen()                                     # eine Person gibt neu frei
     drive_like_the_driver(arm, BEREIT, 2.0, w)
     moved = np.degrees(np.abs(arm.q - hanging)).max()

@@ -30,7 +30,7 @@ spec = importlib.util.spec_from_file_location('einrichten_main', ORDNER / '__mai
 haupt = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(haupt)
 
-GELENKE, TAKTE = lade()
+GELENKE = lade()
 HOST = s.ABSENDER
 SCHREIBEN = {p.TYPE_SET_ZERO, p.TYPE_SET_CAN_ID, p.TYPE_WRITE_PARAM, p.TYPE_SAVE}
 # So bewegt die Person jedes Gelenk, Grad laut Vertrag. Bewusst nicht aus schritte.py übernommen.
@@ -111,12 +111,12 @@ def test_no_other_message_type_can_be_permitted(art):
 
 def test_joint_table_agrees_with_the_one_source():
     cfg = joints.load()
-    assert TAKTE == cfg.watchdog_ticks and HOST == cfg.host_id and list(GELENKE) == ['J1', 'J2', 'J3', 'J4', 'J5', 'J6']
+    assert cfg.watchdog_ticks == 0 and HOST == cfg.host_id and list(GELENKE) == ['J1', 'J2', 'J3', 'J4', 'J5', 'J6']
     for g, j in zip(GELENKE.values(), cfg.joints):
         assert (f'arm_{g.name.lower()}', g.nummer, g.typ, g.getriebe, g.richtung, g.grenze) == \
             (j.name, j.can_id, j.model, j.gear_ratio, j.direction, j.limit_torque)
         assert g.null == pytest.approx(math.degrees(j.position_offset), abs=0.01)
-    assert [g.nummer for g in lade(True)[0].values()] == [11, 12, 13, 14, 15, 16]
+    assert [g.nummer for g in lade(True).values()] == [11, 12, 13, 14, 15, 16]
 
 
 def test_the_described_movements_have_the_sign_of_the_arm_model():
@@ -146,7 +146,7 @@ class Arm:
     """
 
     def __init__(self, namen=GELENKE, sinn=None, versatz=None, zero_sta=1, nummern=None, klasse=FakeMotor, links=False):
-        self.gelenke = {n: lade(links)[0][n] for n in namen}
+        self.gelenke = {n: lade(links)[n] for n in namen}
         self.sinn = {n: (sinn or {}).get(n, 1) for n in namen}
         self.versatz = {n: (versatz or {}).get(n, 0.0) for n in namen}
         self.motoren = {n: klasse((nummern or {}).get(n, g.nummer), p.PROFILES[g.typ], voltage=26.0, zero_sta=zero_sta,
@@ -387,7 +387,7 @@ def test_only_one_motor_may_be_plugged_in(start, zweiter):
     (dict(klasse=OhneZaehlung), 'kennt zero_sta nicht'),
     (dict(klasse=HaeltNichtAn), 'lässt sich nicht anhalten'),
     (dict(werte={p.PARAM_LIMIT_TORQUE: 4.0}), 'Werte aus dem Betrieb (limit_torque)'),
-    (dict(werte={p.PARAM_CAN_TIMEOUT: TAKTE}), 'Werte aus dem Betrieb (canTimeout)'),
+    (dict(werte={p.PARAM_CAN_TIMEOUT: 4000}), 'ist eine Überwachung eingestellt (canTimeout)'),
     (dict(antworten={'So einrichten?': 'nein'}), 'Nichts geändert'),
     (dict(werte={p.PARAM_LIMIT_TORQUE: 12.0}, antworten={'Typenschild': 'nein'}), 'Nichts geändert'),
     (dict(dazwischen=[p.make_motion(1, p.PROFILES['RS02'], 0, 0, 0, 0, 0)]), 'spricht schon ein anderes Programm'),

@@ -116,6 +116,7 @@ class Profile:
     kd_max: float
 
 
+POSITION_STEP = 8 * math.pi / 65535     # one step of the 16-bit position field, rad. All motor models count to 4 pi
 PROFILES = {
     'RS00': Profile('RS00', 4 * math.pi, 33.0, 14.0, 500.0, 5.0),
     'RS02': Profile('RS02', 4 * math.pi, 44.0, 17.0, 500.0, 5.0),
@@ -155,6 +156,9 @@ def encode_u16(value, low, high):
 
 def decode_u16(raw, low, high):
     return low + raw / 65535.0 * (high - low)
+
+
+ZERO_VELOCITY = struct.pack('>H', encode_u16(0.0, -1.0, 1.0))       # the same for every motor model
 
 
 def param_pack(index, value):
@@ -230,6 +234,16 @@ def decode_motion(frame, profile):
                   decode_u16(frame.area, -profile.torque, profile.torque),
                   decode_u16(kp, 0.0, profile.kp_max),
                   decode_u16(kd, 0.0, profile.kd_max))
+
+
+def holds_position(frame):
+    """True if a motion frame asks for a position with any gain. Without gain the motor lets go."""
+    return frame.type == TYPE_MOTION and (frame.data[4] | frame.data[5]) != 0
+
+
+def standing(frame):
+    """The same motion frame, but the target does not move: velocity zero."""
+    return Frame(frame.can_id, frame.data[:2] + ZERO_VELOCITY + frame.data[4:])
 
 
 # ---- motor to host -------------------------------------------------------------------------

@@ -3,12 +3,13 @@
   to_can_bus        Thema can_msgs/Frame: geht an das Board. Im Betrieb schreibt hier nur der Wächter
   from_can_bus      Thema can_msgs/Frame: was vom Bus kommt
   arm/usb_bruecke   Thema std_msgs/String, JSON, gehalten, jede halbe Sekunde: verbunden, nur_lesen, einwand, gesendet,
-                    empfangen, verworfen, ersetzt (wartende Sollwerte durch neuere), ohne_antwort, antwort_ms (Senden
-                    bis Antwort), alter_ms (größtes Alter eines Rahmens, als er hier ankam)
+                    empfangen, verworfen, ersetzt (wartende Sollwerte durch neuere), ohne_antwort, gebremst (Sollwerte,
+                    die nach einer Lücke zu weit weg waren), antwort_ms (Senden bis Antwort), alter_ms (größtes Alter
+                    eines Rahmens, als er hier ankam)
 
 Sie gibt nichts frei und schickt von sich aus nichts. Vorgabe ist nur_lesen: Dann gehen nur Leseanfragen zu den Motoren.
 Schreibt noch ein Programm an den Bus, zum Beispiel eine Simulation nebenher, geht nichts mehr zu den Motoren, bis es
-beendet ist. Ohne Sollwerte schalten sie sich nach 0,2 s ab, und freigeben kann danach nur eine Person.
+beendet ist. Sie halten solange ihren letzten Sollwert.
 
 Parameter geraet: zum Beispiel /dev/ttyUSB0. Leer: das eine Board mit passendem Chip.
 """
@@ -28,14 +29,16 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 
-from . import netz, usb_board
+from . import joints, netz, usb_board
 from .anschluss import BOARD_CHIPS, Anschluss, suche
 from .bruecke import Bruecke
 from .can_topics import from_msg, to_msg
 
 SCHREIBFRIST = 0.02     # nimmt das Board so lange nichts an, gilt es als abgerissen, s
 # Wer an den Bus schreiben darf, jeder einmal. to_can_bus gilt nur, wenn mehr als Leseanfragen durchgehen.
-SENDER = {'from_can_bus': ('usb_bruecke',), 'to_can_bus': ('arm_waechter', 'arm_waechter_weiterleitung')}
+# Auf from_can_bus antwortet der Wächter dem Treiber nur auf die Frage nach der Überwachung.
+SENDER = {'from_can_bus': ('usb_bruecke', 'arm_waechter_weiterleitung'),
+          'to_can_bus': ('arm_waechter', 'arm_waechter_weiterleitung')}
 # Nach der Wanduhr, wie der Wächter und aus demselben Grund, siehe waechter_node.py.
 WANDUHR = [Parameter('use_sim_time', Parameter.Type.BOOL, False)]
 
@@ -48,7 +51,8 @@ class BrueckeNode(Node):
         self.declare_parameter('nur_lesen', True, fest)
         self.declare_parameter('vorrang', 50)                       # SCHED_FIFO, wie beim Wächter
         self.alter_ms = 0.0
-        self.bruecke = Bruecke(self.oeffnen, self.melden, self.get_parameter('nur_lesen').value)
+        self.bruecke = Bruecke(self.oeffnen, self.melden, self.get_parameter('nur_lesen').value,
+                               uebersetzung={j.can_id: j.gear_ratio for j in joints.load().joints})
         self.vom_bus = self.create_publisher(CanFrame, 'from_can_bus', 200)
         self.status = self.create_publisher(String, 'arm/usb_bruecke',
                                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))

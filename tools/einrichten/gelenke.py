@@ -24,7 +24,7 @@ class Gelenk(NamedTuple):
 
 
 def lade(links=False):
-    """Alle Gelenke {'J1': Gelenk, ...} und die Überwachungszeit des Treibers in Takten."""
+    """Alle Gelenke {'J1': Gelenk, ...}."""
     text = QUELLE.read_text(encoding='utf-8') if QUELLE.exists() else \
         pkgutil.get_data(__name__, QUELLE.name).decode('utf-8')
     gelenke = {}
@@ -33,4 +33,4 @@ def lade(links=False):
         gelenke[f'J{nr}'] = Gelenk(f'J{nr}', int(w['can_id']) + LINKS * links, w['model'], float(w['gear_ratio']),
                                    int(w['direction']), round(math.degrees(float(w['position_offset'])), 3),
                                    float(w['limit_torque']))
-    return gelenke, int(re.search(r'^watchdog_ticks: *(\d+)', text, re.M)[1])
+    return gelenke

@@ -24,3 +24,11 @@ arm_controller:
     constraints:
       stopped_velocity_tolerance: 0.05
       goal_time: 2.0
+      # Folgt ein Gelenk der Bahn nicht auf 0,12 rad (7°), bricht der Regler sie ab und hält. So steht der Arm, solange der
+      # Bus ausfällt, und springt danach nicht der Bahn hinterher. Mit 0,85 kg hängen J3 bis J6 höchstens 2,5° durch.
+      arm_j1: {trajectory: 0.12}
+      arm_j2: {trajectory: 0.12}
+      arm_j3: {trajectory: 0.12}
+      arm_j4: {trajectory: 0.12}
+      arm_j5: {trajectory: 0.12}
+      arm_j6: {trajectory: 0.12}

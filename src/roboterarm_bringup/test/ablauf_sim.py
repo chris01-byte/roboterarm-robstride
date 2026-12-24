@@ -18,22 +18,24 @@ Es prüft der Reihe nach:
   4. Der Bahnregler hält die Stellung.
   5. Eine Fahrt in die Haltung Bereit kommt an.
   6. Mit 0,85 kg am Greifpunkt bleibt die Abweichung klein, kein Motor steht an seiner Momentgrenze.
-  7. Ein kurzer Aussetzer am Bus (0,3 s) im Betrieb: Die Motoren gehen über ihre Überwachung in Reset.
-     Der Treiber will sie von selbst wieder freigeben, der Wächter sperrt das und hält alle an (A4).
-  8. Neue Freigabe nach dem Aussetzer: Der Treiber hat noch den alten Sollwinkel. Der Wächter gibt ihn ohne
-     Moment weiter, bis der Bahnregler läuft, und der hält die gemessene Stellung: Der Arm bleibt hängen (A4).
-     joint_states meldet die Gelenkwinkel wieder. Dann dasselbe nach einem kurzen Ausfall des Motorstroms (0,3 s).
-  9. Fällt der Bus länger aus, gehen die Motoren in Reset, der Arm sackt ab und der Treiber meldet einen Fehler.
- 10. Kommt der Bus zurück, gibt niemand von selbst wieder frei. Mit Board dasselbe, wenn jemand das USB-Kabel zieht
-     und wieder einsteckt: Die Brücke verbindet sich neu, freigeben muss eine Person.
+  7. Ein kurzer Aussetzer am Bus (0,3 s) im Betrieb: Der Arm hält, und es geht ohne Person weiter. Alle anderen
+     Ausfallursachen prüft ablauf_halten.py.
+  8. Der Motorstrom fällt im Betrieb kurz aus (0,3 s). Nur dann fällt der Arm. Der Treiber will die Motoren von selbst
+     wieder freigeben, der Wächter sperrt das (A4). Bei der neuen Freigabe hat der Treiber noch den alten Sollwinkel. Der
+     Wächter gibt ihn ohne Moment weiter, bis der Bahnregler läuft, und der hält die gemessene Stellung: Der Arm bleibt
+     hängen (A4). joint_states meldet die Gelenkwinkel wieder.
+  9. Fällt der Bus so lange aus, dass der Treiber aufgibt, hält der Arm weiter.
+ 10. Kommt der Bus zurück, hält ihn der Wächter, bis eine Person neu freigibt. Der Arm bleibt dabei oben. Mit Board
+     dasselbe, wenn jemand das USB-Kabel zieht und wieder einsteckt.
  11. Der Motorstrom fällt bei gehobenem Arm kurz aus (0,15 s): J2 zählt danach in der falschen Motorumdrehung und
      meldet am hängenden Arm -72°. Der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm aus- und
      wieder eingeschaltet ist. Zählen die Motoren wie ab Werk von 0 bis 360°, verweigert er auch dann (A4).
  12. Eine zu schwere Last (3 kg) in Bereit: J4 gibt an seiner Momentgrenze nach, kein Motor gibt mehr als seine
-     Grenze (A4). Eine Person schaltet ab.
- 13. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand) endet im Halt.
+     Grenze (A4). Eine Person schaltet ab, der Arm senkt sich, dann gehen die Motoren aus.
+ 13. Ein Sollwert hinter der Grenze des Treibers (J1 nach +20°, Grenze +10° und 3° Abstand): Der Treiber gibt auf, der
+     Arm hält.
  14. Danach scheitert jede neue Freigabe, weil der Treiber den abgelehnten Sollwert behält. Erst ein Neustart
-     der Steuerung hilft. Der Arm bleibt dabei aus.
+     der Steuerung hilft. Der Arm hält dabei weiter, und eine Person kann ihn absenken.
 
 Im Gleichtakt (Vorgabe der Startdatei) wartet das Skript in Simulationszeit, Fahrten und Aussetzer
 dauern dann in der Simulation immer gleich lang, auch auf einem ausgelasteten Rechner.
@@ -148,47 +150,69 @@ class Check(Node):
         return (self.waechter or {}).get('gesperrt', 0)
 
 
-def interruption(c, service, seconds, what):
-    """Ein kurzer Aussetzer im Betrieb. Erwartet: Halt, Fehler, keine Wiederfreigabe ohne Person."""
+def stage(c):
+    return (c.waechter or {}).get('zustand')
+
+
+def gap(c, seconds=0.3):
+    """Ein kurzer Aussetzer am Bus. Erwartet: Der Arm hält, und es geht von selbst weiter."""
+    c.wait(1.0)
+    before, enables = c.q_true(), c.counted(['enable'])
+    c.call(SetBool, 'sim/bus', SetBool.Request(data=False))
+    c.wait(seconds)
+    c.call(SetBool, 'sim/bus', SetBool.Request(data=True))
+    c.wait(2.0)
+    moved = max(abs(a - b) for a, b in zip(c.q_true(), before))
+    c.ok(moved < 0.5 and c.modes() == [2] * 6, 'der Arm hält, alle Motoren bleiben in Run', f'{moved:.2f} Grad, {c.modes()}')
+    c.ok(c.hardware_state() == 'active' and stage(c) == 'geregelt' and c.counted(['enable']) == enables,
+         'es geht von selbst weiter', str(stage(c)))
+
+
+def power_dip(c, seconds):
+    """Ein kurzer Stromausfall im Betrieb. Erwartet: Der Arm fällt, Fehler, keine Wiederfreigabe ohne Person."""
     c.wait(1.0)
     enables = c.counted(['enable'])
     blocked = c.blocked()
     c.ok(c.hardware_state() == 'active' and c.modes() == [2] * 6, 'vorher: Hardware aktiv, alle Motoren in Run')
-    c.call(SetBool, service, SetBool.Request(data=False))
+    c.call(SetBool, 'sim/strom', SetBool.Request(data=False))
     c.wait(seconds)
-    c.call(SetBool, service, SetBool.Request(data=True))
+    c.call(SetBool, 'sim/strom', SetBool.Request(data=True))
     c.wait(2.0)
-    c.ok(c.modes() == [0] * 6, f'nach dem {what} sind alle Motoren in Reset', str(c.modes()))
+    c.ok(c.modes() == [0] * 6, 'nach dem Stromausfall sind alle Motoren in Reset', str(c.modes()))
     state = c.hardware_state()
     c.ok(state != 'active', 'der Treiber hat aufgegeben und einen Fehler gemeldet', state)
     c.ok(c.blocked() > blocked, 'der Wächter hat die Wiederfreigabe des Treibers gesperrt',
          f'{c.blocked() - blocked} Freigabebefehle gesperrt')
     c.ok(c.counted(['enable']) == enables, 'kein Freigabebefehl kam bei einem Motor an')
     c.wait(3.0)
-    c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
+    c.ok(c.modes() == [0] * 6 and stage(c) == 'aus', 'die Motoren bleiben in Reset, der Wächter hat es bemerkt',
+         f"{c.modes()}, {c.waechter['grund']}")
     q = c.q_true()
-    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gefallen', fmt(q))
 
 
 def outage(c, service, what, seconds=8.0):
-    """Ein langer Ausfall im Betrieb. Danach gibt niemand von selbst wieder frei."""
-    hw, ctrl = c.release()
-    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
-    reports_again(c)
-    enables_before = c.counted(['enable'])
+    """Der Weg zu den Motoren fällt lange aus. Der Arm hält, auch danach und auch bei der neuen Freigabe."""
+    before, enables = c.q_true(), c.counted(['enable'])
+
+    def moved():
+        return max(abs(a - b) for a, b in zip(c.q_true(), before))
     c.call(SetBool, service, SetBool.Request(data=False))
     c.wait(seconds)
-    q = c.q_true()
-    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset gegangen', str(c.modes()))
-    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm ist in die Hängestellung gesackt', fmt(q))
+    c.ok(c.modes() == [2] * 6 and moved() < 0.5, 'der Arm hält von selbst, alle Motoren bleiben in Run', f'{moved():.2f} Grad')
     state = c.hardware_state()
-    c.ok(state != 'active', 'der Treiber ist nicht mehr aktiv', state)
+    c.ok(state != 'active' and stage(c) == 'haelt', 'der Treiber hat aufgegeben, der Wächter nicht',
+         f"{state}, {c.waechter['grund']}")
 
     print(f'10. {what} ist wieder da')
     c.call(SetBool, service, SetBool.Request(data=True))
     c.wait(4.0)
-    c.ok(c.modes() == [0] * 6, 'die Motoren bleiben in Reset', str(c.modes()))
-    c.ok(c.counted(['enable']) == enables_before, 'niemand hat von selbst neu freigegeben')
+    c.ok(stage(c) == 'haelt' and moved() < 0.5, 'der Wächter hält, bis eine Person entscheidet', f'{moved():.2f} Grad')
+    hw, ctrl = c.release()
+    c.ok(hw and ctrl and stage(c) == 'geregelt', 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv', str(stage(c)))
+    c.ok(moved() < 2.5 and c.modes() == [2] * 6, 'der Arm blieb dabei oben', f'{moved():.2f} Grad')
+    c.ok(c.counted(['enable']) == enables, 'kein Motor bekam dafür einen neuen Freigabebefehl')
+    reports_again(c)
 
 
 def reports_again(c):
@@ -199,22 +223,31 @@ def reports_again(c):
          'keine Nachricht' if c.states is None else fmt(c.q_seen()))
 
 
-def shared_memory():
-    """Programme des Arms: alle, die am gemeinsamen Speicher von Fast DDS, und ob ihre Umgebung das verlangt."""
-    programs, users, asked = [], [], False
+def arm_programs():
+    """Alle laufenden Programme des Arms in dieser Domäne: (Name, Ordner in /proc, Umgebung)."""
     for folder in Path('/proc').glob('[0-9]*'):
         try:
             names = [Path(a).name for a in (folder / 'cmdline').read_text(errors='replace').split('\0')[:2]]
             env = dict(e.split('=', 1) for e in (folder / 'environ').read_text(errors='replace').split('\0') if '=' in e)
-            maps = (folder / 'maps').read_text(errors='replace')
         except OSError:                                                      # beendet oder fremd
             continue
         name = next((n for n in names if n in PROGRAMS), None)
         if name and env.get('ROS_DOMAIN_ID', '0') == os.environ.get('ROS_DOMAIN_ID', '0'):
-            programs.append(name)
-            if '/fastrtps_' in maps or '/fastdds_' in maps:
-                users.append(name)
-                asked |= env.get(netz.SCHALTER) == 'offen'
+            yield name, folder, env
+
+
+def shared_memory():
+    """Programme des Arms: alle, die am gemeinsamen Speicher von Fast DDS, und ob ihre Umgebung das verlangt."""
+    programs, users, asked = [], [], False
+    for name, folder, env in arm_programs():
+        try:
+            maps = (folder / 'maps').read_text(errors='replace')
+        except OSError:
+            continue
+        programs.append(name)
+        if '/fastrtps_' in maps or '/fastdds_' in maps:
+            users.append(name)
+            asked |= env.get(netz.SCHALTER) == 'offen'
     return programs, users, asked
 
 
@@ -229,8 +262,8 @@ def heard_from_outside(c, timeout=0.0):
 def nothing_destroyed(c, erlaubt=0):
     """Mit Board: Es verliert, was der Rechner sendet, während es eine Antwort weitergibt (gemessen am 24.12.2026).
 
-    Schweigen die Motoren, wartet die Brücke nur kurz. Melden sie sich wieder, darf es einzelne treffen: Sie sind dann in
-    Reset, und freigeben muss eine Person."""
+    Schweigen die Motoren, wartet die Brücke nur kurz. Melden sie sich wieder, darf es einzelne treffen, der nächste
+    Sollwert kommt 10 ms später."""
     if c.bruecke:
         c.wait(1.0)
         c.ok(c.zustand['usb_board']['zerstoert'] <= erlaubt, 'das Board hat keine Nachricht zerstört' if not erlaubt else
@@ -400,9 +433,10 @@ def main():
     nothing_destroyed(c)
 
     print('7. Kurzer Aussetzer am Bus im Betrieb, 0,3 s')
-    interruption(c, 'sim/bus', 0.3, 'Aussetzer')
+    gap(c)
 
     print('8. Kurzer Ausfall des Motorstroms im Betrieb, 0,3 s')
+    power_dip(c, 0.3)
     hanging, jumps = c.q_true(), c.waechter['ohne_moment']
     hw, ctrl = c.release()
     c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
@@ -413,9 +447,9 @@ def main():
          f"{c.waechter['ohne_moment'] - jumps} Sollwerte ohne Moment")
     c.ok(c.waechter['ohne_moment_bis_regler'] is False, 'seit der Bahnregler läuft, gehen die Sollwerte wieder durch')
     reports_again(c)
-    interruption(c, 'sim/strom', 0.3, 'Stromausfall')
 
     print('9. Bus fällt länger aus')
+    drive_to_bereit(c)
     outage(c, 'sim/bus', 'Der Bus')
     if c.bruecke:
         print('9. Jemand zieht im Betrieb das USB-Kabel')
@@ -423,8 +457,6 @@ def main():
         c.ok(c.bruecke['verbunden'], 'die Brücke hat das Board von selbst wiedergefunden')
 
     print('11. Motorstrom fällt bei gehobenem Arm 0,15 s aus')
-    hw, ctrl = c.release()
-    c.ok(hw and ctrl, 'eine Person gibt neu frei, Hardware und Bahnregler sind aktiv')
     drive_to_bereit(c, GEHOBEN)
     c.ok(c.q_true()[1] > 80.0, 'J2 ist gehoben', fmt(c.q_true()))
     power_cycle(c, off=0.15)
@@ -462,10 +494,11 @@ def main():
     c.ok(all(e <= g + 0.05 for e, g in zip(strongest, at_joint)), 'kein Motor gab mehr als seine Momentgrenze',
          f'höchstens {fmt(strongest)} Nm am Gelenk')
     c.ok(c.modes() == [2] * 6, 'alle Motoren bleiben in Run', str(c.modes()))
-    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=False), timeout=30.0)
+    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=False), timeout=60.0)
     c.payload.publish(Float64(data=0.0))
     c.wait(4.0)
-    c.ok(result.success and c.modes() == [0] * 6, 'eine Person schaltet ab, alle Motoren in Reset', result.message)
+    c.ok(result.success and c.modes() == [0] * 6, 'eine Person schaltet ab, der Arm geht nach unten, die Motoren aus',
+         result.message)
     q = c.q_true()
     c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'ohne Last hängt der Arm', fmt(q))
 
@@ -487,9 +520,11 @@ def main():
     c.ok(highest < 13.5, 'J1 kam nicht über die Grenze des Treibers', f'höchstens {highest:.1f} Grad')
     state = c.hardware_state()
     c.ok(state != 'active', 'der Treiber hat den Sollwert abgelehnt und einen Fehler gemeldet', state)
-    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset', str(c.modes()))
+    held = c.q_true()
     c.wait(2.0)
-    c.ok(c.counted(['enable']) == enables and c.modes() == [0] * 6, 'niemand hat von selbst neu freigegeben')
+    c.ok(stage(c) == 'haelt' and c.modes() == [2] * 6 and max(abs(a - b) for a, b in zip(c.q_true(), held)) < 0.5,
+         'der Wächter hält den Arm dort', f'{fmt(c.q_true())}, {c.modes()}')
+    c.ok(c.counted(['enable']) == enables, 'niemand hat von selbst neu freigegeben')
 
     print('14. Neue Freigabe nach dem abgelehnten Sollwert')
     result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=True), timeout=30.0)
@@ -497,9 +532,13 @@ def main():
     c.ok(not result.success and c.hardware_state() != 'active',
          'sie scheitert: der Treiber behält den abgelehnten Sollwert, erst ein Neustart der Steuerung hilft',
          result.message)
-    c.ok(c.modes() == [0] * 6, 'alle Motoren sind in Reset', str(c.modes()))
+    c.ok(stage(c) == 'haelt' and c.modes() == [2] * 6 and max(abs(a - b) for a, b in zip(c.q_true(), held)) < 0.5,
+         'der Arm hält dabei weiter', str(c.modes()))
+    result = c.call(SetBool, 'arm/freigeben', SetBool.Request(data=False), timeout=60.0)
+    c.wait(1.0)
+    c.ok(result.success and c.modes() == [0] * 6, 'eine Person senkt ihn ab, die Motoren sind aus', result.message)
     q = c.q_true()
-    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm hängt weiter', fmt(q))
+    c.ok(abs(q[1]) < 12 and abs(q[3]) < 8, 'der Arm hängt', fmt(q))
 
     nothing_destroyed(c, erlaubt=5)
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')

@@ -250,6 +250,45 @@ def test_a_silent_motor_does_not_hold_up_the_others():
     assert b.STUMM_FRIST + b.ANTWORT_FRIST <= takt() < 0.1
 
 
+def test_after_a_gap_the_set_points_are_led_there_gently():
+    """0,3 s ohne Bus mitten in einer Fahrt mit 0,5 rad/s: Der Bahnregler ist 0,15 rad voraus, der Arm steht."""
+    anschluss, uhr = Mitschrift(), [10.0]
+    bruecke = b.Bruecke(lambda: anschluss, lambda *_: None, nur_lesen=False, uhr=lambda: uhr[0],
+                        uebersetzung={1: 1.0, 2: 5.0})
+    bruecke.empfangen(0)
+
+    def takt(gelenk, antwortet=True, betrieb=p.MODE_RUN):
+        """Ein Reglertakt für beide Motoren. Liefert die Winkel am Gelenk, die zum Board gingen."""
+        uhr[0] += 0.01
+        for motor, mal in ((1, 1.0), (2, 5.0)):
+            bruecke.senden(p.make_motion(motor, RS02, gelenk * mal, 0.0, 0.0, 150.0, 2.0))
+        jetzt, bruecke.schlange = [bruecke._heranfuehren(r) for r in bruecke.schlange], []
+        if antwortet:
+            bruecke.offen = [1, 2]
+            anschluss.antworten = b''.join(usb_board.pack(p.make_feedback(m, HOST, RS02, betrieb, 0, 0, 0, 0, 25.0))
+                                           for m in (1, 2))
+            bruecke.empfangen(0)
+        return [p.decode_motion(r, RS02).position / mal for r, mal in zip(jetzt, (1.0, 5.0))]
+    q = 0.0
+    for _ in range(50):                                         # im Betrieb ändert die Brücke nichts
+        q += 0.005
+        assert takt(q) == pytest.approx([q, q], abs=3e-4)
+    assert bruecke.gebremst == 0
+    stand = q
+    for _ in range(30):
+        q += 0.005
+        takt(q, antwortet=False)
+    weg = [takt(q := q + 0.005) for _ in range(80)]
+    assert weg[0] == pytest.approx([stand + b.TEMPO * b.LUECKE] * 2, abs=1e-3)
+    for davor, danach in zip(weg, weg[1:]):
+        assert all(0.0 < d - v <= b.TEMPO * 0.01 + 1e-3 for v, d in zip(davor, danach))
+    assert weg[-1] == pytest.approx([q, q], abs=3e-4) and bruecke.gebremst > 40, 'und holt ihn ein'
+    takt(q, betrieb=p.MODE_RESET)                               # aus: Danach zählt der alte Sollwert nicht mehr
+    assert takt(0.0) == pytest.approx([0.0, 0.0], abs=3e-4)
+    ohne_kraft = p.make_motion(1, RS02, 3.0, 0.0, 0.0, 0.0, 1.0)
+    assert bruecke._heranfuehren(ohne_kraft) is ohne_kraft
+
+
 def test_a_blocked_board_is_dropped_and_opened_again():
     anschluesse = [Mitschrift(fehler=True), Mitschrift()]
     vorrat = list(anschluesse)

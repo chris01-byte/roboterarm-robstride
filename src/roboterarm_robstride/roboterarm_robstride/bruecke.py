@@ -5,9 +5,13 @@ docs/motormessung.md). Was in dieser Zeit ankommt, ist weg, oder das Board setzt
 Deshalb gehen höchstens zwei Rahmen am Stück hinaus, und erst nach beiden Antworten die nächsten. Zwei sind ganz am Board,
 bevor die erste Antwort dort sein kann: Dazwischen liegen Frage und Antwort auf dem CAN-Bus.
 
+Nach einer Lücke springt kein Motor: Fällt der Bus mitten in einer Fahrt kurz aus, laufen die Sollwerte des Bahnreglers
+weiter, der Arm steht aber. Die Brücke weiß, welchen Sollwert ein Motor zuletzt bestätigt hat, und führt ihn von dort mit
+höchstens TEMPO an den neuen heran. Die Bahnplanung bleibt darunter, im Betrieb ändert die Brücke deshalb nichts.
+
 Was warten muss, veraltet nicht: Ein neuer Sollwert ersetzt den wartenden für denselben Motor, ein Halt löscht ihn. Reißt
-die Verbindung ab, ist alles Wartende weg, und die Brücke sucht das Board jede Sekunde neu. Freigeben kann danach wie
-immer nur eine Person, dafür sorgt der Wächter.
+die Verbindung ab, ist alles Wartende weg, und die Brücke sucht das Board jede Sekunde neu. Die Motoren halten solange von
+selbst ihren letzten Sollwert.
 """
 import statistics
 import threading
@@ -24,15 +28,18 @@ ANTWORT_FRIST = 0.01    # so lange wartet die Brücke höchstens auf die Antwort
 STUMM_FRIST = 0.002     # und so lange auf einen Motor, der zuletzt schwieg, damit er die anderen nicht aufhält
 WARTEN_MAX = 60         # so viele Rahmen dürfen höchstens warten
 NEU_SUCHEN = 1.0        # Abstand zwischen zwei Versuchen, das Board zu öffnen, s
+TEMPO = 0.8             # schneller führt kein Sollwert ein Gelenk, rad/s. Die Bahnplanung bleibt unter 0,5
+LUECKE = 0.015          # für so viel Zeit auf einmal darf ein Sollwert nach einer Lücke höchstens aufholen, s
 
 
 class Bruecke:
     """Drei Threads: senden() ruft, wer etwas zu schicken hat. weitergeben() und empfangen() laufen je in einer Schleife.
     Öffnen und Schließen macht nur empfangen()."""
 
-    def __init__(self, oeffnen, melden, nur_lesen=True, uhr=time.monotonic):
+    def __init__(self, oeffnen, melden, nur_lesen=True, uhr=time.monotonic, uebersetzung=None):
         """oeffnen: liefert einen Anschluss oder wirft AnschlussFehler. melden(text, gut): für die Person.
-        nur_lesen: Nur Leseanfragen gehen zu den Motoren, egal, wer etwas anderes schickt."""
+        nur_lesen: Nur Leseanfragen gehen zu den Motoren, egal, wer etwas anderes schickt. uebersetzung: {Motor: so viel
+        schneller als sein Gelenk dreht er}, ohne sie bremst die Brücke keinen Sollwert."""
         self.oeffnen, self.melden, self.nur_lesen, self.uhr = oeffnen, melden, nur_lesen, uhr
         self.naechster_versuch = float('-inf')
         self.letzter_fehler = None
@@ -45,6 +52,10 @@ class Bruecke:
         self.schlange = []                              # was noch zum Board muss
         self.offen = []                                 # Motoren, deren Antwort noch aussteht
         self.stumm = set()                              # Motoren, die zuletzt nicht antworteten
+        self.uebersetzung = uebersetzung or {}
+        self.unterwegs = {}                             # {Motor: Winkel des Sollwerts, der gerade hinausging}, roh
+        self.bestaetigt = {}                            # {Motor: (wann, Winkel des letzten beantworteten Sollwerts, roh)}
+        self.gebremst = 0                               # Sollwerte, die zu weit weg waren
         self.hinaus = 0.0                               # wann die letzten Rahmen hinausgingen
         self.gesendet = self.empfangen_ = self.verworfen = self.ersetzt = self.ohne_antwort = 0
         self.antwort_ms = deque(maxlen=600)             # Senden bis Antwort, etwa die letzte Sekunde
@@ -81,7 +92,8 @@ class Bruecke:
         with self.neues:
             if not self.neues.wait_for(lambda: self.schlange, frist):
                 return False
-            jetzt, self.schlange = self.schlange[:AM_STUECK], self.schlange[AM_STUECK:]
+            jetzt = [self._heranfuehren(r) for r in self.schlange[:AM_STUECK]]
+            self.schlange = self.schlange[AM_STUECK:]
             try:
                 self.anschluss.senden(b''.join(usb_board.pack(r) for r in jetzt))
             except AnschlussFehler as fehler:
@@ -95,6 +107,21 @@ class Bruecke:
             self.stumm.update(self.offen)
             self.offen = []
         return True
+
+    def _heranfuehren(self, rahmen):
+        """Der Sollwert, aber nicht weiter vom zuletzt bestätigten weg, als das Gelenk mit TEMPO kommt."""
+        if not p.holds_position(rahmen):
+            return rahmen
+        m, winkel = rahmen.destination, int.from_bytes(rahmen.data[:2], 'big')
+        if m in self.bestaetigt and m in self.uebersetzung:
+            wann, alt = self.bestaetigt[m]
+            weit = int(TEMPO * self.uebersetzung[m] * min(self.uhr() - wann, LUECKE) / p.POSITION_STEP) + 1
+            if abs(winkel - alt) > weit:
+                self.gebremst += 1
+                winkel = alt + (weit if winkel > alt else -weit)
+                rahmen = p.Frame(rahmen.can_id, winkel.to_bytes(2, 'big') + rahmen.data[2:])
+        self.unterwegs[m] = winkel
+        return rahmen
 
     def _bleibt(self):
         """Wie lange auf die offenen Antworten noch zu warten ist, s."""
@@ -128,10 +155,16 @@ class Bruecke:
             with self.neues:
                 self.empfangen_ += len(rahmen)
                 for r in rahmen:
-                    self.stumm.discard(r.area & 0xFF)
-                    if r.area & 0xFF in self.offen:
-                        self.offen.remove(r.area & 0xFF)
+                    m = r.area & 0xFF
+                    self.stumm.discard(m)
+                    if m in self.offen:
+                        self.offen.remove(m)
                         self.antwort_ms.append(1000.0 * (self.uhr() - self.hinaus))
+                        if r.type == p.TYPE_FEEDBACK and m in self.unterwegs:
+                            if (r.area >> 14) & 0x03 == p.MODE_RUN:
+                                self.bestaetigt[m] = (self.uhr(), self.unterwegs.pop(m))
+                            else:                       # er hält nicht, der nächste Sollwert fängt neu an
+                                self.bestaetigt.pop(m, None)
                 self.neues.notify_all()
         return rahmen
 
@@ -168,5 +201,6 @@ class Bruecke:
             return {'verbunden': self.anschluss is not None and not self.kaputt, 'nur_lesen': self.nur_lesen,
                     'einwand': self.einwand, 'gesendet': self.gesendet, 'empfangen': self.empfangen_,
                     'verworfen': self.verworfen, 'ersetzt': self.ersetzt, 'ohne_antwort': self.ohne_antwort,
+                    'gebremst': self.gebremst,
                     'antwort_ms': {'median': round(statistics.median(zeiten), 2), 'max': round(max(zeiten), 2)}
                     if zeiten else None}

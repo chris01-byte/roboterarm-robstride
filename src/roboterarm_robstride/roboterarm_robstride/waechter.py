@@ -1,30 +1,49 @@
-"""Wächter für Freigabebefehle an die Motoren und Grenzen im Motor (A4). Ohne ROS.
+"""Wächter zwischen Treiber und Bus: Der Arm fällt nur, wenn ihm der Strom fehlt (A4). Ohne ROS.
 
-Der Treiber robstride_ros2 gibt einen Motor, der im Betrieb Run verlässt, von selbst wieder frei
-("Run-mode recovery"). Abschalten lässt sich das nicht: Den ersten Freigabebefehl schickt er sofort,
-bevor er seine Zeitgrenze prüft. Das widerspricht der Regel, dass nur eine anwesende Person freigibt.
+Oberste Regel (Entscheidung vom 24.12.2026): Kein Aussetzer an Bus, Adapter oder Programmen lässt den Arm fallen. Er hält
+seine Stellung oder senkt sich langsam ab. Loslassen braucht einen Grund, halten nicht. Dafür sorgen zwei Dinge:
 
-Der Wächter steht deshalb zwischen Treiber und Bus. Alles geht unverändert durch, nur Freigabebefehle
-(Typ 3) nicht: Die lässt er nur durch, solange eine Person die Hardware freigibt (das Fenster). Kommt
-ein Freigabebefehl außerhalb, kommt er nie am Motor an. Stattdessen hält der Wächter alle Motoren an.
-Der Treiber erreicht dann Run nicht wieder, gibt nach seiner Zeitgrenze auf und meldet einen Fehler.
+  Im Motor     Seine Überwachung (canTimeout) ist aus. Hört er nichts mehr, hält er von selbst seinen letzten Sollwert,
+               egal ob Kabel, Adapter, Rechner oder ein Programm ausfällt, auch dieser Wächter. Das stellt nur der
+               Wächter ein. Den Wert des Treibers, der eine Überwachung verlangt, gibt er nicht weiter (antwort).
+  Hier         Der Treiber robstride_ros2 schaltet bei jedem Fehler alle Motoren ab. Hält ein Motor den Arm, lässt der
+               Wächter keinen Befehl durch, der ihm die Kraft nähme: keinen Halt, keinen Sollwert ohne Lageregelung,
+               keine neue Betriebsart. Stattdessen hält er selbst, bis eine Person entscheidet.
 
-Dazu:
-  Moment       Bevor sich das Fenster öffnet, schreibt der Wächter jedem Motor seine Momentgrenze
-               (limit_torque) und liest sie zurück. Fehlt eine Bestätigung, gibt er nicht frei.
-  Ohne Moment  Nach einem Hardwarefehler behält der Treiber den alten Sollwinkel und schickt ihn nach der
-               nächsten Freigabe sofort wieder, mit dem Moment bis zur Grenze. Der Wächter gibt deshalb ab
-               jeder Freigabe alle Sollwerte ohne Moment weiter (Lageverstärkung und Vorsteuerung 0, die
-               Dämpfung bleibt), bis der Bahnregler läuft. Der hält beim Einschalten die gemessene Stellung.
-               So bleibt der Arm im Zustand „Freigegeben“ hängen, wie es der Vertrag verlangt.
-  Winkel       Vor jeder Freigabe prüft er, ob die Winkel der Motoren glaubwürdig sind, siehe winkel_einwand.
+Dazu die Regel, dass nur eine anwesende Person freigibt. Der Treiber gibt einen Motor, der Run verlässt, von selbst wieder
+frei ("Run-mode recovery"), und das lässt sich nicht abschalten. Freigabebefehle (Typ 3) gehen deshalb nur durch, solange
+eine Person die Hardware freigibt (das Fenster).
+
+Stufen:
+  unklar     nach dem Start des Wächters: Vielleicht halten Motoren noch von vorher. Wie halten, bis er es weiß.
+  aus        kein Motor hält, der Arm hängt oder liegt auf. Sollwerte gehen nur ohne Moment weiter.
+  frei       in Run, aber ohne Moment, bis der Bahnregler läuft. Nach einem Fehler behält der Treiber den alten
+             Sollwinkel und schickte ihn nach der nächsten Freigabe sofort wieder. Deshalb gehen Sollwerte so lange ohne
+             Lageverstärkung und Vorsteuerung weiter, nur die Dämpfung bleibt.
+  geregelt   die Sollwerte des Treibers gehen durch.
+  pause      es kommen keine Sollwerte mit Lageregelung mehr, weil der Treiber hängt oder der Bahnregler aus ist. Der
+             Wächter hält den letzten. Kommen wieder welche, geht es ohne Person weiter: Kein Motor hat losgelassen.
+  haelt      ein Fehler. Der Wächter hält, bis eine Person neu freigibt (weiter ab dieser Stellung) oder abschaltet.
+  senkt      eine Person schaltet ab, oder ein Motor wird zu heiß: langsam nach unten, dann aus (absenken.py).
+
+Vor jeder Freigabe schreibt er jedem Motor Momentgrenze und Überwachung und liest beides zurück. Fehlt eine Bestätigung,
+gibt er nicht frei. Außerdem prüft er, ob die Winkel der Motoren glaubwürdig sind (winkel_einwand).
 """
 import math
 import time
 from dataclasses import dataclass
 
 from . import protocol as p
+from .absenken import Absenken
 
+UNKLAR, AUS, FREI, GEREGELT, PAUSE, HAELT, SENKT = 'unklar', 'aus', 'frei', 'geregelt', 'pause', 'haelt', 'senkt'
+OHNE_KRAFT = (AUS, FREI)    # In jeder anderen Stufe könnte ein Motor den Arm gerade halten
+STILLE = 0.5                # so lange dürfen Sollwerte ausbleiben, bevor der Wächter selbst hält, s. Eilig ist es nicht:
+                            # Die Motoren halten auch ohne ihn
+AKTUELL = 0.5               # so alt darf eine Rückmeldung sein, die noch etwas über den Motor sagt, s
+ANHALTEN = 1.0              # so lange wiederholt er am Ende den Halt, bis jeder Motor ihn bestätigt, s
+BUS_WEG = 3.0               # antwortet beim Absenken so lange niemand, hält der Wächter dort, s. Sonst senkte sich der Arm
+                            # unerwartet weiter, wenn viel später jemand das Kabel wieder einsteckt
 
 @dataclass(frozen=True)
 class Sperre:
@@ -38,6 +57,15 @@ def momentgrenzen_rahmen(grenzen, host):
     for motor, wert in sorted(grenzen.items()):
         out += [p.make_write_param(motor, host, p.PARAM_LIMIT_TORQUE, wert),
                 p.make_read_param(motor, host, p.PARAM_LIMIT_TORQUE)]
+    return out
+
+
+def ueberwachung_rahmen(motoren, host, takte=0):
+    """Schreib- und Lesebefehl für die Überwachung (canTimeout). 0 ist aus: Ohne Bus hält der Motor."""
+    out = []
+    for motor in sorted(motoren):
+        out += [p.make_write_param(motor, host, p.PARAM_CAN_TIMEOUT, takte),
+                p.make_read_param(motor, host, p.PARAM_CAN_TIMEOUT)]
     return out
 
 
@@ -105,76 +133,262 @@ def winkel_einwand(joints, winkel, stromlos, davor=None, ruhe=math.radians(2.0))
 
 
 class Waechter:
-    def __init__(self, motor_ids, clock=time.monotonic, fenster_max_s=15.0, stopp_pause_s=0.1, profile=None):
-        """motor_ids: alle Motoren am Bus. fenster_max_s: so lange bleibt ein Fenster höchstens offen,
-        auch wenn das Schließen ausbleibt. stopp_pause_s: so oft hält der Wächter höchstens alle an.
-        profile: {Motor: Profil} zum Lesen der Sollwerte; ohne prüft er keine Sollwerte."""
-        if not motor_ids:
+    def __init__(self, cfg, clock=time.monotonic, fenster_max_s=15.0, stopp_pause_s=0.1, stufe=AUS):
+        """cfg: ArmConfig, alle Motoren am Bus. fenster_max_s: so lange bleibt ein Fenster höchstens offen, auch wenn das
+        Schließen ausbleibt. stopp_pause_s: so oft hält der Wächter einen kraftlosen Arm höchstens an."""
+        if not cfg.joints:
             raise ValueError('ohne Motoren gibt es nichts zu bewachen')
-        self.motor_ids = tuple(sorted(set(motor_ids)))
+        self.cfg = cfg
+        self.gelenke = {j.can_id: j for j in cfg.joints}
         self.clock = clock
         self.fenster_max_s = fenster_max_s
         self.stopp_pause_s = stopp_pause_s
-        self.profile = profile or {}
+        self.stufe, self.grund = stufe, None
+        self.uebergabe = False                  # im Halten: Eine Person hat neu freigegeben, der Bahnregler darf übernehmen
+        self.soll = {}                          # {Motor: letzter Sollwert mit Lageregelung}, das hält der Wächter
+        self.lage = {}                          # {Motor: (Zeit, Rückmeldung)}, nur solange er zuhört
+        self.temperatur = {}                    # {Motor: °C}
+        self.absenkung = None
+        self._zuletzt = float('-inf')           # wann der letzte Sollwert durchging
         self._fenster_bis = None
         self._letzter_stopp = None
-        self.ohne_moment_bis_regler = False     # ab der Freigabe, bis der Bahnregler läuft
+        self._anhalten_seit = None              # am Ende: den Halt wiederholen, bis alle ihn bestätigen
+        self.nicht_bestaetigt = []              # Motoren, die das beim letzten Mal nicht taten
+        self._regler_da = False                 # der Bahnregler läuft, sein erster Sollwert übernimmt
+        self._treiber_takte = {}                # {Motor: Überwachung, die der Treiber einstellen wollte}
         self.durchgelassen = 0
         self.sperren = []
+        self.aufgehalten = 0                    # Befehle des Treibers, die einem haltenden Motor die Kraft genommen hätten
         self.ohne_moment = 0                    # Sollwerte mit Lageverstärkung, die ohne Moment weitergingen
         self.momentgrenzen = None               # zuletzt bestätigt: {Motor: Nm}
+
+    # ---- Freigabe durch eine Person ----------------------------------------------------------------------------------
 
     @property
     def fenster_offen(self):
         return self._fenster_bis is not None and self.clock() < self._fenster_bis
 
-    def oeffnen(self):
-        """Eine anwesende Person gibt die Hardware frei: Freigabebefehle dürfen durch. Bis der Bahnregler
-        läuft, bekommen die Sollwerte kein Moment."""
-        self._fenster_bis = self.clock() + self.fenster_max_s
-        self.ohne_moment_bis_regler = True
+    @property
+    def wartet_auf_regler(self):
+        return self.stufe == FREI or self.stufe == HAELT and self.uebergabe
 
-    def schliessen(self):
+    def oeffnen(self):
+        """Eine anwesende Person gibt die Hardware frei: Freigabebefehle dürfen durch. Hält der Wächter den Arm gerade,
+        hält er ihn weiter, bis der Bahnregler läuft. Sonst bekommen die Sollwerte bis dahin kein Moment."""
+        self._fenster_bis = self.clock() + self.fenster_max_s
+        self._anhalten_seit, self._regler_da = None, False
+        self.temperatur.clear()                 # die alten Werte sagen nichts mehr
+        if self.stufe in OHNE_KRAFT:
+            self.stufe, self.grund = FREI, None
+            self.soll.clear()
+        elif self.stufe == HAELT:
+            self.uebergabe = True
+
+    def schliessen(self, gelungen=True):
         self._fenster_bis = None
+        if not gelungen:
+            self.uebergabe = False
+            if self.stufe == FREI:
+                self.stufe = AUS
 
     def regler_laeuft(self):
-        """Der Bahnregler ist eingeschaltet und gibt die gemessene Stellung vor: Sollwerte gehen wieder durch."""
-        self.ohne_moment_bis_regler = False
+        """Der Bahnregler ist eingeschaltet und gibt die gemessene Stellung vor: Ab dem nächsten gilt sein Sollwert."""
+        self._regler_da = self.wartet_auf_regler
+
+    # ---- vom Treiber zu den Motoren ----------------------------------------------------------------------------------
 
     def weiter(self, frame):
-        """Was für einen Rahmen des Treibers auf den Bus geht: er selbst, nichts, Halt an alle oder ein
-        Sollwert ohne Moment."""
-        if frame.type == p.TYPE_MOTION:
-            return [self._sollwert(frame)]
-        if frame.type != p.TYPE_ENABLE:
+        """Was für einen Rahmen des Treibers auf den Bus geht: er selbst, nichts, ein Halt an alle oder ein Sollwert ohne
+        Moment."""
+        art = frame.type
+        if art == p.TYPE_MOTION:
+            return self._sollwert(frame)
+        if art == p.TYPE_READ_PARAM or art == p.TYPE_GET_ID:
+            return [frame] if self.antwort(frame) is None else []
+        if art == p.TYPE_ENABLE:
+            return self._freigabebefehl(frame)
+        if art == p.TYPE_WRITE_PARAM and self._index(frame) == p.PARAM_CAN_TIMEOUT:
+            self._treiber_takte[frame.destination] = p.param_unpack(p.PARAM_CAN_TIMEOUT, frame.data[4:8])
+            return []
+        if self.stufe in OHNE_KRAFT:
+            if art == p.TYPE_STOP and self.stufe == FREI and not self.fenster_offen:
+                self.stufe = AUS
             return [frame]
+        self.aufgehalten += 1
+        if art == p.TYPE_STOP:
+            self.halten('Der Treiber hat aufgegeben und wollte alle Motoren abschalten.')
+        return []
+
+    def antwort(self, frame):
+        """Fragt der Treiber nach der Überwachung, antwortet der Wächter ihm selbst, was er eingestellt haben wollte. Der
+        Treiber startet sonst nicht, und im Motor bleibt sie aus. None: Diese Frage geht an den Motor."""
+        if frame.type != p.TYPE_READ_PARAM or self._index(frame) != p.PARAM_CAN_TIMEOUT or \
+                frame.destination not in self._treiber_takte:
+            return None
+        return p.make_param_reply(frame.destination, frame.area & 0xFF, p.PARAM_CAN_TIMEOUT,
+                                  self._treiber_takte[frame.destination])
+
+    @staticmethod
+    def _index(frame):
+        return int.from_bytes(frame.data[:2], 'little')
+
+    def _freigabebefehl(self, frame):
         if self.fenster_offen:
+            if self.stufe not in OHNE_KRAFT:
+                return []                       # er ist in Run und hält. Ein neuer Freigabebefehl nähme ihm kurz die Kraft
             self.durchgelassen += 1
             return [frame]
         now = self.clock()
         self.sperren.append(Sperre(now, frame.destination))
+        if self.stufe not in OHNE_KRAFT:
+            j = self.gelenke.get(frame.destination)
+            self.halten(f'{j.name if j else frame.destination} hat sich abgeschaltet. Die anderen halten.')
+            return []
         if self._letzter_stopp is not None and now - self._letzter_stopp < self.stopp_pause_s:
             return []
         self._letzter_stopp = now
-        host = frame.area & 0xFF                     # der Treiber als Absender: die Motoren antworten ihm
-        return [p.make_stop(m, host) for m in self.motor_ids]
+        return self._stopp(frame.area & 0xFF)   # der Treiber als Absender: die Motoren antworten ihm
+
+    def _stopp(self, host=None, motoren=None):
+        return [p.make_stop(m, self.cfg.host_id if host is None else host) for m in sorted(motoren or self.gelenke)]
 
     def _sollwert(self, frame):
-        profile = self.profile.get(frame.destination)
-        if profile is None or not self.ohne_moment_bis_regler:
-            return frame
-        m = p.decode_motion(frame, profile)
-        if m.kp <= 0.0 and abs(m.torque) < 0.01:
-            return frame                            # zieht ohnehin nicht (die Null liegt zwischen zwei Stufen)
+        haelt_lage = p.holds_position(frame)
+        if haelt_lage and self._regler_da and self.wartet_auf_regler:
+            self.stufe, self.uebergabe, self._regler_da = GEREGELT, False, False
+        if self.stufe in (GEREGELT, PAUSE):
+            if not haelt_lage:
+                self._pausieren('Der Bahnregler ist aus.')
+                return []
+            self.soll[frame.destination] = frame
+            self._zuletzt = self.clock()
+            self.stufe, self.grund = GEREGELT, None
+            return [frame]
+        if self.stufe not in OHNE_KRAFT:
+            return []
+        j = self.gelenke.get(frame.destination)
+        if j is None:
+            return []                           # ein Motor, den es an diesem Arm nicht gibt
+        m = p.decode_motion(frame, j.profile)
+        if not haelt_lage and abs(m.torque) < 0.01:
+            return [frame]                      # zieht ohnehin nicht (die Null liegt zwischen zwei Stufen)
         self.ohne_moment += 1
-        return p.make_motion(frame.destination, profile, m.position, 0.0, 0.0, 0.0, m.kd)
+        return [p.make_motion(frame.destination, j.profile, m.position, 0.0, 0.0, 0.0, m.kd)]
+
+    # ---- selbst halten und absenken ----------------------------------------------------------------------------------
+
+    def _pausieren(self, grund):
+        if self.stufe == GEREGELT:
+            self.stufe, self.grund = PAUSE, grund
+
+    def halten(self, grund):
+        """Ab jetzt hält der Wächter den Arm, bis eine Person entscheidet. Der erste Grund bleibt stehen."""
+        if self.stufe in (GEREGELT, PAUSE):
+            self.stufe, self.grund = HAELT, grund
+        self.uebergabe = False
+
+    def uebernehmen(self):
+        """Nach einem Neustart des Wächters: Halten Motoren noch von vorher, hält er sie ab jetzt. Sonst ist der Arm aus.
+        Ihre letzten Sollwerte kennt er nicht, sie ergeben sich aus Winkel und Moment."""
+        for m, (_, fb) in self.lage.items():
+            if fb.mode == p.MODE_RUN:
+                j = self.gelenke[m]
+                moment = min(max(fb.torque, -j.limit_torque), j.limit_torque)
+                self.soll[m] = p.make_motion(m, j.profile, fb.position + moment / j.kp, 0.0, 0.0, j.kp, j.kd)
+        if self.soll:
+            self.stufe, self.grund = HAELT, 'Der Wächter wurde neu gestartet, der Arm hält noch von vorher.'
+        else:
+            self._aus(None)
+
+    def senken(self, grund):
+        """Den Arm langsam nach unten führen, danach die Motoren aus. False: Es hält gar keiner."""
+        if self.stufe == SENKT:
+            return True
+        if self.stufe in OHNE_KRAFT or not self.soll:
+            return False
+        self.absenkung = Absenken(self.cfg.joints, self.soll, self._frisch(), self.cfg.lowering_speed)
+        self.stufe, self.grund, self.uebergabe = SENKT, grund, False
+        return True
+
+    def takt(self):
+        """100-mal in der Sekunde: was der Wächter selbst an die Motoren schickt."""
+        now = self.clock()
+        if self.stufe == GEREGELT and now - self._zuletzt > STILLE:
+            self._pausieren('Vom Treiber kommen keine Sollwerte.')
+        if self.stufe in (PAUSE, HAELT):
+            return [p.standing(self.soll[m]) for m in sorted(self.soll)]
+        if self.stufe == SENKT:
+            rahmen = self.absenkung.schritt(now, self.lage)
+            if self.absenkung.wartet > BUS_WEG and self.absenkung.fuehrt:
+                self.stufe, self.grund = HAELT, 'Beim Absenken fiel der Bus aus. Der Arm hält dort, wo er war.'
+                self.soll = {r.destination: r for r in rahmen}
+                return []
+            if not self.absenkung.fertig:
+                return rahmen
+            self._aus(f'Abgesenkt. {self.grund}')
+            self.anhalten()
+        if self._anhalten_seit is not None:
+            self.nicht_bestaetigt = [m for m in sorted(self.gelenke) if m not in self.lage or
+                                     self.lage[m][0] < self._anhalten_seit or self.lage[m][1].mode == p.MODE_RUN]
+            if self.nicht_bestaetigt and now - self._anhalten_seit < ANHALTEN:
+                return self._stopp(motoren=self.nicht_bestaetigt)
+            self._anhalten_seit = None
+        return []
+
+    def anhalten(self):
+        """Ein kraftloser Arm: jeden Motor in Reset schicken, bis er es bestätigt. Von selbst ginge keiner mehr aus."""
+        if self.stufe in OHNE_KRAFT:
+            self.stufe, self._anhalten_seit = AUS, self.clock()
+
+    @property
+    def haelt_an(self):
+        return self._anhalten_seit is not None
+
+    def _aus(self, grund):
+        self.stufe, self.grund, self.uebergabe, self._fenster_bis = AUS, grund, False, None
+        self.soll.clear()
+
+    # ---- von den Motoren ---------------------------------------------------------------------------------------------
+
+    @property
+    def hoert_zu(self):
+        """Braucht der Wächter gerade die Rückmeldungen der Motoren? Im Betrieb nicht, sie kosten nur Rechenzeit."""
+        return self.stufe in (PAUSE, HAELT, SENKT) or self._anhalten_seit is not None
+
+    def rueckmeldung(self, frame):
+        j = self.gelenke.get(frame.area & 0xFF)
+        fb = p.decode_feedback(frame, j.profile) if j else None
+        if fb:
+            self.lage[j.can_id] = (self.clock(), fb)
+            self.temperatur[j.can_id] = fb.temperature
+
+    def _frisch(self):
+        now = self.clock()
+        return {m: (t, fb) for m, (t, fb) in self.lage.items() if now - t <= AKTUELL}
+
+    def pruefen(self):
+        """Etwa zehnmal in der Sekunde: Hält überhaupt noch jemand, und wird ein Motor zu heiß?"""
+        frisch = self._frisch()
+        if self.stufe in (PAUSE, HAELT) and len(frisch) == len(self.gelenke) and \
+                all(fb.mode != p.MODE_RUN for _, fb in frisch.values()):
+            self._aus('Alle Motoren sind aus, vermutlich war der Strom weg. Der Arm ist gefallen.')
+        if self.temperatur and self.stufe in (GEREGELT, PAUSE, HAELT):
+            m = max(self.temperatur, key=self.temperatur.get)
+            if self.temperatur[m] >= self.cfg.hot:
+                self.senken(f'{self.gelenke[m].name} ist {self.temperatur[m]:.0f} °C heiß.')
 
     def zustand(self):
         letzte = self.sperren[-1] if self.sperren else None
         grenzen = None
         if self.momentgrenzen:
             grenzen = {str(m): round(v, 3) for m, v in sorted(self.momentgrenzen.items())}
-        return {'fenster_offen': self.fenster_offen, 'durchgelassen': self.durchgelassen,
+        frisch = self._frisch() if self.hoert_zu else {}
+        warm = {self.gelenke[m].name: round(t, 1) for m, t in sorted(self.temperatur.items()) if t >= self.cfg.warm}
+        return {'zustand': self.stufe, 'grund': self.grund, 'aufgehalten': self.aufgehalten,
+                'ohne_kraft': [self.gelenke[m].name for m, (_, fb) in sorted(frisch.items()) if fb.mode != p.MODE_RUN],
+                'stumm': [j.name for m, j in sorted(self.gelenke.items()) if m not in frisch] if self.hoert_zu else [],
+                'zu_warm': warm or None,
+                'fenster_offen': self.fenster_offen, 'durchgelassen': self.durchgelassen,
                 'gesperrt': len(self.sperren), 'letzte_sperre_motor': letzte.motor if letzte else None,
-                'ohne_moment_bis_regler': self.ohne_moment_bis_regler, 'ohne_moment': self.ohne_moment,
+                'ohne_moment_bis_regler': self.stufe == FREI, 'ohne_moment': self.ohne_moment,
                 'momentgrenzen': grenzen}

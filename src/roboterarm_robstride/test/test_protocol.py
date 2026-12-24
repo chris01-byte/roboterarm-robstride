@@ -94,7 +94,31 @@ def test_motor_config_matches_the_contract():
         assert 0 < j.velocity <= 0.5
     assert [j.model for j in cfg.joints] == ['RS02'] * 4 + ['RS00'] * 2
     assert [j.gear_ratio for j in cfg.joints] == [1, 5, 1, 1, 1, 1]
-    assert cfg.host_id != cfg.reader_host_id and cfg.watchdog_ticks > 0
+    assert cfg.host_id != cfg.reader_host_id
+    assert [j.name for j in cfg.joints if j.sinks] == ['arm_j2', 'arm_j4', 'arm_j6']
+
+
+@pytest.mark.parametrize('wert, meldung', [
+    ({'watchdog_ticks': 4000}, 'watchdog_ticks must stay 0'),
+    ({'absenken': {'drehzahl': 0.35, 'gelenke': ['arm_j7']}}, 'unknown joints'),
+    ({'absenken': {'drehzahl': 2.0, 'gelenke': ['arm_j2']}}, 'at most 0.5 rad/s'),
+    ({'temperatur_c': {'warnung': 80, 'absenken': 130}}, 'absenken <= 110')])
+def test_settings_that_would_drop_the_arm_are_refused(wert, meldung, tmp_path):
+    raw = yaml.safe_load(joints.default_path().read_text(encoding='utf-8'))
+    (tmp_path / 'motoren.yaml').write_text(yaml.safe_dump({**raw, **wert}), encoding='utf-8')
+    with pytest.raises(ValueError, match=meldung):
+        joints.load(tmp_path / 'motoren.yaml')
+
+
+def test_a_target_without_gain_lets_go_and_a_standing_target_keeps_all_but_the_speed():
+    for profil in p.PROFILES.values():
+        f = p.make_motion(3, profil, 1.0, 4.0, 2.0, 150.0, 2.0)
+        assert p.holds_position(f) and p.holds_position(p.make_motion(3, profil, 1.0, 0.0, 0.0, 0.01, 0.0))
+        assert not p.holds_position(p.make_motion(3, profil, 1.0, 4.0, 2.0, 0.0, 5.0)) and not p.holds_position(p.make_stop(3, 1))
+        vorher, nachher = p.decode_motion(f, profil), p.decode_motion(p.standing(f), profil)
+        assert nachher.velocity == pytest.approx(0.0, abs=1e-3)
+        assert [nachher.position, nachher.torque, nachher.kp, nachher.kd] == \
+            [vorher.position, vorher.torque, vorher.kp, vorher.kd]
 
 
 def test_torque_limits():

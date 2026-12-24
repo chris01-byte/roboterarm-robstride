@@ -66,7 +66,7 @@ def main(argv=None, dialog=None):
             args.aktion = namen[int(dialog.frage('Was möchtest du tun? Nummer:', '123')) - 1]
             if args.aktion != 'pruefen':
                 args.links = dialog.frage('Rechter oder linker Arm? (r/l)', 'rl') == 'l'
-        gelenke, takte = lade(args.links)
+        gelenke = lade(args.links)
         if args.aktion == 'nummer' and not args.was:
             args.was = [dialog.frage('Für welches Gelenk? (J1 bis J6)', [name.lower() for name in gelenke])]
         if args.aktion in ('nummer', 'zurueck') and len(args.was) != 1:
@@ -77,21 +77,21 @@ def main(argv=None, dialog=None):
 
         if args.aktion == 'pruefen':
             bus = m.Motor(oeffnen, absender=s.ABSENDER)             # mit der Lesesperre, kann nur fragen
-            ergebnis = s.pruefen(bus, [*lade()[0].values(), *lade(True)[0].values()], dialog, sichern)
+            ergebnis = s.pruefen(bus, [*lade().values(), *lade(True).values()], dialog, sichern)
         elif args.aktion == 'zurueck':
             alt = json.loads(Path(args.was[0]).read_text(encoding='utf-8'))
             if alt.get('aktion') != 'nummer':
                 raise s.Abbruch('Zurückstellen geht nur mit einer Datei von „nummer“. Einen Nullpunkt setzt du neu.')
             bus = s.Bus(oeffnen)
-            ergebnis = s.zurueck(bus, alt, takte, dialog, sichern, not args.ja)
+            ergebnis = s.zurueck(bus, alt, dialog, sichern, not args.ja)
         elif args.aktion == 'nummer':
             dialog.sagen(f'{wahl[0].name} am {"linken" if args.links else "rechten"} Arm: {wahl[0].typ} mit der '
                          f'Nummer {wahl[0].nummer}\n')
             bus = s.Bus(oeffnen)
-            ergebnis = s.nummer(bus, wahl[0], takte, dialog, sichern, not args.ja)
+            ergebnis = s.nummer(bus, wahl[0], dialog, sichern, not args.ja)
         else:
             bus = s.Bus(oeffnen)
-            ergebnis = s.nullpunkt(bus, wahl or list(gelenke.values()), list(gelenke.values()), takte, dialog, sichern)
+            ergebnis = s.nullpunkt(bus, wahl or list(gelenke.values()), list(gelenke.values()), dialog, sichern)
     except (a.AnschlussFehler, s.Abbruch, OSError) as fehler:
         dialog.sagen(f'\n{fehler}')
         ergebnis = None
