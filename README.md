@@ -53,6 +53,7 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `tools/greifer/` | Suche nach einer Haltung zum Tragen am Tisch | vorhanden |
 | `tools/tischtest/` | Einzelnen Motor oder Servo am Tisch nur lesen, geführt und mit Auswertung (A2, G1) | vorhanden |
 | `tools/einrichten/` | Motoren einrichten: CAN-Nummer, Zählung, Drehrichtung, Nullpunkt, ohne Freigabe (A4, B1) | vorhanden |
+| `tools/haltetest/` | Hält ein echter Motor ohne Bus? Mit höchstens 1 Nm und Freigabe durch eine Person (A4) | vorhanden |
 
 ## Einbinden in einen Roboter
 

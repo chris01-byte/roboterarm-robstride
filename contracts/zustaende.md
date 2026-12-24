@@ -2,44 +2,60 @@
 
 Dieser Vertrag gilt für Treiber, Startdateien, Bahnplanung und die Roboter-Repos. Grundlage ist `ros2_control` mit dem Treiber `robstride_ros2`.
 
+**Oberste Regel (Entscheidung des Besitzers vom 24.12.2026):** Der Arm fällt nicht wegen Aussetzern von Bus oder Ansteuerung. Er hält seine Stellung oder senkt sich langsam ab. Fallen darf er nur, wenn im Notfall der Strom weg ist. Ursachen, Prüfung und Grenzen: [`docs/fallsicherheit.md`](../docs/fallsicherheit.md).
+
 ## Zustände
 
 | Zustand | Motoren | Woran zu erkennen | Der Arm |
 | --- | --- | --- | --- |
-| Aus | ohne Strom | keine Antwort am Bus | hängt |
+| Ohne Strom | ohne Strom | keine Antwort am Bus | hängt |
 | Lesen | in Reset | Lesewerkzeug läuft, `joint_states` kommt von ihm | hängt, lässt sich von Hand bewegen |
-| Bereit zum Freigeben | in Reset | Hardware `inactive`, Bahnregler `inactive` | hängt |
-| Freigegeben | in Run, ohne Moment | Hardware `active`, Bahnregler `inactive` | hängt weiter, die Motoren halten noch nicht |
-| Geregelt | in Run | Hardware `active`, Bahnregler `active` | hält und fährt |
-| Fehler | in Reset | Hardware `unconfigured` nach einem Fehler | sackt in die Hängestellung |
+| Bereit zum Freigeben | in Reset | `arm/waechter`: `zustand` „aus“, Hardware `inactive` oder nach einem Fehler `unconfigured`, Bahnregler `inactive` | hängt oder liegt auf |
+| Freigegeben | in Run, ohne Moment | `zustand` „frei“, Hardware `active`, Bahnregler `inactive` | hängt weiter, die Motoren halten noch nicht |
+| Geregelt | in Run | `zustand` „geregelt“, Hardware und Bahnregler `active` | hält und fährt |
+| Pause | in Run | `zustand` „pause“ | hält, bis wieder Sollwerte kommen |
+| Hält | in Run | `zustand` „haelt“, der Grund steht in `grund` | hält, bis eine Person entscheidet |
+| Senkt | in Run | `zustand` „senkt“ | geht langsam nach unten, danach gehen die Motoren aus. Liegt er vorher auf (`liegt_auf`), bleiben sie an und bremsen nur |
+
+Nach dem Start des Wächters steht `zustand` kurz auf „unklar“, bis er weiß, ob die Motoren noch von vorher halten. Antwortet kein Motor, bleibt es dabei.
 
 ## Übergänge
 
 | Von | Nach | Auslöser |
 | --- | --- | --- |
-| Bereit zum Freigeben, Fehler | Freigegeben | eine anwesende Person ruft `arm/freigeben` mit true. Waren die Motoren ohne Strom, geht das nur am frei hängenden Arm |
+| Bereit zum Freigeben | Freigegeben | eine anwesende Person ruft `arm/freigeben` mit true. Waren die Motoren ohne Strom, geht das nur am frei hängenden Arm |
 | Freigegeben | Geregelt | eine anwesende Person schaltet den Bahnregler ein |
-| Geregelt, Freigegeben | Fehler | Busausfall, Stromausfall, Motorfehler, ein Motor verlässt Run, Sollwert außerhalb der Grenzen |
-| Geregelt, Freigegeben | Bereit zum Freigeben | `arm/freigeben` mit false: erst der Bahnregler, dann die Hardware |
+| Geregelt | Pause | der Bahnregler wird abgeschaltet, oder 0,5 s lang kommen keine Sollwerte |
+| Pause | Geregelt | es kommen wieder Sollwerte. Das geht ohne Person, denn kein Motor hat losgelassen |
+| Geregelt, Pause | Hält | der Treiber gibt auf (Busausfall über 5 s, Sollwert außerhalb der Grenzen), ein Motor verlässt Run, der Wächter startet neu |
+| Hält | Geregelt | eine anwesende Person ruft `arm/freigeben` mit true und schaltet den Bahnregler ein. Der Arm bleibt dabei oben |
+| Geregelt, Pause, Hält | Senkt | `arm/freigeben` mit false, oder ein Motor erreicht 100 °C |
+| Senkt | Bereit zum Freigeben | der Arm hängt und ist in Ruhe |
+| Senkt, der Arm liegt auf | Hält | eine anwesende Person ruft `arm/freigeben` mit true |
+| Freigegeben | Bereit zum Freigeben | `arm/freigeben` mit false |
+| jeder | Bereit zum Freigeben | der Motorstrom ist weg. Nur dann fällt der Arm |
 
 Regeln dazu:
 
-- Start, Neustart und Fehlerbehebung führen höchstens bis „Bereit zum Freigeben“.
+- Start, Neustart und Fehlerbehebung führen höchstens bis „Bereit zum Freigeben“ oder „Hält“. Aus der Pause geht es ohne Person weiter.
 - Kein Programm aktiviert die Hardware oder den Bahnregler von selbst.
-- Ohne Sollwerte gehen die Motoren nach 0,2 s von selbst in Reset.
-- Ohne Moment fällt der Arm in seine neutrale Lage, die Hängestellung: bei Strom- oder Busausfall, bei jedem Halt und beim Not-Halt. Das ist gewollt; der Arm hat keine Bremse und keine Dämpfung.
+- Die Überwachung im Motor (`canTimeout`) ist aus. Ohne Bus hält er seinen letzten Sollwert. Eingestellt wird sie nur vom Wächter; den Wert des Treibers, der eine verlangt, gibt er nicht weiter und antwortet ihm selbst.
+- Hält ein Motor den Arm, lässt der Wächter keinen Befehl durch, der ihm die Kraft nimmt: keinen Halt, keinen Sollwert ohne Lageregelung, keine neue Betriebsart, keinen Nullpunkt.
+- Vor jedem geplanten Abschalten des Motorstroms wird der Arm abgesenkt. Zuerst fährt der Roboter ihn geplant in die Ruhestellung; geht das nicht, genügt `arm/freigeben` mit false. Der Strom geht erst weg, wenn der Dienst geantwortet hat.
+- Nach dem Ende der Programme halten die Motoren weiter. Ein gehobener Arm wird deshalb vorher abgesenkt.
+- Der Arm lässt auch nicht los, wenn er irgendwo klemmt. `arm/freigeben` mit false macht ihn nachgiebig, sonst hilft der Not-Halt.
 - Freigabebefehle an die Motoren lässt nur der Wächter `arm_waechter` durch, und nur während `arm/freigeben`. Er steht zwischen Treiber und Bus; ohne ihn erreicht kein Rahmen des Treibers den Bus. Eine Aktivierung am Wächter vorbei scheitert.
-- Verlässt ein Motor im Betrieb Run, gibt ihn nichts von selbst wieder frei. Der Treiber versucht es zwar (seine „Run-mode recovery“ lässt sich nicht abschalten), doch der Wächter sperrt den Freigabebefehl und hält alle Motoren an. Nach 30 ms meldet der Treiber einen Fehler. Erst eine Person gibt neu frei.
+- Verlässt ein Motor im Betrieb Run, gibt ihn nichts von selbst wieder frei. Der Treiber versucht es zwar (seine „Run-mode recovery“ lässt sich nicht abschalten), doch der Wächter sperrt den Freigabebefehl und hält die übrigen Motoren. Nach 30 ms meldet der Treiber einen Fehler. Neu freigeben lässt sich der Arm erst, wenn er unten ist.
 - Einen Sollwert hinter seinen Grenzen (Vertragsgrenze plus 3°) lehnt der Treiber ab und meldet einen Fehler.
 - Vor jeder Freigabe liest der Wächter die Winkel aller Motoren. Steht ein Gelenk hinter der Grenze des Treibers oder zählt ein Motor eine ganze Umdrehung daneben, bleibt alles aus.
-- Waren die Motoren seit der letzten Freigabe ohne Strom, muss der Arm bei der Freigabe frei und ruhig hängen: J2 und J4 höchstens 15° neben null (`hang_tol_deg`). Ohne Strom vergisst J2, in welcher Motorumdrehung es steht, und nur hängend lässt sich das prüfen. Liegt der Arm auf, etwa auf dem Tisch: herunternehmen, hängen lassen, den Motorstrom aus- und wieder einschalten, dann freigeben. Hatten die Motoren durchgehend Strom, darf der Arm bei der Freigabe auch aufliegen.
+- Waren die Motoren seit der letzten Freigabe ohne Strom, muss der Arm bei der Freigabe frei und ruhig hängen: J2 und J4 höchstens 15° neben null (`hang_tol_deg`). Ohne Strom vergisst J2, in welcher Motorumdrehung es steht, und nur hängend lässt sich das prüfen. Liegt der Arm auf, etwa auf dem Tisch: herunternehmen, hängen lassen, den Motorstrom aus- und wieder einschalten, dann freigeben. Hatten die Motoren durchgehend Strom, darf der Arm bei der Freigabe auch aufliegen oder vom Wächter gehalten werden.
 - Den Arm erreicht nur, wer auf demselben Rechner läuft. Hört ein Programm des Arms auf das Heimnetz, gibt der Wächter nicht frei, denn dann könnte es auch ein anderer Rechner. Regeln für die übrigen Programme des Roboters: [`docs/netzwerk.md`](../docs/netzwerk.md).
 - Lehnt `arm/freigeben` ab, steht in `message`, woran es liegt und was zu tun ist. Das Roboter-Repo zeigt diesen Text der Person.
 - Vor jeder Freigabe schreibt der Wächter jedem Motor seine Momentgrenze (`limit_torque` aus `motoren.yaml`) und liest sie zurück. Erst wenn alle sechs sie bestätigt haben, aktiviert er die Hardware; sonst bleibt alles aus. Ohne Strom vergisst ein Motor die Grenze, deshalb bei jeder Freigabe.
 - Eine Geschwindigkeitsgrenze kennt der Motor in der Betriebsart des Treibers nicht. Die Geschwindigkeit begrenzen Bahnplanung und Treiber.
 - Ab jeder Freigabe gibt der Wächter alle Sollwerte ohne Moment weiter, bis der Bahnregler läuft. Nach einem Fehler behält der Treiber nämlich seinen alten Sollwinkel; so bleibt der Arm im Zustand „Freigegeben“ hängen. Der Bahnregler hält beim Einschalten die gemessene Stellung, nie den letzten Sollwert.
-- Im Zustand „Fehler“ schweigt `joint_states`: Der `controller_manager` schaltet mit dem Bahnregler auch den `joint_state_broadcaster` ab. `arm/freigeben` schaltet ihn wieder ein. Gelingt das nicht, bleibt der Arm aus, denn TF und Bahnplanung sähen sonst die Stellung von vor dem Fehler.
-- Nach einem abgelehnten Sollwert hinter der Grenze lässt sich die Hardware erst nach einem Neustart der Steuerung wieder freigeben; der Treiber behält den Sollwert. `arm/freigeben` meldet dann einen Fehlschlag.
+- Gibt der Treiber auf, schweigt `joint_states`: Der `controller_manager` schaltet mit dem Bahnregler auch den `joint_state_broadcaster` ab. Im Zustand „Hält“ steht der Arm noch, wo er zuletzt gemeldet wurde, beim Absenken nicht mehr. `arm/freigeben` mit true schaltet ihn wieder ein. Gelingt das nicht, wird die Hardware nicht aktiv, denn TF und Bahnplanung sähen sonst die Stellung von vor dem Fehler.
+- Nach einem abgelehnten Sollwert hinter der Grenze lässt sich die Hardware erst nach einem Neustart der Steuerung wieder freigeben; der Treiber behält den Sollwert. `arm/freigeben` meldet dann einen Fehlschlag, der Arm hält solange.
 - Lesewerkzeug und Treiber laufen nie zugleich.
 
 ## Aktionen und Schnittstellen
@@ -51,13 +67,13 @@ Regeln dazu:
 | `arm_controller/follow_joint_trajectory` | Aktion | Bahn mit Rückmeldung, für die Bahnplanung |
 | `move_action` | Aktion | MoveIt: planen, auf Wunsch gleich fahren |
 | `execute_trajectory` | Aktion | MoveIt: genau eine vorher geprüfte Bahn fahren |
-| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. true: noch davor nachsehen, ob der Arm aus dem Heimnetz erreichbar ist, danach Winkel lesen und prüfen, Momentgrenzen schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren, zuletzt die Gelenkwinkel melden lassen. false: Hardware deaktivieren. Nur durch eine Person. |
-| `arm/waechter` | Thema `std_msgs/String`, JSON | Wächter: fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler (seit der Freigabe, bis der Bahnregler läuft), ohne_moment (so viele Sollwerte gingen ohne Moment weiter), momentgrenzen (bei der letzten Freigabe bestätigt, Nm am Motor), alter_ms (größtes Alter eines Rahmens bei Ankunft, letzte 1 bis 2 s) |
-| `controller_manager/set_hardware_component_state` | Dienst | Hardware deaktivieren. Aktivieren hierüber scheitert am Wächter. |
+| `arm/freigeben` | Dienst `std_srvs/SetBool` | Schaltet zuerst den Bahnregler ab, falls er noch läuft. **true**, nur durch eine Person: noch davor nachsehen, ob der Arm aus dem Heimnetz erreichbar ist, danach Winkel lesen und prüfen, Momentgrenzen und Überwachung schreiben und bestätigen lassen, dann Hardware aktivieren, nur so kommen Freigabebefehle an die Motoren, zuletzt die Gelenkwinkel melden lassen. Hält der Wächter den Arm gerade, bleibt er dabei oben. **false**, darf auch ein Programm rufen: einen gehobenen Arm langsam absenken, dann Motoren aus. Antwortet erst danach, nach gewöhnlich 10 s, höchstens 40 s. Liegt der Arm vorher irgendwo auf, meldet er einen Fehlschlag, und die Motoren bremsen weiter: So fällt der Arm nicht, wenn der Roboter wegfährt. Geht auch ohne Treiber und `controller_manager` |
+| `arm/waechter` | Thema `std_msgs/String`, JSON | Wächter: zustand (unklar, aus, frei, geregelt, pause, haelt, senkt), grund (Text für die Person), ohne_kraft und stumm (Gelenke, deren Motor nicht hält oder nicht antwortet, nur solange der Wächter selbst hält oder absenkt), zu_warm (Gelenk: °C ab 80), liegt_auf (beim Absenken auf einer Unterlage zur Ruhe gekommen), aufgehalten (so viele Befehle des Treibers hätten einem haltenden Motor die Kraft genommen), fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler (seit der Freigabe, bis der Bahnregler läuft), ohne_moment (so viele Sollwerte gingen ohne Moment weiter), momentgrenzen (bei der letzten Freigabe bestätigt, Nm am Motor), alter_ms (größtes Alter eines Rahmens bei Ankunft, letzte 1 bis 2 s) |
+| `controller_manager/set_hardware_component_state` | Dienst | Aktivieren hierüber scheitert am Wächter. Deaktivieren schaltet nur den Treiber ab, den Arm hält dann der Wächter. Zum Abschalten `arm/freigeben` benutzen. |
 | `controller_manager/switch_controller` | Dienst | Bahnregler ein- und ausschalten |
 | `arm_can/treiber` | Thema | CAN-Nachrichten vom Treiber zum Wächter |
-| `to_can_bus`, `from_can_bus` | Thema | CAN-Nachrichten vom Wächter zum Bus oder zur Attrappe, und zurück zum Treiber; der Wächter liest nur während einer Freigabe mit. Auf `to_can_bus` schreibt im Betrieb nur der Wächter, auf `from_can_bus` nur, was am Bus hängt. Sieht `usb_bruecke` noch ein anderes Programm schreiben, geht nichts mehr zu den Motoren |
-| `arm/usb_bruecke` | Thema `std_msgs/String`, JSON | Nur mit dem RobStride-USB-Board: verbunden, nur_lesen, einwand (warum gerade nichts zu den Motoren geht), gesendet, empfangen, verworfen, ersetzt (wartende Sollwerte durch neuere), ohne_antwort, antwort_ms (Senden bis Antwort, letzte Sekunde), alter_ms (größtes Alter eines Rahmens an der Brücke, letzte 0,5 s) |
+| `to_can_bus`, `from_can_bus` | Thema | CAN-Nachrichten vom Wächter zum Bus oder zur Attrappe, und zurück zum Treiber; der Wächter liest nur während einer Freigabe mit und solange er selbst hält oder absenkt. Auf `to_can_bus` schreibt im Betrieb nur der Wächter, auf `from_can_bus` nur, was am Bus hängt, und der Wächter seine Antwort auf die Frage nach der Überwachung. Sieht `usb_bruecke` noch ein anderes Programm schreiben, geht nichts mehr zu den Motoren |
+| `arm/usb_bruecke` | Thema `std_msgs/String`, JSON | Nur mit dem RobStride-USB-Board: verbunden, nur_lesen, einwand (warum gerade nichts zu den Motoren geht), gesendet, empfangen, verworfen, ersetzt (wartende Sollwerte durch neuere), ohne_antwort, gebremst (Sollwerte, die nach einer Lücke zu weit weg waren), antwort_ms (Senden bis Antwort, letzte Sekunde), alter_ms (größtes Alter eines Rahmens an der Brücke, letzte 0,5 s) |
 
 Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann genau so gefahren. Ein Plan ist keine Freigabe.
 
@@ -107,4 +123,4 @@ Regeln:
 | `greifer/zustand` | Thema `sensor_msgs/JointState` | `greifer_oeffnung` in m, Kraft je Finger in N |
 | `greifer/status` | Thema `std_msgs/String`, JSON | verbunden, freigegeben, referenziert, zustand (unreferenced, idle, empty, grasped, lost, error), gegriffen, haelt, verloren, fehler, kraft_n, kraft_geeicht, strom_ma, temperatur_c |
 
-Noch nicht festgelegt ist der Not-Halt, der den Motorstrom trennt. Er gehört zur Stromversorgung des Roboters. Für den Arm wirkt er wie ein Stromausfall: Die Motoren gehen aus, der Arm sackt in die Hängestellung, und erst eine Person gibt neu frei. Das ist in der Simulation geprüft.
+Noch nicht festgelegt ist der Not-Halt, der den Motorstrom trennt. Er gehört zur Stromversorgung des Roboters. Für den Arm wirkt er wie ein Stromausfall: Die Motoren gehen aus, der Arm fällt in die Hängestellung, und erst eine Person gibt neu frei. Das ist in der Simulation geprüft. Alles andere als ein Notfall trennt den Strom nicht sofort, sondern erst nach dem Absenken; die Forderungen dazu stehen in [`docs/fallsicherheit.md`](../docs/fallsicherheit.md).

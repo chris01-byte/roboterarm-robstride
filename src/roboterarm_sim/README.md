@@ -8,13 +8,13 @@ Es ist kein echter Bus und kein echter Motor beteiligt.
 
 - Sie beantwortet die Nachrichten des Treibers und des Lesewerkzeugs: Freigabe, Halt, Sollwert, Werte lesen und schreiben, Nullpunkt, Kennung, CAN-Nummer, Speichern.
 - Sie kennt Reset und Run. Ohne Freigabe wirkt kein Sollwert.
-- Sie hat die Überwachung des Motors: Ohne Sollwert geht er nach der eingestellten Zeit in Reset.
+- Sie hat die Überwachung des Motors: Ist sie eingestellt, geht er ohne Sollwert nach dieser Zeit in Reset. Am Arm ist sie aus, dann hält er seinen letzten Sollwert.
 - Sie rechnet je Gelenk Schwerkraft, Reibung, Trägheit und Anschläge. Ohne Freigabe sackt der Arm in die Hängestellung.
 - Nummer, Nullpunkt und geschriebene Werte überstehen einen Stromausfall nur, wenn sie vorher gespeichert wurden.
 - Ohne Strom vergisst sie ihre Umdrehungen. Danach zählt sie von −180 bis 180° (`zero_sta` 1 in `sim.yaml`), nach `sim/werkszaehlung` wie ab Werk von 0 bis 360°.
-- Am Prüfstand lassen sich Motorstrom und Busleitung trennen, Fehler setzen und eine Nutzlast anhängen.
+- Am Prüfstand lassen sich Motorstrom und Busleitung trennen, Fehler und Temperatur setzen und eine Nutzlast anhängen.
 
-Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der Physik. Das gilt in beiden Betriebsarten. Unter Last ließ die Attrappe sonst Sollwerte bis 343 ms liegen, während ihre Physik weiterlief; dann schlug die Überwachung der simulierten Motoren an, obwohl die Sollwerte rechtzeitig gesendet waren. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht, deshalb zwei Einzelthread-Executoren. Der Bus-Thread läuft mit Echtzeit-Vorrang 40, wenn der Prozess das Recht dazu hat.
+Die Rahmen vom Bus holt ein eigener Knoten in einem eigenen Thread ab, neben der Physik. Das gilt in beiden Betriebsarten. Unter Last ließ die Attrappe sonst Sollwerte bis 343 ms liegen, während ihre Physik weiterlief, obwohl sie rechtzeitig gesendet waren. Der Mehrthread-Executor von rclpy schafft die 600 Rahmen je Sekunde nicht, deshalb zwei Einzelthread-Executoren. Der Bus-Thread läuft mit Echtzeit-Vorrang 40, wenn der Prozess das Recht dazu hat.
 
 ## Gleichtakt
 
@@ -24,7 +24,7 @@ Mit dem Parameter `gleichtakt` gibt die Attrappe die Uhr vor (`/clock`). Die Sta
 2. Sie gibt die neue Zeit heraus. ros2_control wacht darauf auf, liest, regelt und schickt die Sollwerte.
 3. Die Attrappe wartet, bis jeder Motor in Run seinen nächsten Sollwert hat, höchstens `warte_max_s` (0,1 s) Wanduhr. Erst dann rechnet sie den nächsten Takt.
 
-Ist der Rechner überlastet, läuft so alles gemeinsam langsamer, statt dass Sollwerte zu spät kommen. Schneller als die Wanduhr läuft die Simulation nie (`echtzeit_max` 1,0). Schweigt der Treiber, läuft die Zeit nach `warte_max_s` weiter, und die Motoren fallen wie echte nach ihrer Überwachungszeit aus Run.
+Ist der Rechner überlastet, läuft so alles gemeinsam langsamer, statt dass Sollwerte zu spät kommen. Schneller als die Wanduhr läuft die Simulation nie (`echtzeit_max` 1,0). Schweigt der Treiber, läuft die Zeit nach `warte_max_s` weiter, und die Motoren halten wie echte ihren letzten Sollwert.
 
 `sim/zustand` meldet dann unter `takt`:
 - die Zahl der Takte
@@ -33,7 +33,7 @@ Ist der Rechner überlastet, läuft so alles gemeinsam langsamer, statt dass Sol
 - die längste Lücke zwischen zwei Sollwerten für einen Motor in Run, `luecke_ms`
 - den Echtzeitfaktor
 
-Der Treiber misst seine eigenen Fristen immer nach der Wanduhr. Antwortet ein Motor 0,5 s lang nicht (`feedback_timeout_ms`), hält er an. `luecke_ms` zeigt, wie nah die Kette dem kommt; `ablauf_sim.py` lässt höchstens 250 ms zu.
+Der Treiber misst seine eigenen Fristen immer nach der Wanduhr. Antwortet ein Motor 5 s lang nicht (`feedback_timeout_ms`), gibt er auf. `luecke_ms` zeigt, wie nah die Kette dem kommt; `ablauf_sim.py` lässt höchstens 250 ms zu.
 
 `verzug_ms` und alle Zeitstempel sind dann Simulationszeit.
 
@@ -67,10 +67,12 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 | Name | Art | Wirkung |
 | --- | --- | --- |
 | `sim/joint_states` | Thema | wahre Gelenkwinkel der Attrappe |
-| `sim/zustand` | Thema | Betriebsart und Momentgrenze je Motor, gezählte Nachrichten und `verzug_ms`: wie alt die Rahmen vom Bus in den letzten 5 s ankamen, gemessen am Zeitstempel des Treibers |
+| `sim/zustand` | Thema | Betriebsart und Momentgrenze je Motor, gezählte Nachrichten `verzug_ms`: wie alt die Rahmen vom Bus in den letzten 5 s ankamen, gemessen am Zeitstempel des Treibers, und `schnellste`: höchste Drehzahl eines Gelenks seit der letzten Meldung |
 | `sim/strom` | Dienst | Motorstrom ein oder aus |
 | `sim/bus` | Dienst | Busleitung verbunden oder getrennt |
 | `sim/nutzlast` | Thema | Masse am Greifpunkt in kg |
+| `sim/temperatur` | Thema | so warm melden sich alle Motoren, in °C |
+| `sim/motorfehler` | Thema | dieses Gelenk schaltet seinen Motor wegen eines Fehlers ab; leer löscht alle Fehler |
 
 ## Prüfen
 
@@ -80,4 +82,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-67 Prüfungen: 33 der Attrappe in `test_sim.py`, 11 des Gleichtakts in `test_takt.py`, 23 der Brücke zum USB-Board in `test_bruecke.py`. Sechs der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Busausfall und Stromausfall, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.
+115 Prüfungen: 44 der Attrappe in `test_sim.py`, 33 zur obersten Regel in `test_halten.py` (fällt der Arm bei keinem Aussetzer, senkt er sich langsam ab?), 11 des Gleichtakts in `test_takt.py`, 27 der Brücke zum USB-Board in `test_bruecke.py`. Sechs der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Stromausfall und sonst bei keiner Ursache, senkt sich langsam ab, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.

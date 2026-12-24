@@ -1,0 +1,98 @@
+# Der Arm fällt nur im absoluten Notfall
+
+Stand: 24.12.2026. Oberste Regel, Entscheidung des Besitzers vom selben Tag. Sie löst die vom 21.12.2026 ab, nach der der Arm bei jedem Strom- oder Busausfall fallen sollte.
+
+> Der Arm fällt nicht wegen Aussetzern von Bus oder Ansteuerung. Er hält seine Stellung oder senkt sich langsam ab. Fallen darf er nur, wenn im Notfall der Strom weg ist.
+
+Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf, aus vier Arbeitshaltungen, leer und mit 0,85 kg:
+
+| | Greifer | Gelenke | Dauer |
+| --- | --- | --- | --- |
+| Freier Fall | 3,2 bis 5,9 m/s | bis 12 rad/s | unter 1 s |
+| Vom Wächter abgesenkt | 0,18 bis 0,33 m/s | bis 0,37 rad/s | 8 bis 10 s |
+
+## Was dafür sorgt
+
+1. **Jeder Motor hält von selbst.** Seine Überwachung (`canTimeout`) ist aus. Hört er nichts mehr, regelt er weiter auf seinen letzten Sollwert, egal ob Kabel, Adapter, Rechner oder ein Programm ausfällt. Bis zum 24.12.2026 stand sie auf 0,2 s: Danach ließ er los.
+2. **Der Wächter lässt keinen Befehl durch, der einem haltenden Motor die Kraft nimmt.** Der Treiber `robstride_ros2` schaltet bei jedem Fehler alle Motoren ab. Der Wächter `arm_waechter` fängt das ab und hält selbst weiter.
+3. **Abschalten heißt absenken.** Ein gehobener Arm geht erst langsam nach unten, dann gehen die Motoren aus. Das kann der Wächter ohne Treiber und ohne Bahnplanung. Kommt der Arm vorher auf dem Tisch zur Ruhe, bleiben die Motoren an und bremsen: Fährt der Roboter weg, sinkt er langsam, statt von der Kante zu fallen.
+4. **Nach einem Fehler geht es ohne Loslassen weiter.** Eine Person gibt neu frei, der Arm bleibt dabei oben. Kurze Aussetzer bis 5 s heilen ganz von selbst.
+5. **Abgestürzte Programme kommen wieder.** Wächter und Brücke starten nach einer Sekunde neu. Der Wächter sieht nach, ob die Motoren noch halten, und hält dann weiter.
+6. **Bevor ein Motor zu heiß wird, geht der Arm nach unten.** Ab 80 °C warnt der Wächter, ab 100 °C senkt er ab. Laut Handbuch schaltet sich ein RS02 bei 130 bis 135 °C selbst ab.
+7. **Nach einer Lücke springt nichts.** Folgt ein Gelenk der Bahn nicht auf 7°, bricht der Bahnregler sie ab und hält. Die Brücke führt den Sollwert danach mit höchstens 0,8 rad/s heran.
+
+Einstellungen: `config/motoren.yaml` (`watchdog_ticks`, `absenken`, `temperatur_c`). `joints.py` lehnt eine Einstellung ab, mit der die Motoren wieder loslassen würden.
+
+## Jede Ursache einzeln
+
+Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echter Uhr (`ablauf_halten.py`), dazu am nachgebildeten USB-Board. „Gab nach“ ist die größte Bewegung eines Gelenks.
+
+| Ursache | Vorher | Jetzt | Gab nach |
+| --- | --- | --- | --- |
+| Bus fällt 0,5 s aus | fiel | hält, geht von selbst weiter | 0,0° |
+| Bus fällt mitten in der Fahrt aus | fiel | bleibt stehen, bricht die Fahrt ab | 0,0° |
+| Bus fällt 8 s aus, mit 0,85 kg | fiel | hält, eine Person gibt neu frei | 0,0°, bei der Freigabe 2,2° |
+| USB-Kabel 2 s gezogen | fiel | hält, geht von selbst weiter | 0,0° |
+| USB-Kabel 8 s gezogen | fiel | hält, eine Person gibt neu frei | 0,0° |
+| Brücke zum USB-Board stürzt ab | fiel | hält, startet neu | 0,0° |
+| Bahnregler wird abgeschaltet | fiel | hält, bis er wieder läuft | 0,0° |
+| Hardware wird abgeschaltet | fiel | hält, eine Person gibt neu frei | 0,0° |
+| Treiber steht 2 s, Rechner überlastet | fiel | hält, geht von selbst weiter | 0,0° |
+| Treiber stürzt ab | fiel | hält, Steuerung neu starten, neu freigeben | 0,0° |
+| Wächter stürzt ab | fiel | Motoren halten, er startet neu und hält weiter | 0,0° |
+| Sollwert hinter der Grenze | fiel | hält, eine Person senkt ab | 0,0° |
+| Ein Motor schaltet sich ab | alle ließen los | die anderen fünf halten | 0,1° |
+| Motoren werden zu heiß | jeder fiel für sich aus | senkt sich vorher ab | langsam |
+| Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
+| **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
+
+Die 2,2° bei der neuen Freigabe sind so viel, wie die Last den Arm ohnehin durchdrückt: Der Bahnregler hält ab dann die gemessene Stellung.
+
+Gegenproben: Derselbe Ablauf gegen den Stand davor (`80cf87f`) schlägt fehl, der Arm sackt dort um 150° durch, schon bei 0,5 s Busausfall. Und von 26 absichtlich eingebauten Fehlern in Wächter, Brücke, Absenken, Einrichtprogramm und Haltetest findet jeden eine Prüfung.
+
+## Wobei er noch fällt
+
+| Ursache | Was man dagegen tun kann |
+| --- | --- |
+| **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
+| **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze als häufigsten Grund fängt der Wächter vorher ab |
+| **Zu schwere Last:** Mit 3 kg gibt J4 an seiner Momentgrenze nach | Beim Anheben erst wenige Zentimeter hoch und das Gewicht prüfen (offen, gehört zum Greifablauf). J3 und J4 haben mit 0,85 kg nur 25 % Reserve bis zur Momentgrenze. Ob das reicht, zeigen die gemessenen Haltemomente in A5 |
+
+## Der Preis
+
+- **Der Arm lässt auch nicht los, wenn er irgendwo klemmt.** Er drückt dann höchstens mit seinen Momentgrenzen, am Greifer rund 20 bis 30 N. `arm/freigeben` mit false macht ihn sofort nachgiebig. Sonst hilft der Not-Halt, und dann fällt er.
+- **Nach dem Ende aller Programme hält er weiter.** Wer die Programme mit Strg+C beendet, während der Arm gehoben ist, hat einen Arm mit Kraft und ohne Steuerung. Deshalb vorher absenken: `arm/freigeben` mit false. Ist es passiert: neu starten, dann absenken.
+- **Absenken kennt den Tisch nicht.** Der Wächter führt J2, J4 und J6 gerade nach null. Liegt der Arm vorher auf, wird er weich und bleibt gebremst liegen. Der gewöhnliche Weg nach unten bleibt eine geplante Fahrt in die Ruhestellung.
+
+## Noch am echten Motor zu zeigen
+
+Alles oben ist nur in der Simulation geprüft. Es steht und fällt mit einer Annahme: Der echte Motor hält ohne Bus seinen letzten Sollwert. So steht es im Handbuch (`canTimeout` 0 heißt aus, Vorgabe ab Werk) und in der Beschreibung eines anderen freien Treibers für diese Motoren. Gesehen haben wir es noch nicht.
+
+Das prüft [`tools/haltetest`](../tools/haltetest/README.md) an einem Motor am Tisch, mit höchstens 1 Nm: Er hält, jemand zieht eine Minute lang das USB-Kabel und dreht von Hand. **Vorher bewegt sich kein Arm.** Derselbe Test fragt, ob der Motor ohne Strom bremst, wenn man ihn schnell dreht. Laut Handbuch tut er das; an J2 mit 5:1 könnte es einen Fall bei Stromausfall merklich abbremsen.
+
+## Forderungen an die Stromversorgung der Roboter
+
+Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu ändern ist, steht dort in `docs/knowledge/arm-integration.md`.
+
+1. **Sofort trennen nur im Notfall:** Not-Halt, Kurzschluss, gefährliche Spannung.
+2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an.** Der Arm hält von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten.
+3. **Vor jedem geplanten Abschalten senkt der Roboter den Arm ab** und wartet auf die Antwort von `arm/freigeben` (bis zu 40 s, gewöhnlich 10 s).
+4. **Rechtzeitig vor leerem Akku** ebenso.
+
+## Der neue CAN-Adapter
+
+Der Arm hängt nicht mehr davon ab, dass der Adapter nie ausfällt. Fällt er aus, hält der Arm. Ein besserer Adapter sorgt dafür, dass das selten passiert.
+
+**Was er anders kann als das RobStride-Board:** Er hat einen eigenen CAN-Baustein mit Zwischenspeicher in beide Richtungen. Er empfängt also, während er sendet, und genau das kann das Board nicht ([Messung](motormessung.md)). Linux spricht ihn direkt als `can0` an und zählt Busfehler mit.
+
+**Was dagegen spricht, sich darauf zu verlassen:** Unabhängige Messungen zum SH-C30G unter Last haben wir nicht gefunden. Für seine Firmware (candleLight) sind Fehler gemeldet, bei denen ein Adapter dieser Bauart nach einer Störung stehen bleibt, bis man ihn neu einsteckt ([#322](https://github.com/candle-usb/candleLight_fw/pull/322), [#329](https://github.com/candle-usb/candleLight_fw/issues/329), Stand 24.12.2026). Deshalb entscheidet nicht das Datenblatt, sondern diese Abnahme am Tisch, gleich nach dem Kauf und vor dem Einbau:
+
+| Prüfung | Bestanden, wenn |
+| --- | --- |
+| Derselbe Paartest, an dem das Board scheiterte: je 200 Paare mit 0 bis 5 Nachrichten dazwischen | keine einzige Nachricht fehlt |
+| Volle Last für zwölf Motoren, eine Stunde | höchstens eine von 100 000 Antworten fehlt, keine Lücke über 50 ms, keine Nachricht verändert |
+| USB-Kabel ziehen und stecken, 20-mal | jedes Mal nach höchstens 5 s von selbst wieder da |
+| CAN-Stecker ziehen und stecken, 20-mal, unter Last | jedes Mal von selbst wieder da, ohne neu einzustecken |
+| Dasselbe noch einmal am Arm, während alle sechs Motoren fahren | wie oben |
+
+Fällt er durch, geht er zurück. Deshalb nur dort kaufen, wo das mindestens 30 Tage geht. Der nächste Schritt wäre dann ein Industrie-Adapter wie der PEAK PCAN-USB mit Trennung, für ein Vielfaches des Preises. Das Prüfprogramm entsteht, sobald ein Adapter bestellt ist; die Brücke bekommt dann einen zweiten Anschluss für `can0`.

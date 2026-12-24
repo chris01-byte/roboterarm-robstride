@@ -1,0 +1,260 @@
+"""Prüft den Haltetest ohne Hardware: ein Motor mit Feder und Bremse am nachgebildeten Board und eine nachgebildete Person,
+die dreht, das Kabel zieht und das Netzteil schaltet."""
+import importlib.util
+import json
+import math
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip('serial')
+import halten as h
+import haltsperre as hs
+import motor as m
+from dialog import Dialog
+from roboterarm_robstride import protocol as p
+from roboterarm_sim.board import Board
+from roboterarm_sim.motor import FakeMotor
+
+ORDNER = Path(__file__).resolve().parents[1]
+REPO = ORDNER.parents[1]
+spec = importlib.util.spec_from_file_location('haltetest_main', ORDNER / '__main__.py')
+haupt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(haupt)
+RS02, HOST = p.PROFILES['RS02'], h.ABSENDER
+
+
+@pytest.fixture(autouse=True)
+def schnell(monkeypatch):
+    for modul, name, wert in ((m, 'ANLAUF', 0.0), (h, 'TAKT', 0.002), (h, 'OHNE_KABEL', 0.1), (h, 'GEDULD', 1.0)):
+        monkeypatch.setattr(modul, name, wert)
+    monkeypatch.setattr(m.Motor.suchen, '__defaults__', (range(128), 0.0003))
+
+
+# ---- die Sperre ------------------------------------------------------------------------------------------------------
+
+def sperre(frei=None):
+    raus = []
+    tor = hs.Haltsperre(raus.append)
+    if frei is not None:
+        tor.freigeben(RS02, frei)
+    return tor, raus
+
+
+def halten(winkel=0.5, drehzahl=0.0, moment=0.0, kp=hs.KP, kd=hs.KD):
+    return p.make_motion(2, RS02, winkel, drehzahl, moment, kp, kd)
+
+
+IMMER = [p.make_get_id(2, HOST), p.make_read_param(2, HOST, p.PARAM_MECH_POS), p.make_stop(2, HOST),
+         p.make_write_param(2, HOST, p.PARAM_LIMIT_TORQUE, hs.GRENZE), p.make_write_param(2, HOST, p.PARAM_CAN_TIMEOUT, 0),
+         p.make_write_param(2, HOST, p.PARAM_RUN_MODE, 0)]
+FREIGEGEBEN = [p.make_enable(2, HOST), halten(), halten(kp=0.0, kd=hs.BREMSE), halten(winkel=3.0, kp=0.0)]
+NIE = [p.make_stop(2, HOST, clear_fault=True), p.make_set_zero(2, HOST), p.make_save(2, HOST), p.make_set_can_id(2, HOST, 3),
+       *(p.make_write_param(2, HOST, p.PARAM_LIMIT_TORQUE, nm) for nm in (0.9, 1.1, 17.0)),
+       p.make_write_param(2, HOST, p.PARAM_CAN_TIMEOUT, 4000), p.make_write_param(2, HOST, p.PARAM_RUN_MODE, 1),
+       p.make_write_param(2, HOST, p.PARAM_ZERO_STA, 1), p.Frame(p.make_enable(2, HOST).can_id, b'\x01' + bytes(7)),
+       halten(winkel=0.55), halten(drehzahl=1.0), halten(moment=0.5), halten(kp=30.0), halten(kp=0.0, kd=2.0)]
+
+
+def test_before_the_release_nothing_with_force_gets_through():
+    tor, raus = sperre()
+    for rahmen in IMMER:
+        tor.send(rahmen)
+    assert raus == IMMER
+    for rahmen in FREIGEGEBEN + NIE:
+        with pytest.raises(hs.Verboten):
+            tor.send(rahmen)
+    assert raus == IMMER
+
+
+def test_after_the_release_only_holding_right_there():
+    tor, raus = sperre(frei=0.5)
+    for rahmen in FREIGEGEBEN:
+        tor.send(rahmen)
+    assert raus == FREIGEGEBEN
+    for rahmen in NIE:
+        with pytest.raises(hs.Verboten):
+            tor.send(rahmen)
+    tor.sperren()
+    for rahmen in FREIGEGEBEN:
+        with pytest.raises(hs.Verboten):
+            tor.send(rahmen)
+
+
+@pytest.mark.parametrize('art', sorted(set(range(32)) - {p.TYPE_GET_ID, p.TYPE_READ_PARAM, p.TYPE_STOP, p.TYPE_ENABLE,
+                                                         p.TYPE_MOTION, p.TYPE_WRITE_PARAM}))
+def test_no_other_message_type_ever(art):
+    tor, raus = sperre(frei=0.0)
+    with pytest.raises(hs.Verboten):
+        tor.send(p.Frame(art << 24 | HOST << 8 | 2))
+    assert raus == []
+
+
+# ---- Motor und Person ------------------------------------------------------------------------------------------------
+
+class AmBoard(FakeMotor):
+    def antwort(self, rahmen):
+        return self.handle(rahmen, 0.0)
+
+
+class Tischmotor(AmBoard):
+    """Hält wie eine Feder und bremst. hand: das Moment der Person in Nm, oder beim Bremsen ihre Drehzahl in rad/s."""
+
+    def __init__(self, laesst_los=False, bremst=True, uebernimmt=True, **mehr):
+        super().__init__(127, RS02, voltage=mehr.pop('volt', 24.1), **mehr)
+        self.laesst_los, self.bremst, self.uebernimmt = laesst_los, bremst, uebernimmt
+        self.position, self.hand, self.bekam = 1.2, [], []
+        self.set_power(False)
+
+    def handle(self, rahmen, jetzt):
+        if rahmen.type == p.TYPE_WRITE_PARAM and not self.uebernimmt:
+            return [self.feedback()] if self.powered else []
+        if rahmen.type not in (p.TYPE_GET_ID, p.TYPE_READ_PARAM):
+            self.bekam.append(rahmen)
+        antwort = super().handle(rahmen, jetzt)
+        self.velocity = self.torque = 0.0
+        if self.mode == p.MODE_RUN and self.command and rahmen.type == p.TYPE_MOTION:
+            hand = self.hand.pop(0) if self.hand else 0.0
+            if self.command.kp:
+                self.position = self.command.position + hand / self.command.kp
+                self.torque = -hand
+            else:
+                self.velocity = hand
+                self.position += hand * 0.02
+                self.torque = -self.command.kd * hand * self.bremst
+            antwort = [self.feedback()]
+        return antwort
+
+
+class Person(Dialog):
+    def __init__(self, motor, board, **antworten):
+        self.motor, self.board, self.text, self.antworten, self.faul = motor, board, [], antworten, antworten.pop('faul', False)
+
+    def sagen(self, text=''):
+        self.text.append(text)
+        if self.faul:
+            return
+        if 'Dreh den Abtrieb von Hand' in text:
+            self.motor.hand = [0.1 * i for i in range(10)] + [0.0]
+        elif 'Zieh das USB-Kabel' in text:
+            self.board.kabel = False
+            if self.motor.laesst_los:
+                self.motor.mode, self.motor.command = p.MODE_RESET, None
+        elif 'steck das Kabel wieder ein' in text:
+            self.board.kabel = True
+        elif 'er bremst nur noch' in text:
+            self.motor.hand = [2.0] * 60
+
+    def weiter(self, text):
+        self.text.append(text)
+        self.motor.set_power(True)
+
+    def ausschalten(self, text):
+        self.text.append(text)
+        self.motor.set_power(False)
+
+    def frage(self, text, antworten):
+        self.text.append(text)
+        antwort = next((wert for stichwort, wert in self.antworten.items() if stichwort in text), antworten[0])
+        assert antwort in antworten
+        return antwort
+
+
+@pytest.fixture
+def start(tmp_path):
+    offen = []
+
+    def lauf(motor, *dazu, **antworten):
+        board = Board(motor, *dazu, gebremst=True, halbduplex=True, link=tmp_path / 'board')
+        offen.append(board)
+        person = Person(motor, board, **antworten)
+        code = haupt.main(['--anschluss', str(tmp_path / 'board'), '--ordner', str(tmp_path)], person)
+        dateien = list(tmp_path.glob('*.json'))
+        daten = json.loads(dateien[0].read_text(encoding='utf-8')) if dateien else {}
+        return code, {n: (text, urteil) for n, text, urteil in daten.get('zeilen', [])}, '\n'.join(person.text), daten
+    yield lauf
+    for board in offen:
+        board.close()
+
+
+HAELT, OHNE, BREMST, AUS = ('Hält der Motor seine Stellung?', 'Hält er auch ohne USB-Kabel?', 'Bremst er auf Befehl nur noch?',
+                            'Geht er danach aus?')
+
+
+def test_a_motor_that_holds_without_the_bus(start):
+    motor = Tischmotor()
+    code, z, text, daten = start(motor)
+    assert code == 0, text
+    assert [z[name][1] for name in (HAELT, OHNE, BREMST, AUS)] == ['gut'] * 4
+    assert ' s ohne Bus, danach 0,0° daneben, noch in Betrieb, an der Hand genauso' in z[OHNE][0]
+    assert '0,30 statt 0,30' in z[BREMST][0]
+    assert daten['ohne_strom'] == 'ja' and daten['motor']['typ'] == 'RS02' and motor.mode == p.MODE_RESET
+    gab = [p.decode_motion(r, RS02) for r in motor.bekam if r.type == p.TYPE_MOTION]
+    assert max(abs(s.position - 1.2) for s in gab if s.kp) < 1e-3, 'nur die Stellung, in der er stand'
+    arten = [r.type for r in motor.bekam]
+    assert arten.count(p.TYPE_ENABLE) == 1 and arten.index(p.TYPE_ENABLE) > arten.index(p.TYPE_WRITE_PARAM)
+
+
+def test_a_motor_that_lets_go_is_the_bad_news(start):
+    motor = Tischmotor(laesst_los=True)
+    code, z, text, _ = start(motor, gewehrt='nein')
+    assert code == 1 and z[OHNE][1] == 'schlecht' and 'ausgeschaltet' in z[OHNE][0] and BREMST not in z
+    assert motor.mode == p.MODE_RESET
+
+
+def test_what_the_hand_feels_counts_too(start):
+    code, z, _, _ = start(Tischmotor(), gewehrt='nein')
+    assert code == 1 and z[OHNE] [1] == 'schlecht' and 'an der Hand nicht mehr' in z[OHNE][0]
+
+
+def test_without_release_the_motor_gets_no_force(start):
+    motor = Tischmotor()
+    code, z, text, _ = start(motor, frei='nein')
+    assert code == 1 and 'Nicht freigegeben' in text and z == {}
+    assert {r.type for r in motor.bekam} == {p.TYPE_STOP}
+
+
+def test_a_person_who_does_nothing_leaves_it_open_and_the_motor_off(start):
+    motor = Tischmotor()
+    code, z, _, _ = start(motor, faul=True)
+    assert code == 0 and [z[name][1] for name in (HAELT, OHNE, BREMST)] == ['offen'] * 3 and z[AUS][1] == 'gut'
+    assert motor.mode == p.MODE_RESET
+
+
+def test_a_weak_brake_is_not_called_good(start):
+    _, z, _, _ = start(Tischmotor(bremst=False))
+    assert z[BREMST][1] == 'offen'
+
+
+@pytest.mark.parametrize('art, dazu, meldung', [
+    (dict(), (AmBoard(3, RS02),), 'Es antworten 2 Motoren'),
+    (dict(volt=12.0), (), 'nur 12,0 V'),
+    (dict(uebernimmt=False), (), 'übernimmt den Wert limit_torque nicht')])
+def test_in_doubt_no_release(start, art, dazu, meldung):
+    motor = Tischmotor(**art)
+    code, _, text, _ = start(motor, *dazu)
+    assert code == 1 and meldung in text and p.TYPE_ENABLE not in {r.type for r in motor.bekam}
+
+
+def test_a_motor_with_a_fault_is_refused(start):
+    motor = Tischmotor()
+    ein = motor.set_power
+
+    def einschalten(an):
+        ein(an)
+        if an:
+            motor.set_fault(p.FAULT_ENCODER)
+    motor.set_power = einschalten
+    code, _, text, _ = start(motor)
+    assert code == 1 and 'meldet einen Fehler: Encoder' in text and p.TYPE_ENABLE not in {r.type for r in motor.bekam}
+
+
+def test_the_packed_program_starts_without_anything_installed(tmp_path):
+    ziel = tmp_path / 'haltetest.pyz'
+    subprocess.run([sys.executable, str(REPO / 'tools/tischtest/packen.py'), str(ziel)], check=True)
+    assert 'haltsperre.py' in zipfile.ZipFile(ziel).namelist()
+    lauf = subprocess.run([sys.executable, '-I', '-S', str(ziel), '--help'], capture_output=True, text=True)
+    assert lauf.returncode == 0 and 'Hält ein RobStride-Motor ohne Bus' in lauf.stdout, lauf.stderr

@@ -94,7 +94,7 @@ Weitere Teile:
 **Die Motor-Attrappe (`FakeMotor`)** spricht das RobStride-Protokoll Rahmen für Rahmen:
 
 - Betriebsarten und Fehlerbits.
-- Ein Watchdog von 0,2 s.
+- Ein Watchdog von 0,2 s (seit dem 24.12.2026 aus, siehe [`fallsicherheit.md`](fallsicherheit.md)).
 - Die Momentgrenze `limit_torque` (0x700B).
 - Das MIT-Gesetz `Moment = kp·(p_soll − p) + kd·(v_soll − v) + t_ff`, begrenzt auf die Momentgrenze.
 

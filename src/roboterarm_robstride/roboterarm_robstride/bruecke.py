@@ -109,10 +109,17 @@ class Bruecke:
         return True
 
     def _heranfuehren(self, rahmen):
-        """Der Sollwert, aber nicht weiter vom zuletzt bestätigten weg, als das Gelenk mit TEMPO kommt."""
+        """Der Sollwert, aber nicht weiter vom zuletzt bestätigten weg, als das Gelenk mit TEMPO kommt.
+
+        Das gilt nur, solange der Motor den bestätigten auch hält. Wird er freigegeben, angehalten oder bekommt er einen
+        Sollwert ohne Lageregelung, steht er womöglich ganz woanders, etwa nach einem Stromausfall. Dann fängt es neu an."""
+        m = rahmen.destination
+        if rahmen.type in (p.TYPE_ENABLE, p.TYPE_STOP) or rahmen.type == p.TYPE_MOTION and not p.holds_position(rahmen):
+            self.bestaetigt.pop(m, None)
+            self.unterwegs.pop(m, None)
         if not p.holds_position(rahmen):
             return rahmen
-        m, winkel = rahmen.destination, int.from_bytes(rahmen.data[:2], 'big')
+        winkel = int.from_bytes(rahmen.data[:2], 'big')
         if m in self.bestaetigt and m in self.uebersetzung:
             wann, alt = self.bestaetigt[m]
             weit = int(TEMPO * self.uebersetzung[m] * min(self.uhr() - wann, LUECKE) / p.POSITION_STEP) + 1

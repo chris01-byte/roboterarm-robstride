@@ -89,6 +89,19 @@ def test_an_enable_outside_the_window_makes_the_guard_hold(w):
     assert [f.destination for f in gehalten] == list(MOTOREN) and all(p.holds_position(f) for f in gehalten)
 
 
+@pytest.mark.parametrize('stufe', [GEREGELT, PAUSE, HAELT])
+def test_a_target_without_position_gain_never_reaches_a_motor_that_holds(w, stufe):
+    """So nimmt der Treiber den Motoren die Kraft, noch vor dem Halt."""
+    geregelt(w)
+    if stufe == PAUSE:
+        w._pausieren('Test')
+    if stufe == HAELT:
+        w.halten('Test')
+    for m in MOTOREN:
+        assert w.weiter(ziel(m, 0.0, kp=0.0)) == [] and w.weiter(ziel(m, 0.0, kp=0.0, kd=0.0)) == []
+    assert w.stufe == (HAELT if stufe == HAELT else PAUSE) and len(w.takt()) == 6
+
+
 def test_missing_targets_are_a_pause_that_heals_by_itself(w, uhr):
     geregelt(w)
     uhr.t += 0.4

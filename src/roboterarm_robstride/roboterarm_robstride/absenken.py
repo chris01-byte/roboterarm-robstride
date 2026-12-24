@@ -8,7 +8,10 @@ geplante Fahrt in die Ruhestellung, denn nur die Planung kennt Tisch und Körper
               gibt kein Motor.
   Ausblenden  Unten, oder sobald der Arm aufliegt oder ein Motor nicht mehr folgt: Kein Motor hält mehr eine Lage, alle
               bremsen nur noch. Die Bremse wird schwächer, solange sich fast nichts bewegt. Erst wenn der Arm auch fast
-              ohne sie ruht, ist er fertig, und nichts ruckt, wenn die Motoren ausgehen.
+              ohne sie ruht und wirklich hängt, ist er fertig, und nichts ruckt, wenn die Motoren ausgehen.
+  Aufliegen   Ruht er, ohne zu hängen, liegt er irgendwo auf, etwa auf dem Tisch. Dann gehen die Motoren nicht aus, sonst
+              fiele er, sobald der Roboter wegfährt. Sie bremsen mit voller Kraft weiter: Verschwindet die Unterlage, sinkt
+              er langsam, bis er hängt.
 
 Reißt der Bus dabei ab, hält jeder Motor von selbst seinen letzten Sollwert, oder er bremst weiter. Die Fahrt wartet
 dann, bis wieder jemand antwortet.
@@ -51,6 +54,7 @@ class Absenken:
         self.schwung = 1.0                      # und läuft danach von 0 bis 1 wieder an
         self.bremse = None                      # None: führen. Sonst der Teil der vollen Bremse
         self.warum_weich = None
+        self.liegt_auf = False                  # er ruht, hängt aber nicht
         self.fertig = False
         self.wartet = 0.0                       # so lange antwortet schon kein haltender Motor, s
         self._zuletzt = None
@@ -118,6 +122,10 @@ class Absenken:
         if None in tempo:
             return
         schnellste = max(abs(v) for v in tempo)
+        if self.liegt_auf:
+            if schnellste < RUHE and not self._haengt(jetzt):
+                return
+            self.liegt_auf = False              # die Unterlage ist weg
         if schnellste < LANGSAM:
             self.bremse = max(SCHWACH, self.bremse * math.exp(-dt / AUSBLENDEN))
         if schnellste >= RUHE or self.bremse > SCHWACH:
@@ -125,7 +133,19 @@ class Absenken:
         elif self._ruhig_seit is None:
             self._ruhig_seit = jetzt
         elif jetzt - self._ruhig_seit >= RUHE_S:
-            self.fertig = True
+            if self._haengt(jetzt):
+                self.fertig = True
+            else:
+                self.liegt_auf, self.bremse, self._ruhig_seit = True, 1.0, None
+
+    def _haengt(self, jetzt):
+        """Steht jedes Gelenk, das die Schwerkraft auf null zieht, auch dort? Wer schweigt, hängt nicht sicher."""
+        for m, j in self.joints.items():
+            verlauf = self._verlauf[m]
+            if j.hang_tol is not None and (not verlauf or jetzt - verlauf[-1][0] > FRISCH or
+                                           abs(verlauf[-1][1]) > j.hang_tol):
+                return False
+        return True
 
     def _soll(self):
         """{Motor: (Winkel, Drehzahl)} am Motor zur Fahrzeit."""

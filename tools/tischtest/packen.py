@@ -1,7 +1,8 @@
-"""Packt eines der beiden Programme für den Tisch in eine Datei, mit den Modulen dieses Repos und pyserial (BSD).
+"""Packt eines der drei Programme für den Tisch in eine Datei, mit den Modulen dieses Repos und pyserial (BSD).
 
     python3 tools/tischtest/packen.py tischtest.pyz         nur lesen
     python3 tools/tischtest/packen.py einrichten.pyz        Motoren einrichten
+    python3 tools/tischtest/packen.py haltetest.pyz         hält ein Motor ohne Bus? Mit höchstens 1 Nm
 
 Eine Nummer hinter dem Namen ist erlaubt, zum Beispiel tischtest3.pyz.
 """
@@ -12,7 +13,7 @@ from pathlib import Path
 import serial
 
 REPO = Path(__file__).resolve().parents[2]
-TISCH, EINRICHTEN = REPO / 'tools/tischtest', REPO / 'tools/einrichten'
+TISCH, EINRICHTEN, HALTEN = (REPO / 'tools' / name for name in ('tischtest', 'einrichten', 'haltetest'))
 MOTOR, GREIFER = REPO / 'src/roboterarm_robstride', REPO / 'src/roboterarm_greifer'
 GEMEINSAM = [(TISCH, 'dialog.py'), (TISCH, 'motor.py'), (TISCH, 'LIZENZ.pyserial.txt'),
              *((MOTOR, f'roboterarm_robstride/{n}.py') for n in ('__init__', 'anschluss', 'bruecke', 'protocol', 'reader', 'usb_board'))]
@@ -21,6 +22,7 @@ PROGRAMME = {
                   *((GREIFER, f'roboterarm_greifer/{n}.py') for n in ('__init__', 'xl330'))],
     'einrichten': [*((EINRICHTEN, n) for n in ('__main__.py', 'schritte.py', 'sperre.py', 'gelenke.py')), *GEMEINSAM,
                    (MOTOR / 'config', 'motoren.yaml')],
+    'haltetest': [*((HALTEN, n) for n in ('__main__.py', 'halten.py', 'haltsperre.py')), *GEMEINSAM],
 }
 
 

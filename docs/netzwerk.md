@@ -77,8 +77,8 @@ Auf einem Rechner reden ROS-Programme von Haus aus über gemeinsamen Speicher. S
 | Bilder mit 2 MB, 15 je Sekunde, ohne Zustellgarantie | 33 bis 42 % kommen an | 100 % |
 | Alter der Sollwerte am Motor, Kamerabilder nebenher, je 3 Läufe | Median 1,5 bis 2,4 ms, höchstens 52 ms | Median 1,6 bis 3,3 ms, höchstens 54 ms |
 
-- **Was bei den 7 Halten geschah:** In 4 Fällen kam über 200 ms kein Sollwert bei den Motoren an, sie schalteten sich selbst ab. In 3 Fällen bekam der Treiber 0,5 s lang keine Antwort. Beides endet im Halt, ein gehobener Arm sackt in die Hängestellung, und nur eine Person gibt neu frei. In einem der 7 Fälle half auch das nicht mehr.
-- **Motorregelung:** Der Unterschied liegt im Rahmen der Streuung. Die Motoren schalten erst nach 200 ms ohne Sollwert ab. Die Arm-Programme brauchen zusammen 110 bis 114 % eines Rechenkerns statt 100 bis 107 %.
+- **Was bei den 7 Halten geschah:** In 4 Fällen kam über 200 ms kein Sollwert bei den Motoren an, sie schalteten sich selbst ab. In 3 Fällen bekam der Treiber 0,5 s lang keine Antwort. Beides endete damals im Halt, ein gehobener Arm sackte in die Hängestellung, und nur eine Person gab neu frei. Seit dem 24.12.2026 hielte er stattdessen ([`fallsicherheit.md`](fallsicherheit.md)). In einem der 7 Fälle half auch das nicht mehr.
+- **Motorregelung:** Der Unterschied liegt im Rahmen der Streuung. Die Motoren schalteten damals erst nach 200 ms ohne Sollwert ab. Die Arm-Programme brauchen zusammen 110 bis 114 % eines Rechenkerns statt 100 bis 107 %.
 - **Absturz schon beim Start:** Dabei fiel mit keiner Einstellung jemand aus, je 40 Versuche mit dem Bildstrom.
 - **Mit der Sperre:** Bei der Hälfte der 120 Abstürze hatte der Mithörer selbst die Einstellung nicht und benutzte gemeinsamen Speicher. Die Motorkette lief trotzdem immer weiter.
 - **Gemischt:** Hatten nur das abstürzende Programm oder zusätzlich der Bildsender die Einstellung nicht, blieb der Zuhörer in 160 Abstürzen trotzdem immer versorgt.

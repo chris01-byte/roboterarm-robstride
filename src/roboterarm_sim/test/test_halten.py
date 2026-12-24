@@ -20,6 +20,7 @@ URDF = xacro.process_file(str(SRC / 'roboterarm_description' / 'urdf' / 'roboter
 SIM = yaml.safe_load((SRC / 'roboterarm_sim' / 'config' / 'sim.yaml').read_text(encoding='utf-8'))
 CFG = joints.load()
 HOST = CFG.host_id
+RS02 = p.PROFILES['RS02']
 GRENZEN = {j.can_id: j.limit_torque for j in CFG.joints}
 BEREIT = (0, 35, 0, 90, 90, -20)
 GEHOBEN = (0, 85, 0, 60, 45, 0)         # J2 wie bei den Kamerablicken am Tisch
@@ -309,20 +310,46 @@ def test_the_driver_cannot_disturb_the_lowering():
     assert a.w.stufe == AUS and a.vmax < 0.6 and a.arm.modes() == [p.MODE_RESET] * 6
 
 
-def test_the_arm_is_laid_down_on_a_table():
+def auf_dem_tisch():
     """J2 kommt nur bis 25 Grad, darunter liegt der Arm auf."""
     a = Anlage((0, 60, 0, 90, 90, 0))
     a.arm.stops[1] = (math.radians(25), a.arm.stops[1][1])
     a.w.senken('Eine Person schaltet ab.')
     druck = 0.0
-    while a.w.stufe == SENKT and a.n < 40000:
+    while not a.w.liegt_auf and a.n < 40000:
         a.laufen(0.01)
         if a.arm.q[1] <= math.radians(25.01):
             druck = max(druck, abs(a.arm.motors[1].torque))
-    assert a.w.stufe == AUS and 'folgt nicht' in a.w.absenkung.warum_weich
+    assert a.w.stufe == SENKT and 'folgt nicht' in a.w.absenkung.warum_weich
     assert druck <= GRENZEN[2] + 1e-6 and a.vmax < 0.6
+    assert math.degrees(a.arm.q[1]) == pytest.approx(25.0, abs=0.1) and a.arm.modes() == [p.MODE_RUN] * 6
+    return a
+
+
+def test_an_arm_lying_on_a_table_does_not_fall_when_the_table_goes_away():
+    a = auf_dem_tisch()
+    a.merken()
+    a.laufen(3.0)
+    a.haelt(0.1)
+    assert a.w.zustand()['liegt_auf'] and all(p.decode_motion(f, RS02).kp == 0.0 for f in a.w.takt())
+    a.arm.stops[1] = (math.radians(-5), a.arm.stops[1][1])          # der Roboter fährt weg
+    a.merken()
+    while a.w.stufe == SENKT and a.n < 80000:
+        a.laufen(0.1)
+    assert a.w.stufe == AUS and a.vmax < 1.0, f'{a.vmax:.2f} rad/s'
+    assert abs(math.degrees(a.arm.q[1])) < 15.0
+
+
+def test_an_arm_lying_on_a_table_can_be_picked_up_again():
+    a = auf_dem_tisch()
+    a.w.aufnehmen()
+    a.merken()
+    assert a.w.stufe == HAELT and len(a.w.soll) == 6
+    a.laufen(1.0)
+    a.haelt(1.0)
+    a.arm.stops[1] = (math.radians(-5), a.arm.stops[1][1])
     a.laufen(2.0)
-    assert math.degrees(a.arm.q[1]) == pytest.approx(25.0, abs=0.1) and a.arm.modes() == [p.MODE_RESET] * 6
+    a.haelt(2.5)
 
 
 def test_the_bus_dies_while_the_arm_goes_down():

@@ -24,7 +24,8 @@ Stufen:
   pause      es kommen keine Sollwerte mit Lageregelung mehr, weil der Treiber hängt oder der Bahnregler aus ist. Der
              Wächter hält den letzten. Kommen wieder welche, geht es ohne Person weiter: Kein Motor hat losgelassen.
   haelt      ein Fehler. Der Wächter hält, bis eine Person neu freigibt (weiter ab dieser Stellung) oder abschaltet.
-  senkt      eine Person schaltet ab, oder ein Motor wird zu heiß: langsam nach unten, dann aus (absenken.py).
+  senkt      eine Person schaltet ab, oder ein Motor wird zu heiß: langsam nach unten, dann aus. Liegt der Arm vorher
+             auf, bleibt er gebremst, bis er hängt (absenken.py).
 
 Vor jeder Freigabe schreibt er jedem Motor Momentgrenze und Überwachung und liest beides zurück. Fehlt eine Bestätigung,
 gibt er nicht frei. Außerdem prüft er, ob die Winkel der Motoren glaubwürdig sind (winkel_einwand).
@@ -300,6 +301,19 @@ class Waechter:
         else:
             self._aus(None)
 
+    @property
+    def liegt_auf(self):
+        """Beim Absenken kam der Arm auf einer Unterlage zur Ruhe. Die Motoren sind an und bremsen nur."""
+        return self.stufe == SENKT and self.absenkung.liegt_auf
+
+    def aufnehmen(self):
+        """Eine Person gibt einen aufliegenden Arm neu frei: ab jetzt dort halten, wo er liegt."""
+        if self.liegt_auf:
+            self.soll = {m: p.make_motion(m, self.gelenke[m].profile, fb.position, 0.0, 0.0, self.gelenke[m].kp,
+                                          self.gelenke[m].kd)
+                         for m, (_, fb) in self._frisch().items() if fb.mode == p.MODE_RUN}
+            self.stufe, self.grund = HAELT, 'Eine Person nimmt den aufliegenden Arm wieder auf.'
+
     def senken(self, grund):
         """Den Arm langsam nach unten führen, danach die Motoren aus. False: Es hält gar keiner."""
         if self.stufe == SENKT:
@@ -387,7 +401,7 @@ class Waechter:
         return {'zustand': self.stufe, 'grund': self.grund, 'aufgehalten': self.aufgehalten,
                 'ohne_kraft': [self.gelenke[m].name for m, (_, fb) in sorted(frisch.items()) if fb.mode != p.MODE_RUN],
                 'stumm': [j.name for m, j in sorted(self.gelenke.items()) if m not in frisch] if self.hoert_zu else [],
-                'zu_warm': warm or None,
+                'zu_warm': warm or None, 'liegt_auf': self.liegt_auf,
                 'fenster_offen': self.fenster_offen, 'durchgelassen': self.durchgelassen,
                 'gesperrt': len(self.sperren), 'letzte_sperre_motor': letzte.motor if letzte else None,
                 'ohne_moment_bis_regler': self.stufe == FREI, 'ohne_moment': self.ohne_moment,

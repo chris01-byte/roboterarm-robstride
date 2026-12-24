@@ -381,6 +381,28 @@ def test_only_one_motor_may_be_plugged_in(start, zweiter):
     assert code == 1 and 'Es antworten 2 Motoren' in person.alles and set(arm.geschrieben.values()) == {0}
 
 
+@pytest.mark.parametrize('haelt', ['J2', 'J6'])
+def test_an_arm_that_still_holds_is_not_dropped(tmp_path, haelt):
+    """Der Wächter hat freigegeben, dann sind alle Programme beendet: Die Motoren halten den Arm weiter, und am Bus ist
+    es still. Ein Halt vom Einrichtprogramm ließe ihn fallen."""
+    arm = Arm()
+
+    class Dabei(Person):
+        def weiter(self, text):
+            self.text.append(text)
+            if 'einschalten' in text:
+                arm.strom(True)
+                motor = arm.motoren[haelt]
+                motor.params[p.PARAM_LIMIT_TORQUE], motor.mode = arm.gelenke[haelt].grenze, p.MODE_RUN
+    board, person = Board(arm), Dabei(arm)
+    try:
+        code = haupt.main(['nullpunkt', '--anschluss', board.pfad, '--ordner', str(tmp_path)], person)
+    finally:
+        board.close()
+    assert code == 1 and 'zuerst absenken' in person.alles and arm.motoren[haelt].mode == p.MODE_RUN
+    assert all(p.TYPE_STOP not in motor.counts for motor in arm.motoren.values()) and arm.verstoss == []
+
+
 @pytest.mark.parametrize('was, meldung', [
     (dict(argument='J5'), 'Das ist ein RS02, J5 braucht einen RS00'),
     (dict(fehler=p.FAULT_ENCODER | p.FAULT_UNCALIBRATED), 'meldet einen Fehler: Encoder, nicht kalibriert'),

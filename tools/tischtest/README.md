@@ -118,7 +118,7 @@ python3 tools/tischtest/packen.py tischtest.pyz
 | `motor.py` | Fragen an den Motor, Ablauf und Auswertung |
 | `servo.py` | dasselbe für den XL330 |
 | `dialog.py` | Fragen, Ansagen und Ablage, auch für das Einrichtprogramm |
-| `packen.py` | packt dieses oder das Einrichtprogramm in eine Datei |
+| `packen.py` | packt dieses, das Einrichtprogramm oder den [Haltetest](../haltetest/README.md) in eine Datei |
 | `winkelscheibe.py` | zeichnet `winkelscheibe.pdf` (braucht matplotlib) |
 
 Anschluss und Format des Boards stehen in `anschluss.py` und `usb_board.py` unter `src/roboterarm_robstride/roboterarm_robstride/`, das nachgebildete Board für die Prüfungen in `src/roboterarm_sim/roboterarm_sim/board.py`.

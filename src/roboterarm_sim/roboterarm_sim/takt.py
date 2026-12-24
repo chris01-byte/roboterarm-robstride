@@ -9,10 +9,11 @@ Zwei Grenzen:
 - Schneller als echtzeit_max mal die Wanduhr läuft die Simulation nie. Die Greifer-Attrappe
   und der Greifer-Treiber laufen nach der Wanduhr und sollen mitkommen.
 - Länger als warte_max_s Wanduhr wartet sie nicht. Schweigt der Treiber, läuft die Zeit
-  weiter, und die Motoren fallen wie echte nach ihrer Überwachungszeit aus Run.
+  weiter, und die Motoren halten wie echte ihren letzten Sollwert.
 
-Der Treiber misst seine Fristen nach der Wanduhr: Nach 0,5 s ohne Antwort eines Motors hält er an
-(feedback_timeout_ms). luecke_ms zeigt, wie nah die Kette dem kommt.
+Der Treiber misst seine Fristen nach der Wanduhr: Nach 5 s ohne Antwort eines Motors gibt er auf
+(feedback_timeout_ms). Der Wächter hält nach 0,5 s ohne Sollwerte selbst. luecke_ms zeigt, wie nah
+die Kette dem kommt.
 """
 import threading
 import time

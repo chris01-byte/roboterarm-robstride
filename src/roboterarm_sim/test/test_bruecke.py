@@ -285,8 +285,32 @@ def test_after_a_gap_the_set_points_are_led_there_gently():
     assert weg[-1] == pytest.approx([q, q], abs=3e-4) and bruecke.gebremst > 40, 'und holt ihn ein'
     takt(q, betrieb=p.MODE_RESET)                               # aus: Danach zählt der alte Sollwert nicht mehr
     assert takt(0.0) == pytest.approx([0.0, 0.0], abs=3e-4)
-    ohne_kraft = p.make_motion(1, RS02, 3.0, 0.0, 0.0, 0.0, 1.0)
-    assert bruecke._heranfuehren(ohne_kraft) is ohne_kraft
+
+
+@pytest.mark.parametrize('dazwischen', [p.make_enable(1, HOST), p.make_stop(1, HOST),
+                                        p.make_motion(1, RS02, 0.0, 0.0, 0.0, 0.0, 2.0)])
+def test_after_a_power_loss_the_arm_is_not_led_back_to_where_it_was(dazwischen):
+    """Der Strom fällt bei gehobenem Arm aus, niemand antwortet. Danach hängt der Arm und wird neu freigegeben."""
+    anschluss, uhr = Mitschrift(), [10.0]
+    bruecke = b.Bruecke(lambda: anschluss, lambda *_: None, nur_lesen=False, uhr=lambda: uhr[0], uebersetzung={1: 1.0})
+    bruecke.empfangen(0)
+
+    def senden(rahmen, antwortet=True):
+        uhr[0] += 0.01
+        raus = bruecke._heranfuehren(rahmen)
+        if antwortet:
+            bruecke.offen = [1]
+            anschluss.antworten = usb_board.pack(p.make_feedback(1, HOST, RS02, p.MODE_RUN, 0, 0, 0, 0, 25.0))
+            bruecke.empfangen(0)
+        return raus
+
+    def ziel(winkel):
+        return p.make_motion(1, RS02, winkel, 0.0, 0.0, 150.0, 2.0)
+    senden(ziel(1.5))
+    for _ in range(100):
+        senden(ziel(1.5), antwortet=False)
+    assert senden(dazwischen) is dazwischen
+    assert senden(ziel(0.0)) == ziel(0.0), 'der erste Sollwert gilt so, wie er kommt'
 
 
 def test_a_blocked_board_is_dropped_and_opened_again():

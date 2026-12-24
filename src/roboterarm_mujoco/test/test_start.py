@@ -109,6 +109,19 @@ def test_ohne_board_bleibt_alles_wie_vorher(datei):
     assert BRUECKE not in p and werte['attrappe']['usb_geraet'] == ''
 
 
+def test_waechter_und_bruecke_kommen_nach_einem_absturz_wieder():
+    """Solange sie fehlen, halten die Motoren von selbst (docs/fallsicherheit.md)."""
+    kontext = LaunchContext()
+    kontext.launch_configurations['board'] = 'true'
+    neu = {}
+    for e in PythonLaunchDescriptionSource(str(LAUNCH / 'sim.launch.py')).get_launch_description(kontext).entities:
+        if isinstance(e, Node):
+            neu[''.join(kontext.perform_substitution(s) if not isinstance(s, str) else s for s in (
+                e.node_executable if isinstance(e.node_executable, list) else [e.node_executable]))] = \
+                e._ExecuteLocal__respawn
+    assert neu['waechter'] is True and neu['usb_bruecke'] is True and not neu['ros2_control_node'], neu
+
+
 @pytest.mark.parametrize('datei', ['sim', 'kalibrierung_sim'])
 def test_ohne_tisch_rechnet_mujoco_nur_den_arm(datei):
     assert [x for x in programme(datei + '.launch.py', physik='mujoco') if x in PHYSIK] == [ARM_MUJOCO]

@@ -16,11 +16,12 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/anschluss.py` | Serieller Anschluss über pyserial und die Suche nach dem richtigen Adapter. Ohne ROS. |
 | `roboterarm_robstride/bruecke.py` | Kern der Brücke zum USB-Board. Ohne ROS. |
 | `roboterarm_robstride/bruecke_node.py` | Die Brücke als ROS-Knoten `usb_bruecke`. |
-| `roboterarm_robstride/waechter.py` | Kern des Wächters: Freigabebefehle nur während einer Freigabe durch eine Person, glaubwürdige Winkel und Momentgrenzen vor jeder Freigabe, Sollwerte ohne Moment ab der Freigabe, bis der Bahnregler läuft. Ohne ROS. |
+| `roboterarm_robstride/waechter.py` | Kern des Wächters: Kein Aussetzer lässt den Arm los, Freigabebefehle nur während einer Freigabe durch eine Person, glaubwürdige Winkel und Momentgrenzen vor jeder Freigabe, Sollwerte ohne Moment ab der Freigabe, bis der Bahnregler läuft. Ohne ROS. |
+| `roboterarm_robstride/absenken.py` | Den gehobenen Arm langsam nach unten führen, ohne Treiber und Bahnplanung. Ohne ROS. |
 | `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`. |
 | `roboterarm_robstride/netz.py` | Setzt dieses Profil und findet Programme des Arms, die trotzdem aus dem Heimnetz erreichbar sind. Ohne ROS. |
-| `test/test_protocol.py` | 46 Prüfungen, ohne ROS und ohne Hardware. |
-| `test/test_waechter.py` | 35 Prüfungen des Wächters. Sieben davon brauchen ROS. |
+| `test/test_protocol.py` | 51 Prüfungen, ohne ROS und ohne Hardware. |
+| `test/test_waechter.py` | 44 Prüfungen des Wächters. Sieben davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_netz.py` | 28 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 
 ## Das Lesewerkzeug
@@ -37,9 +38,12 @@ Lesewerkzeug und Treiber laufen nie zugleich, weil sonst zwei Quellen `joint_sta
 
 ## Der Wächter (A4)
 
-Der Treiber `robstride_ros2` gibt einen Motor, der im Betrieb Run verlässt, von selbst wieder frei; abschalten lässt sich das nicht. Der Wächter steht deshalb zwischen Treiber und Bus. Er reicht jeden Rahmen weiter, nur Freigabebefehle (Typ 3) nicht: Die gehen nur durch, während eine Person über `arm/freigeben` die Hardware freigibt. Kommt einer außerhalb, sperrt er ihn und schickt allen Motoren Halt. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
+`arm_waechter` steht zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers die Motoren. Er sorgt für zwei Dinge:
 
-Er reicht die Rahmen in einem eigenen Thread mit eigenem Executor weiter, mit Echtzeit-Vorrang 50 (Parameter `vorrang`), und prüft nur die Kennung. Ein erster Entwurf mit einem gemeinsamen Mehrthread-Executor kam bei 600 Rahmen je Sekunde nicht nach: 250 ms Verzug, die Motoren fielen über ihre Überwachung aus Run. Jetzt: Median 2 bis 3 ms; in der schweren Greifsimulation meist 4 bis 7 ms, höchstens 45 ms. Sein Zustand meldet dazu `alter_ms`. Befund und Prüfung: [`docs/treiber.md`](../../docs/treiber.md).
+- **Der Arm fällt nur ohne Strom.** Der Treiber `robstride_ros2` schaltet bei jedem Fehler alle Motoren ab. Hält ein Motor den Arm, lässt der Wächter das nicht durch und hält selbst weiter, bis eine Person neu freigibt oder ihn absenken lässt. Fällt auch der Wächter aus, halten die Motoren von selbst ([`docs/fallsicherheit.md`](../../docs/fallsicherheit.md)).
+- **Nur eine Person gibt frei.** Der Treiber gibt einen Motor, der im Betrieb Run verlässt, von selbst wieder frei; abschalten lässt sich das nicht. Freigabebefehle gehen deshalb nur durch, während eine Person über `arm/freigeben` die Hardware freigibt.
+
+Er reicht die Rahmen in einem eigenen Thread mit eigenem Executor weiter, mit Echtzeit-Vorrang 50 (Parameter `vorrang`). Ein erster Entwurf mit einem gemeinsamen Mehrthread-Executor kam bei 600 Rahmen je Sekunde nicht nach und verzögerte sie um 250 ms. Jetzt: Median 2 bis 3 ms; in der schweren Greifsimulation meist 4 bis 7 ms, höchstens 45 ms. Sein Zustand meldet dazu `alter_ms`. Befund und Prüfung: [`docs/treiber.md`](../../docs/treiber.md).
 
 ## Die Brücke zum USB-Board
 
@@ -55,11 +59,12 @@ Das liest die Motoren und gibt nichts frei. Es braucht `pyserial` (Ubuntu: `pyth
 - **Eine Simulation nebenher erreicht die Motoren nicht.** Schreibt außer dem Wächter und der Brücke noch ein Programm an den Bus, geht nichts mehr zu den Motoren, bis es beendet ist. Die Brücke nennt es. Mitlesen mit `ros2 topic echo` oder `ros2 bag record` stört nicht.
 - **Höchstens zwei Nachrichten am Stück, dann wartet sie auf die Antworten.** Das Board verliert, was ankommt, während es eine Antwort weitergibt, und kann aus den Resten eine falsche Nachricht bauen ([Messung](../../docs/motormessung.md)). Auf einen Motor, der zuletzt schwieg, wartet sie nur 2 ms, sonst höchstens 10 ms.
 - **Nichts kommt verspätet an.** Hält das Board nicht mit, ersetzt der neue Sollwert den wartenden für denselben Motor. Ein Halt löscht ihn und geht vor.
-- **USB-Kabel ab:** Die Motoren schalten sich nach 0,2 s ab, der Arm fällt in die Hängestellung. Steckt es wieder, verbindet sich die Brücke von selbst. Freigeben muss danach eine Person.
+- **USB-Kabel ab:** Die Motoren halten von selbst ihre Stellung. Steckt es wieder, verbindet sich die Brücke von selbst, und nach höchstens 5 s geht es ohne Person weiter. Dauert es länger, gibt eine Person neu frei; der Arm bleibt dabei oben.
+- **Nach einer Lücke springt kein Motor.** Die Brücke weiß, welchen Sollwert ein Motor zuletzt bestätigt hat, und führt ihn von dort mit höchstens 0,8 rad/s am Gelenk an den neuen heran. Im Betrieb liegt die Bahn darunter.
 
 Das Thema `arm/usb_bruecke` zeigt jede halbe Sekunde, ob das Board verbunden ist, was gesendet, verworfen und ersetzt wurde und wie lange ein Motor bis zur Antwort braucht.
 
-In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachgebildetes Board. Es braucht für jeden Rahmen so lange wie die echte Leitung und verliert dieselben Nachrichten wie das echte Board. `ablauf_sim.py` und `ablauf_planung.py` bestehen damit vollständig, im Gleichtakt und mit MuJoCo (24.12.2026), und das Board verliert dabei keine Nachricht.
+In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachgebildetes Board. Es braucht für jeden Rahmen so lange wie die echte Leitung und verliert dieselben Nachrichten wie das echte Board. `ablauf_sim.py`, `ablauf_planung.py` und `ablauf_halten.py` bestehen damit vollständig (24.12.2026), und im gewöhnlichen Betrieb verliert das Board dabei keine Nachricht.
 
 | Problem | Abhilfe |
 | --- | --- |
@@ -92,7 +97,7 @@ In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachg
 
 ## Der Adapter für den fertigen Roboter
 
-Empfohlen ist der DSD TECH SH-C30G, einer je Roboter, etwa 26 € (Stand 23.12.2026, noch nicht bestätigt und nicht ausprobiert). Er trennt den Rechner vom Motorkreis und kann senden und empfangen zugleich, was das USB-Board nicht kann. Für zwei Arme an einem Bus ist ein solcher Adapter nötig. Nach Angaben des Herstellers:
+Empfohlen ist der DSD TECH SH-C30G, einer je Roboter, etwa 26 € (Stand 23.12.2026, noch nicht bestätigt und nicht ausprobiert). Er trennt den Rechner vom Motorkreis und kann senden und empfangen zugleich, was das USB-Board nicht kann. Für zwei Arme an einem Bus ist ein solcher Adapter nötig. Ob er zuverlässiger ist als das Board, entscheidet eine Abnahme am Tisch, bevor er eingebaut wird ([`docs/fallsicherheit.md`](../../docs/fallsicherheit.md)). Nach Angaben des Herstellers:
 
 - Signal und Versorgung der CAN-Seite sind vom USB getrennt. Bis zu welcher Spannung, steht dort nicht.
 - Klassisches CAN bis 1 Mbit/s, wie es die Motoren brauchen.

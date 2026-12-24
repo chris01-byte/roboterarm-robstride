@@ -79,7 +79,8 @@ Stellt Nummer und Zählung aus der Datei wieder her. Ein alter Nullpunkt lässt 
 | Meldung | Bedeutung |
 | --- | --- |
 | „nicht gespeichert“ | Der Motor hat die Werte ohne Strom vergessen. Vermutlich ist seine Firmware zu alt: Dort stellt derselbe Befehl die Baudrate ein. Er verlangt dann 1 Mbit/s, das ist der Wert ab Werk und schadet nicht. |
-| „Werte aus dem Betrieb“ | Treiber oder Wächter liefen seit dem Einschalten. Speichern würde ihre Werte im Motor festschreiben. Strom aus und wieder ein. |
+| „Werte aus dem Betrieb“ | Seit dem Einschalten wurde der Arm freigegeben. Vielleicht hält er noch, auch wenn kein Programm mehr läuft: dann zuerst mit `arm/freigeben` und false absenken. Danach Strom aus und wieder ein. Das Programm schickt bis dahin keinen Halt, der ihn fallen ließe. |
+| „ist eine Überwachung eingestellt“ | Der Motor ließe los, sobald der Bus ausfällt. Das darf er nicht ([`docs/fallsicherheit.md`](../../docs/fallsicherheit.md)). |
 | „spricht schon ein anderes Programm“ | Am Bus läuft noch das Arm-Programm. |
 | „war nicht stromlos“ | Der Motor hat zwischendurch nur geschwiegen, zum Beispiel weil das Datenkabel ab war. |
 

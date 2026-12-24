@@ -406,7 +406,7 @@ def main():
               f"Takt in Wanduhr: Median {lat.get('median', '?')} ms, 99 % unter {lat.get('p99', '?')} ms. "
               f"{takt.get('unvollstaendig', 0)} von {takt.get('takte', 0)} Takten ohne alle Sollwerte.")
         c.ok(takt.get('luecke_ms', 1e9) < 250.0, 'kein Motor wartet länger als 0,25 s Wanduhr auf einen Sollwert',
-             f"längste Lücke {takt.get('luecke_ms', '?')} ms, der Treiber hält nach 500 ms an")
+             f"längste Lücke {takt.get('luecke_ms', '?')} ms, der Wächter hält nach 500 ms selbst")
     if c.bruecke:
         zeit = c.bruecke['antwort_ms'] or {'median': 1e9, 'max': 1e9}
         c.ok(c.bruecke['verworfen'] == 0 and zeit['median'] < 10.0, 'die Brücke bringt jeden Rahmen ans Board',

@@ -372,12 +372,18 @@ def strom(c):
     c.dienst('sim/strom', True)
     c.ok(c.bis('aus', 15.0), 'der Wächter merkt es', c.stufe())
     c.ok(c.modes() == [0] * 6, 'und niemand gibt von selbst frei', str(c.modes()))
+    c.anfang()
+    antwort = c.dienst('arm/freigeben', True)
+    c.ok(antwort.success and c.regler(True) and c.bis('geregelt'), 'eine Person gibt neu frei', antwort.message)
+    c.warten(1.5)
+    c.ok(c.weiteste < 2.0, 'Der Arm bleibt dabei hängen und springt nicht dorthin zurück, wo er war',
+         f'höchstens {c.weiteste:.2f} Grad, bis {c.schnellste:.2f} rad/s')
 
 
-URSACHEN = [bus, bus_fahrt, bus_lang, regler_aus, hardware_aus, treiber_haengt, waechter_tot, abschalten, hitze, motor,
-            strom, treiber_tot, grenze]
-EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
 MIT_BOARD = [usb, bruecke_tot]
+URSACHEN = [bus, bus_fahrt, bus_lang, *MIT_BOARD, regler_aus, hardware_aus, treiber_haengt, waechter_tot, abschalten, hitze,
+            motor, strom, treiber_tot, grenze]      # nach grenze steht J1 so, dass sich nichts mehr freigeben lässt
+EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
 
 
 def main():
@@ -395,18 +401,24 @@ def main():
             pass
         c.wait(0.5)
     c.wait(3.0)
-    alle = URSACHEN + EINZELN + MIT_BOARD
+    alle = URSACHEN + EINZELN
     namen = sys.argv[1:]
     if falsch := set(namen) - {u.__name__ for u in alle}:
         print('Unbekannt:', ', '.join(sorted(falsch)), '\nEs gibt:', ', '.join(u.__name__ for u in alle))
         return 2
-    wahl = [u for u in alle if u.__name__ in namen] if namen else URSACHEN + (MIT_BOARD if c.bruecke else [])
+    wahl = [u for u in alle if u.__name__ in namen] if namen else \
+        [u for u in URSACHEN if c.bruecke or u not in MIT_BOARD]
     for ursache in wahl:
         print(f"{ursache.__name__}: {ursache.__doc__.splitlines()[0]}", flush=True)
+        zerstoert = (c.zustand.get('usb_board') or {}).get('zerstoert', 0)
         try:
             ursache(c)
         except (RuntimeError, IndexError, StopIteration, KeyError) as fehler:
             c.ok(False, f'{ursache.__name__} abgebrochen', repr(fehler))
+        if c.bruecke:                               # nur ein Hinweis: Ein ausgelasteter Rechner bremst hier auch das Board
+            c.wait(0.6)
+            zerstoert = c.zustand['usb_board']['zerstoert'] - zerstoert
+            print(f'         Hinweis: Das nachgebildete Board verlor dabei {zerstoert} Nachrichten.', flush=True)
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
     if getattr(c, 'steuerung', None):
         c.steuerung.terminate()

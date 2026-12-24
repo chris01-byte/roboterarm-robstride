@@ -1,0 +1,247 @@
+"""Hält ein echter RobStride-Motor seine Stellung, wenn der Bus wegfällt? Ohne ROS.
+
+Darauf beruht, dass der Arm bei keinem Aussetzer fällt (docs/fallsicherheit.md). Ein Motor liegt am Tisch, die Person dreht
+von Hand am Abtrieb und zieht das USB-Kabel. Der Motor bekommt höchstens 1 Nm und nie den Befehl, sich zu bewegen.
+"""
+import math
+import statistics
+import time
+
+import motor as m
+from haltsperre import BREMSE, GRENZE, KD, KP, WERTE, Haltsperre
+from motor import zahl
+from roboterarm_robstride import protocol as p
+from roboterarm_robstride.anschluss import AnschlussFehler
+
+ABSENDER = 253                              # wie host_id in motoren.yaml: der Treiber
+WERK = {profil.torque: profil for profil in p.PROFILES.values()}        # Momentgrenze ab Werk -> Motortyp
+FEHLER = {p.FAULT_UNDERVOLTAGE: 'Unterspannung', p.FAULT_OVERCURRENT: 'Überstrom', p.FAULT_ENCODER: 'Encoder',
+          p.FAULT_OVERTEMPERATURE: 'zu heiß', p.FAULT_STALL: 'blockiert', p.FAULT_UNCALIBRATED: 'nicht kalibriert'}
+TAKT = 0.02             # Abstand der Sollwerte, s
+AUSLENKEN = 2.0         # so weit muss die Person ihn drehen, Grad
+ZURUECK = 1.0           # so nah muss er danach wieder an seiner Stellung sein, Grad
+OHNE_KABEL = 60.0       # so lange muss er ohne Bus halten, s
+GEDULD = 60.0           # so lange wartet jeder Schritt auf die Person, s
+DREHUNG = 90.0          # so weit soll sie ihn beim Bremsen drehen, Grad
+
+VORHER = f'''Dieser Test gibt dem Motor zum ersten Mal Kraft, höchstens {zahl(GRENZE, 0)} Nm. Er hält damit nur fest, wo er gerade steht.
+
+  - Ein Motor allein am Board, er liegt fest auf dem Tisch. Am Abtrieb ist höchstens die Winkelscheibe.
+  - Kein anderes Programm spricht mit dem Motor.
+  - Der Schalter des Netzteils ist in Reichweite. Netzteil aus heißt Motor aus, das geht immer.
+  - Wichtig: Der Motor hält auch, wenn das Programm endet oder das Kabel ab ist. Genau das prüfen wir.
+'''
+
+
+class Abbruch(Exception):
+    """Mit einer Meldung, die sagt, was zu tun ist."""
+
+
+class Haltemotor(m.Motor):
+    def __init__(self, oeffnen):
+        super().__init__(oeffnen, absender=ABSENDER, sperre=Haltsperre)
+        self.profil, self.stellung = None, None
+
+    def _rueckmeldung(self, rahmen, frist=None):
+        """Schickt eine Nachricht. Was der Motor darauf meldet, oder None."""
+        self.sperre.send(rahmen)
+        for r in self._rahmen(frist or self.frist):
+            if r.type == p.TYPE_FEEDBACK and r.area & 0xFF == self.nummer:
+                return p.decode_feedback(r, self.profil)
+        return None
+
+    def sicher_gemeldet(self, rahmen):
+        for _ in range(5):
+            if (fb := self._rueckmeldung(rahmen)) is not None:
+                return fb
+        raise m.KeineAntwort('Rückmeldung')
+
+    def halt(self):
+        """Motor aus. Liefert, was er dabei meldet. Die erste Rückmeldung kann noch zum Sollwert davor gehören."""
+        for _ in range(5):
+            fb = self.sicher_gemeldet(p.make_stop(self.nummer, self.absender))
+            if fb.mode == p.MODE_RESET:
+                break
+        return fb
+
+    def stellen(self):
+        """Die drei Werte schreiben und zurücklesen."""
+        for index, wert in WERTE.items():
+            self.sicher_gemeldet(p.make_write_param(self.nummer, self.absender, index, wert))
+            if abs(p.param_unpack(index, self.fragen(index)) - wert) > 1e-3:
+                raise Abbruch(f'Der Motor übernimmt den Wert {p.PARAMS[index][0]} nicht. Er bekommt keine Kraft.')
+
+    def nachsehen(self):
+        """Betriebsart und Winkel, ohne einen neuen Sollwert: Die Momentgrenze noch einmal schreiben ändert nichts."""
+        return self.sicher_gemeldet(p.make_write_param(self.nummer, self.absender, p.PARAM_LIMIT_TORQUE, GRENZE))
+
+    def abweichung(self, fb):
+        return math.degrees(fb.position - self.stellung)
+
+    def halten(self):
+        return p.make_motion(self.nummer, self.profil, self.stellung, 0.0, 0.0, KP, KD)
+
+    def bremsen(self):
+        return p.make_motion(self.nummer, self.profil, 0.0, 0.0, 0.0, 0.0, BREMSE)
+
+    def lauf(self, rahmen, fertig, frist):
+        """Schickt den Sollwert alle 20 ms, bis fertig(Rückmeldung) stimmt. False, wenn die Zeit vorher um ist."""
+        ende = time.monotonic() + frist
+        while time.monotonic() < ende:
+            naechster = time.monotonic() + TAKT
+            if (fb := self._rueckmeldung(rahmen, TAKT)) is not None:
+                if fb.mode != p.MODE_RUN:
+                    raise Abbruch('Der Motor hat sich von selbst abgeschaltet.' + (
+                        f' Er meldet: {fehlertext(fb.faults)}.' if fb.faults else ''))
+                if fertig(fb):
+                    return True
+            time.sleep(max(0.0, naechster - time.monotonic()))
+        return False
+
+
+def fehlertext(bits):
+    return ', '.join(text for bit, text in FEHLER.items() if bits & bit)
+
+
+def vorbereiten(mot, dialog):
+    """Genau ein gesunder Motor, der steht. Liefert, was über ihn bekannt ist."""
+    da = mot.suchen()
+    if len({kennung for _, kennung in da}) != 1:
+        raise Abbruch('Kein Motor antwortet. Strom, Stecker und Kabel prüfen.' if not da else
+                      f'Es antworten {len(da)} Motoren. Bitte nur einen anstecken.')
+    mot.nummer, mot.kennung = min(da)
+    grenze = m.f32(mot.fragen(p.PARAM_LIMIT_TORQUE))
+    mot.profil = WERK.get(round(grenze, 1))
+    if mot.profil is None:
+        raise Abbruch(f'Die Momentgrenze steht auf {zahl(grenze)} Nm, nicht wie ab Werk auf 17 oder 14. Netzteil aus- und '
+                      'einschalten, dann neu starten.')
+    zustand = mot.halt()
+    if zustand.faults:
+        raise Abbruch(f'Der Motor meldet einen Fehler: {fehlertext(zustand.faults)}. Erst den Grund klären.')
+    spannung = m.f32(mot.fragen(p.PARAM_VBUS))
+    if spannung < 20.0:
+        raise Abbruch(f'Am Motor liegen nur {zahl(spannung)} V an, er braucht mindestens 24 V.')
+    dialog.sagen(f'\n{mot.profil.name} mit der Nummer {mot.nummer}, {zahl(spannung)} V, {zahl(zustand.temperature, 0)} °C, '
+                 'kein Fehler.')
+    return dict(typ=mot.profil.name, nummer=mot.nummer, kennung=f'{mot.kennung:016x}', spannung=round(spannung, 2),
+                temperatur=round(zustand.temperature, 1))
+
+
+def feder(mot, dialog):
+    """Die Person lenkt den Motor aus, er kommt zurück. (größte Auslenkung, Rest danach) in Grad oder None."""
+    weiteste = [0.0]
+
+    def fertig(fb):
+        ab = mot.abweichung(fb)
+        weiteste[0] = max(weiteste[0], ab, key=abs)
+        return abs(weiteste[0]) >= AUSLENKEN and abs(ab) <= ZURUECK
+    dialog.sagen('\nDer Motor hält. Dreh den Abtrieb von Hand ein paar Grad gegen seinen Widerstand und lass wieder los.')
+    if not mot.lauf(mot.halten(), fertig, GEDULD):
+        return None
+    fb = mot.nachsehen()
+    return abs(weiteste[0]), abs(mot.abweichung(fb))
+
+
+def ohne_kabel(mot, dialog):
+    """Die Person zieht das USB-Kabel. Danach: Hält er noch, und wo? (Sekunden, Abweichung, Betriebsart) oder None."""
+    dialog.sagen('\nJetzt das Wichtigste: Zieh das USB-Kabel am Rechner ab.')
+    try:
+        if not mot.lauf(mot.halten(), lambda fb: False, GEDULD):
+            return None
+    except AnschlussFehler:
+        pass
+    ab = time.monotonic()
+    dialog.sagen(f'Das Kabel ist ab. Dreh in der nächsten Minute wieder ein paar Grad am Abtrieb und lass los: Wehrt er sich '
+                 f'noch genauso?\nIch melde mich in {OHNE_KABEL:.0f} Sekunden.')
+    time.sleep(OHNE_KABEL)
+    dialog.sagen('Lass den Abtrieb los und steck das Kabel wieder ein.')
+    ende = time.monotonic() + GEDULD
+    while True:
+        try:
+            mot.neu_verbinden()
+            fb = mot.nachsehen()
+            break
+        except (AnschlussFehler, m.KeineAntwort):
+            if time.monotonic() > ende:
+                raise Abbruch('Nach dem Einstecken antwortet der Motor nicht. Schalte das Netzteil aus.') from None
+            time.sleep(0.5 * TAKT + 0.2)
+    return time.monotonic() - ab, abs(mot.abweichung(fb)), fb.mode
+
+
+def bremse(mot, dialog):
+    """Nur noch bremsen, wie beim Absenken des Arms. Liefert (gedreht in Grad, gemessene Dämpfung) oder None."""
+    weg, zuletzt, proben = [0.0], [None], []
+
+    def fertig(fb):
+        if zuletzt[0] is not None:
+            weg[0] += abs(math.degrees(fb.position - zuletzt[0]))
+        zuletzt[0] = fb.position
+        if abs(fb.velocity) > 0.5 and abs(fb.torque) < 0.9 * GRENZE:
+            proben.append(-fb.torque / fb.velocity)
+        return weg[0] >= DREHUNG
+    dialog.sagen('\nJetzt hält er nicht mehr, er bremst nur noch. So senkt sich später der Arm ab. Dreh den Abtrieb eine '
+                 'Viertelumdrehung, erst langsam, dann schneller.')
+    if not mot.lauf(mot.bremsen(), fertig, GEDULD):
+        return None
+    return weg[0], statistics.median(proben) if len(proben) >= 3 else None
+
+
+def ablauf(mot, dialog, sichern):
+    """Der ganze Test. Liefert das Ergebnis mit den Zeilen für die Anzeige."""
+    dialog.sagen(VORHER)
+    dialog.weiter('Netzteil einschalten, eine Sekunde warten.')
+    time.sleep(m.ANLAUF)
+    ergebnis = dict(motor=vorbereiten(mot, dialog), grenze_nm=GRENZE, zeilen=[])
+    zeilen = ergebnis['zeilen']
+
+    def zeile(name, text, urteil, **werte):
+        zeilen.append((name, text, urteil))
+        ergebnis.update(werte)
+        sichern(ergebnis)
+    if dialog.frage('\nGibst du den Motor frei? Finger weg vom Abtrieb, dann schreib: freigeben (oder nein)',
+                    ['freigeben', 'nein']) != 'freigeben':
+        raise Abbruch('Nicht freigegeben. Der Motor hat keine Kraft bekommen.')
+    mot.stellen()
+    mot.stellung = mot.halt().position
+    mot.sperre.freigeben(mot.profil, mot.stellung)
+    try:
+        mot.sicher_gemeldet(p.make_enable(mot.nummer, mot.absender))
+        if (werte := feder(mot, dialog)) is None:
+            zeile('Hält der Motor seine Stellung?', 'nicht ausprobiert, niemand hat gedreht', 'offen')
+        else:
+            zeile('Hält der Motor seine Stellung?', f'ja: {zahl(werte[0])}° ausgelenkt, danach {zahl(werte[1])}° daneben',
+                  'gut', feder=werte)
+        if (werte := ohne_kabel(mot, dialog)) is None:
+            zeile('Hält er auch ohne USB-Kabel?', 'nicht ausprobiert, das Kabel blieb stecken', 'offen')
+        else:
+            sekunden, daneben, art = werte
+            gewehrt = dialog.frage('Hat er sich ohne Kabel genauso gewehrt wie vorher? (ja/nein)', ['ja', 'nein'])
+            haelt = art == p.MODE_RUN and daneben <= ZURUECK and gewehrt == 'ja'
+            zeile('Hält er auch ohne USB-Kabel?', f'{"ja" if haelt else "nein"}: {sekunden:.0f} s ohne Bus, danach '
+                  f'{zahl(daneben)}° daneben, {"noch in Betrieb" if art == p.MODE_RUN else "ausgeschaltet"}, '
+                  f'an der Hand {"genauso" if gewehrt == "ja" else "nicht mehr"}', 'gut' if haelt else 'schlecht',
+                  ohne_kabel=dict(sekunden=round(sekunden, 1), daneben=daneben, betriebsart=art, gewehrt=gewehrt))
+            if art != p.MODE_RUN:
+                return ergebnis
+        if (werte := bremse(mot, dialog)) is None:
+            zeile('Bremst er auf Befehl nur noch?', 'nicht ausprobiert, niemand hat gedreht', 'offen')
+        else:
+            weg, kd = werte
+            passt = kd is not None and 0.5 * BREMSE < kd < 2.0 * BREMSE
+            zeile('Bremst er auf Befehl nur noch?', f'ja: {weg:.0f}° gedreht, ' + (
+                f'Dämpfung {zahl(kd, 2)} statt {zahl(BREMSE, 2)} Nm s/rad' if kd is not None else 'Dämpfung nicht messbar'),
+                'gut' if passt else 'offen', bremse=werte)
+    finally:
+        mot.sperre.sperren()
+        aus = None
+        try:
+            aus = mot.halt()
+        except (AnschlussFehler, m.KeineAntwort):
+            dialog.sagen('\nACHTUNG: Der Motor hat das Abschalten nicht bestätigt und hält womöglich noch. Netzteil aus!')
+    zeile('Geht er danach aus?', 'ja' if aus and aus.mode == p.MODE_RESET else 'nicht bestätigt',
+          'gut' if aus and aus.mode == p.MODE_RESET else 'schlecht')
+    dialog.ausschalten('\nSchalte das Netzteil aus und warte fünf Sekunden.')
+    antwort = dialog.frage('Dreh den Abtrieb jetzt ohne Strom erst langsam, dann ruckartig schnell. Wird er beim schnellen '
+                           'Drehen deutlich schwerer? (ja/nein/unklar)', ['ja', 'nein', 'unklar'])
+    zeile('Bremst er ohne Strom, wenn man ihn schnell dreht?', antwort, 'offen', ohne_strom=antwort)
+    return ergebnis

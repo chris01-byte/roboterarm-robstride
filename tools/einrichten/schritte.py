@@ -158,6 +158,16 @@ def _suchen(bus, dialog, nachfragen=True):
     return da
 
 
+def _haelt_noch(bus, gelenke):
+    """Bricht ab, wenn in einem Motor noch die Momentgrenze des Wächters steht. Dann hält er vielleicht noch den Arm, auch
+    wenn kein Programm mehr läuft, und jeder Halt ließe ihn fallen. Deshalb kommt das vor dem ersten Halt."""
+    for g in gelenke:
+        bus.nummer = g.nummer
+        if abs((bus.wert(GRENZE) or 0.0) - g.grenze) < 0.01:
+            raise Abbruch(f'In Motor {g.nummer} stehen noch Werte aus dem Betrieb (limit_torque). Hält der Arm noch, dann '
+                          'zuerst absenken: arm/freigeben mit false. Danach Motorstrom aus- und einschalten und neu starten.')
+
+
 def _aufnehmen(bus, gelenk):
     """Alle Einstellungen eines Motors. Bricht ab, wenn man ihn so nicht einrichten darf."""
     zustand = bus.zustand()
@@ -174,12 +184,6 @@ def _aufnehmen(bus, gelenk):
         raise Abbruch(f'In Motor {bus.nummer} ist eine Überwachung eingestellt (canTimeout). Damit ließe er los, sobald '
                       'der Bus ausfällt. Motorstrom aus- und einschalten, dann neu starten. Steht sie dann immer noch da, '
                       'ist sie gespeichert: mit dem RobStride-Programm auf 0 stellen.')
-    # Was der Wächter im Betrieb schreibt, darf das Speichern nicht im Motor festhalten.
-    betrieb = {GRENZE: gelenk.grenze if gelenk else 0}
-    if stehen := [p.PARAMS[i][0] for i, wert in betrieb.items()
-                  if wert and i in werte and abs(_wert(werte, i) - wert) < 0.01]:
-        raise Abbruch(f'In Motor {bus.nummer} stehen noch Werte aus dem Betrieb ({", ".join(stehen)}). '
-                      'Motorstrom aus- und einschalten, dann neu starten.')
     return werte
 
 
@@ -271,6 +275,8 @@ def _typ_pruefen(gelenk, typ, dialog, nachfragen):
 
 def _umstellen(bus, dialog, sichern, ziel, gelenk, nachfragen):
     """Der gemeinsame Weg von nummer und zurueck. ziel: (Nummer, zero_sta). gelenk None: ohne Typprüfung und Probe."""
+    if gelenk:
+        _haelt_noch(bus, [gelenk._replace(nummer=bus.nummer)])
     vorher = _aufnehmen(bus, gelenk)
     typ, alt = _typ(vorher), (bus.nummer, _wert(vorher, ZAEHLUNG))
     ergebnis = {'gelenk': gelenk and gelenk.name, 'kennung': f'{bus.kennung:016X}', 'typ': typ, 'alt': alt, 'neu': ziel,
@@ -482,6 +488,7 @@ def nullpunkt(bus, gelenke, alle, dialog, sichern):
     alle = [g for g in alle if g.nummer in anzahl]
     bus.nummer = gelenke[0].nummer
     bus.frist_anpassen()
+    _haelt_noch(bus, alle)
     vorher = {}
     for g in gelenke:
         bus.nummer = g.nummer

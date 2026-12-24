@@ -39,7 +39,7 @@ TAKT = 0.4                                  # Pause zwischen zwei Fragen, ob der
 LAST_S = 20.0
 LAST_JE_TAKT, LAST_TAKT = 6, 0.01
 LAST_VERLUST = 0.001                        # so viele Antworten dürfen fehlen, Anteil. Der nächste Sollwert kommt nach 10 ms
-LAST_LUECKE = 50.0                          # so lange darf keine kommen, ms. Die Motoren schalten nach 200 ms ab
+LAST_LUECKE = 50.0                          # so lange darf keine kommen, ms. In der Fahrt ruckt der Arm sonst spürbar
 PAARE = 100                                 # Fragen zu zweit je Abstand
 
 

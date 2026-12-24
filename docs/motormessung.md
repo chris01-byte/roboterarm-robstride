@@ -41,7 +41,7 @@ So entsteht das Muster:
 
 Ein Modell, das die Leitung Byte für Byte nachrechnet, trifft alle sechs Reihen genau, auch das Abwechseln. Ein Motor, der nicht hinterherkommt, erklärt sie nicht: Dann ginge zuerst verloren, was am dichtesten folgt. Mit einem anderen Board und unter Linux ist es nicht nachgemessen.
 
-**Folgen ohne Gegenmittel, gerechnet:** Der Treiber schickt alle 10 ms sechs Sollwerte auf einmal. Mindestens drei der sechs Motoren bekämen keinen gültigen. Sie schalten sich nach 0,2 s ab, und der Arm fällt. Dazu kann das Board aus den Resten zweier Sollwerte einen falschen zusammensetzen, in manchen Varianten des Modells in jedem Takt.
+**Folgen ohne Gegenmittel, gerechnet:** Der Treiber schickt alle 10 ms sechs Sollwerte auf einmal. Mindestens drei der sechs Motoren bekämen keinen gültigen. Mit der damals eingestellten Überwachung hätten sie sich nach 0,2 s abgeschaltet, und der Arm wäre gefallen; seit dem 24.12.2026 hielten sie stattdessen ihren letzten Sollwert. Dazu kann das Board aus den Resten zweier Sollwerte einen falschen zusammensetzen, in manchen Varianten des Modells in jedem Takt.
 
 **Gegenmittel in `usb_bruecke`:** höchstens zwei Nachrichten am Stück, dann auf beide Antworten warten. Zwei sind immer ganz am Board, bevor die erste Antwort dort sein kann, denn dazwischen liegen Frage und Antwort auf dem CAN-Bus. Das nachgebildete Board verliert genau wie das echte; über die Brücke kommt daran alles an, mit dem echten Treiber. Am echten Board ist die Brücke noch nicht gelaufen, das prüft `tools/tischtest --last`.
 

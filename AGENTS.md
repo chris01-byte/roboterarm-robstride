@@ -4,6 +4,10 @@
 
 Dieses Repo enthält die Software für einen sechsachsigen Roboterarm mit RobStride-Motoren, Greifer und Handkamera. Zwei Roboter binden es ein: Amadeus und HomeMy. Der Standardzustand ist Simulation oder Test ohne Bewegung. Reale Hardware kann physische Wirkung haben.
 
+## Oberste Regel
+
+Der Arm fällt nicht wegen Aussetzern von Bus oder Ansteuerung. Er hält seine Stellung oder senkt sich langsam ab. Fallen darf er nur, wenn im Notfall der Strom weg ist (Entscheidung des Besitzers vom 24.12.2026). Keine Änderung weicht das auf: Was einem haltenden Motor die Kraft nehmen kann, geht durch den Wächter, und `ablauf_halten.py` besteht. Näheres in `docs/fallsicherheit.md`.
+
 ## Sicherheitsregeln
 
 1. Kein Motor und kein Greifer wird ohne ausdrückliche Freigabe einer anwesenden Person freigegeben. Einschalten, Neustart, Bereit-Zustand und Fehlerbehebung geben nie von selbst frei.
@@ -14,6 +18,7 @@ Dieses Repo enthält die Software für einen sechsachsigen Roboterarm mit RobStr
 6. Ein Werkzeug, das nur lesen soll, sendet nie eine Freigabe, einen Sollwert oder einen Schreibbefehl an einen Motor. Ein Test belegt das.
 7. Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe.
 8. Fällt der Strom aus, fallen J2, J4 und J6 in die Hängestellung. Der Bereich unter dem Arm bleibt bei Tests frei.
+9. Die Motoren halten auch ohne Programm weiter. Vor dem Beenden den Arm absenken: `arm/freigeben` mit false.
 
 ## Was ins Repo gehört
 

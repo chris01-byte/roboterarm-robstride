@@ -18,8 +18,10 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     controller_manager nach einem Hardwarefehler abschaltet. Hält der Wächter den Arm gerade, bleibt er
                     dabei oben: Der Bahnregler übernimmt ihn, sobald eine Person ihn einschaltet.
                     false, darf auch ein Programm rufen: Ein gehobener Arm wird zuerst langsam abgesenkt, das dauert bis
-                    etwa 10 s, dann gehen die Motoren aus. Dafür braucht es weder Treiber noch controller_manager.
-  arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, aufgehalten,
+                    etwa 10 s, dann gehen die Motoren aus. Dafür braucht es weder Treiber noch controller_manager. Liegt
+                    der Arm vorher irgendwo auf, bleiben sie an und bremsen, und der Dienst meldet einen Fehlschlag.
+  arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, liegt_auf,
+                    aufgehalten,
                     fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment,
                     momentgrenzen, alter_ms
   /diagnostics      vom Treiber, einmal in der Sekunde: die Temperatur der Motoren
@@ -47,7 +49,6 @@ from controller_manager_msgs.srv import (ListControllers, ListHardwareComponents
                                          SwitchController)
 from diagnostic_msgs.msg import DiagnosticArray
 from lifecycle_msgs.msg import State
-from rclpy._rclpy_pybind11 import RCLError
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
@@ -262,11 +263,7 @@ class WaechterNode(Node):
             with self.lock:
                 rahmen = self.w.takt()
             if rahmen:
-                try:
-                    self.sende(rahmen)
-                except RCLError:
-                    if rclpy.ok():
-                        raise
+                self.sende(rahmen)
             time.sleep(TAKT)
 
     def frage_regler(self):
@@ -493,10 +490,13 @@ class WaechterNode(Node):
             self.feststellen()
         if self.w.stufe == UNKLAR:
             return False, 'Keine Freigabe: Nicht jeder Motor antwortet. Strom, Kabel und Adapter prüfen.'
+        with self.lock:
+            self.w.aufnehmen()                               # liegt er auf, geht es ab dort weiter
         if self.w.stufe == SENKT:
             return False, 'Keine Freigabe: Der Arm senkt sich gerade ab.'
         if not self.cm.wait_for_service(timeout_sec=2.0):
             return False, 'controller_manager antwortet nicht'
+        self.regler_seit = None
         with self.lock:
             self.w.halten('Eine Person gibt neu frei.')
             haelt = self.w.stufe == HAELT
@@ -550,8 +550,15 @@ class WaechterNode(Node):
             self.schalte(aus=[self.get_parameter('regler').value])
             self.setze_hardware(False, 5.0)
         ende = time.monotonic() + ABSENKEN_MAX
-        while self.w.stufe == SENKT and time.monotonic() < ende:
+        while self.w.stufe == SENKT and not self.w.liegt_auf and time.monotonic() < ende:
             time.sleep(0.05)
+        if self.w.liegt_auf:
+            with self.lock:
+                stumm = ', '.join(self.w.zustand()['stumm'])
+            return False, (f'Es ist unklar, ob der Arm hängt: {stumm} antwortet nicht. ' if stumm else
+                           'Der Arm liegt auf, statt zu hängen. ') + (
+                'Die Motoren bleiben an und bremsen, damit er nicht fällt, wenn die Unterlage verschwindet. Herunternehmen '
+                'und hängen lassen, dann gehen sie von selbst aus. Oder neu freigeben.')
         if self.w.stufe not in OHNE_KRAFT:
             return False, {
                 SENKT: 'Der Arm senkt sich noch ab, das dauert länger als erwartet. Er bleibt gebremst.',
@@ -594,8 +601,18 @@ def main():
             weg.get_logger().warning(f'kein Echtzeit-Vorrang für die Weiterleitung: {e}')
         fast.spin()
 
-    threading.Thread(target=forward, daemon=True, name='weiterleitung').start()
-    threading.Thread(target=dienst.halteschleife, daemon=True, name='halten').start()
+    def dauerhaft(schleife):
+        """Endet ein Faden mit einem Fehler, endet der ganze Wächter. Die Startdatei startet ihn neu, und er hält den Arm
+        weiter. Halb weiterzulaufen wäre schlechter: Der Arm ließe sich dann nicht mehr absenken."""
+        try:
+            schleife()
+        except Exception as e:
+            if rclpy.ok():                                   # sonst wurde nur beendet
+                dienst.get_logger().fatal(f'Der Wächter bricht ab und startet neu, die Motoren halten: {e!r}')
+                os._exit(1)
+
+    for schleife in (forward, dienst.halteschleife):
+        threading.Thread(target=dauerhaft, args=(schleife,), daemon=True, name=schleife.__name__).start()
     try:
         slow.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
