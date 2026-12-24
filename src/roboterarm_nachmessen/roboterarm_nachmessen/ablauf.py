@@ -13,13 +13,18 @@ import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning.pruefung import check_path
+from roboterarm_planning import szene
+from roboterarm_planning.pruefung import check_path, clearances, too_near
 
 from . import blick, messen
 
 JOINTS = blick.JOINTS
 FIRST_LOOK, SECOND_LOOK, unknown_volume = blick.FIRST_LOOK, blick.SECOND_LOOK, blick.unknown_volume
 body_of = blick.body_of
+# So viel Luft lassen freie Fahrten zu Tisch, Körper und Gegenständen. Der Arm hängt am Greifpunkt bis 5,5 mm durch. Ohne
+# Abstand streifte er in MuJoCo auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).
+ABSTAND = 0.010
+MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem Tisch und Gegenstand, dann ohne
 
 
 def depth_of(msg):
@@ -39,6 +44,7 @@ class Looker:
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self.skip = {('arm_base_link', b.name) for b in world.scene.obstacles}
+        self.tables = [b for b in world.scene.obstacles if b.name == 'tisch']
 
     def _on_joints(self, msg):
         if all(n in msg.name for n in JOINTS):
@@ -56,10 +62,54 @@ class Looker:
         """Joint angles of the first reachable, free camera pose looking at target."""
         return blick.find_view(self.world, target, looks, extra, start=self.joints)
 
-    def drive(self, q, extra=(), skip=(), attached=()):
-        """Plan to joint angles q from the controller's set point, check, drive."""
-        result, _ = self.planer.joints(list(q), start=self.planer.start(self.joints))
+    def drive(self, q, extra=(), skip=(), attached=(), margin=ABSTAND):
+        """Plan to joint angles q from the controller's set point, check, drive.
+
+        The path keeps margin from table, robot body and objects, see plan(). margin=0: contact is all that counts, as
+        it was before. Without power the arm reports no angles (NaN). MoveIt 2.12 can crash on these, so it is not asked.
+        """
+        start = self.planer.start(self.joints)
+        if not np.all(np.isfinite(start)):
+            return False, 'der Arm meldet keine Winkel'
+        result, near = self.plan(q, start, extra, skip, attached, margin)
+        if near is not None:
+            return False, f'keine Bahn mit {margin * 1000:.0f} mm Abstand, {near[0]} käme bis auf ' \
+                          f'{near[2] * 1000:.0f} mm an {near[1]}'
         return self.run(result, extra, skip, attached)
+
+    def plan(self, q, start, extra=(), skip=(), attached=(), margin=ABSTAND):
+        """(path, None) if it keeps margin, else (path, where it is too near). No path at all: (failed result, None).
+
+        OMPL shortens its paths until they graze what is in the way: half of them came too near. So MoveIt first plans
+        with table and objects grown by margin. That fails where the start or the goal is nearer by itself. Then it
+        plans without, and the first path counts that comes no nearer than its start and goal.
+        """
+        if margin <= 0:
+            return self.planer.joints(list(q), start=start)[0], None
+        grown = [szene.grown(b, margin) for b in (*self.tables, *extra)]
+        best = None
+        for n in range(MIT_LUFT + OHNE_LUFT):
+            result, _ = self.planer.joints(list(q), start=start, extra=grown if n < MIT_LUFT else (),
+                                           pilz=n in (0, MIT_LUFT))         # ein zweites Mal käme dieselbe Bahn heraus
+            near = self.near(result, extra, skip, attached, margin) if result.ok else None
+            if result.ok and near is None:
+                return result, None
+            if best is None or result.ok:
+                best = result, near
+        return best
+
+    def near(self, result, extra=(), skip=(), attached=(), margin=ABSTAND):
+        """(link, body, distance in m) where the path comes nearer than margin, else None."""
+        return too_near(self.world.geometry, self.world.scene, JOINTS, result.positions, margin, extra=extra,
+                        skip=self.skip | set(skip), attached=attached)
+
+    def enough_room(self, step, result, margin=ABSTAND):
+        """check for plan_grasp: Does the arm keep margin from table and robot body, start and end included?
+
+        Of the way to the pre-grasp only its end counts, because drive() plans that way itself.
+        """
+        poses = [result.end] if step == 'Vorgriff' else result.positions
+        return not any(clearances(self.world.geometry, self.world.scene, JOINTS, q, margin, skip=self.skip) for q in poses)
 
     def run(self, result, extra=(), skip=(), attached=()):
         """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path."""

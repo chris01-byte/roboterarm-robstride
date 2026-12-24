@@ -10,7 +10,7 @@ import xacro
 
 from roboterarm_planning import griff, koerper, szene
 from roboterarm_planning.griffablauf import LIMIT_MARGIN, clear_of_limits
-from roboterarm_planning.pruefung import ArmGeometry, check_path, held_surface
+from roboterarm_planning.pruefung import ArmGeometry, check_path, clearances, held_surface, too_near
 
 SRC = Path(__file__).resolve().parents[2]
 DESC = SRC / 'roboterarm_description'
@@ -130,6 +130,49 @@ def test_box_grasps_lie_flat_on_a_side(center, turned):
     directions = sorted(g.yaw_deg for g in grasps if g.pitch_deg == 0)
     assert np.diff(directions) == pytest.approx(griff.BOX_SKEW_STEP_DEG, abs=1e-6)
     assert directions[0] < -55.0 and directions[-1] > 55.0
+
+
+@pytest.mark.parametrize('height, expected', [(0.115, 0.06), (0.095, 0.06), (0.100, 0.06), (0.070, 0.045), (0.04, 0.03)])
+def test_grip_height_stays_high_but_below_the_top(height, expected):
+    assert griff.grip_height(height) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize('body', [szene.Box('tisch', (0.5, 0.0, -0.4), (0.5, 1.2, 0.04)),
+                                  szene.Cylinder('ziel', (0.4, 0.1, -0.3), 0.03, 0.1)])
+def test_a_grown_body_holds_exactly_what_is_nearer_than_the_margin(body):
+    big = szene.grown(body, 0.010)
+    assert big.name == f'luft_{body.name}' and big.center == body.center
+    points = np.array(body.center) + np.random.default_rng(1).uniform(-0.35, 0.35, (20000, 3))
+    points = np.vstack([points, np.array(body.center) + np.random.default_rng(2).uniform(-0.07, 0.07, (20000, 3))])
+    assert big.contains(points).any() and (big.contains(points) == body.contains(points, 0.010)).all()
+
+
+def test_clearance_is_the_distance_to_the_nearest_body(geometry, scene):
+    """Bereit über dem Tisch: Bei Gliedern, die ganz über der Platte stehen, ist es die Höhe ihres tiefsten Punkts."""
+    q, skip = deg(0, 35, 0, 90, 90, -20), fixed_to_body(scene)
+    found = clearances(geometry, scene, JOINTS, q, 0.25, skip=skip)
+    height = {link: pts[:, 2].min() - scene.table_top_z for link, pts in geometry.world_points(dict(zip(JOINTS, q))).items()
+              if pts[:, 0].min() > scene.table_front_x}
+    assert 'arm_link6' in height
+    for link, h in height.items():
+        assert found[link, 'tisch'] == pytest.approx(h, abs=1e-6)
+    nearest = min(found.values())
+    assert nearest > 0.010 and clearances(geometry, scene, JOINTS, q, nearest - 1e-4, skip=skip) == {}
+
+
+def test_a_path_that_shaves_the_table_is_too_near(geometry, scene):
+    """Frei, aber zu knapp: check_path lässt die Bahn durch, too_near nennt Glied, Tisch und Abstand."""
+    skip, high = fixed_to_body(scene), deg(0, 35, 0, 95, 90, -20)
+    gap = {j: clearances(geometry, scene, JOINTS, deg(0, 35, 0, j, 90, -20), 0.2, skip=skip) for j in range(60, 96)}
+    table = {j: min(d for (_, body), d in g.items() if body == 'tisch') for j, g in gap.items()}
+    low = min((j for j in table if 0.001 < table[j] < 0.009), key=lambda j: table[j])
+    path = [high, deg(0, 35, 0, low, 90, -20), high]
+    assert check_path(geometry, scene, JOINTS, path, skip=skip) is None
+    link, body, distance = too_near(geometry, scene, JOINTS, path, 0.010, skip=skip)
+    assert body == 'tisch' and distance == pytest.approx(table[low], abs=5e-4)
+    assert too_near(geometry, scene, JOINTS, path, distance / 2, skip=skip) is None
+    ends_low = [high, deg(0, 35, 0, low, 90, -20)]
+    assert too_near(geometry, scene, JOINTS, ends_low, 0.010, skip=skip) is None, 'so nah wie das Ziel selbst ist erlaubt'
 
 
 def test_round_objects_leave_the_width_to_the_measurement():

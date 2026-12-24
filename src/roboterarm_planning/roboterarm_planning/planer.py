@@ -341,7 +341,9 @@ class Planer:
         c.orientation_constraints.append(oc)
         return c
 
-    def plan(self, goal, start=None, pipeline=PILZ, planner='PTP', execute=False, seconds=5.0, scaling=JOINT_SCALING):
+    def plan(self, goal, start=None, pipeline=PILZ, planner='PTP', execute=False, seconds=5.0, scaling=JOINT_SCALING,
+             extra=()):
+        """extra: bodies that are in the way for this one plan only. They never enter the scene itself."""
         g = MoveGroup.Goal()
         r = g.request
         r.group_name = GROUP
@@ -356,6 +358,7 @@ class Planer:
         g.planning_options.plan_only = not execute
         g.planning_options.planning_scene_diff.is_diff = True
         g.planning_options.planning_scene_diff.robot_state.is_diff = True
+        g.planning_options.planning_scene_diff.world.collision_objects = [collision_object(b) for b in extra]
         handle = self._spin(self.action.send_goal_async(g), 10.0)
         if handle is None or not handle.accepted:
             return Result(-1, pipeline=pipeline, planner=planner)
@@ -376,15 +379,18 @@ class Planer:
         done = self._spin(handle.get_result_async(), timeout)
         return MoveItErrorCodes.TIMED_OUT if done is None else done.result.error_code.val
 
-    def joints(self, joints, start=None, execute=False, fallback=True):
-        """PTP to a joint vector; if Pilz hits something, OMPL searches a way round."""
-        first = self.plan(self.joint_goal(joints), start, execute=execute)
-        if first.ok or not fallback:
+    def joints(self, joints, start=None, execute=False, fallback=True, extra=(), pilz=True):
+        """PTP to a joint vector; if Pilz hits something, OMPL searches a way round. extra: see plan.
+
+        pilz=False: OMPL right away. For the same start and goal Pilz always finds the same path, OMPL a new one.
+        """
+        first = self.plan(self.joint_goal(joints), start, execute=execute, extra=extra) if pilz else None
+        if pilz and (first.ok or not fallback):
             return first, None
         for _ in range(OMPL_ATTEMPTS):
             # OMPL sucht zufällig: eine verworfene Bahn heißt nicht, dass es keine gibt
             second = self.plan(self.joint_goal(joints), start, pipeline=OMPL, planner='RRTConnectkConfigDefault',
-                               execute=execute, seconds=5.0)
+                               execute=execute, seconds=5.0, extra=extra)
             if second.ok:
                 break
         return second, first

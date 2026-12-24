@@ -19,6 +19,8 @@ BOX_TURN_MAX_DEG = 60   # so weit darf der Greifer an einer Schachtel seitlich s
 BOX_SKEW_STEP_DEG = 5
 PRE_GRASP = 0.10        # Abstand vor dem Griff, entlang der Anfahrrichtung
 LIFT = 0.05             # Anheben nach dem Greifen
+GRIP_HEIGHT = 0.06      # so hoch über dem Tisch steht die Mitte der Backen, wenn der Gegenstand hoch genug ist
+GRIP_BELOW_TOP = 0.025  # so weit unter der Oberkante bleibt sie: halbe Backenhöhe 8,5 mm und Reserve
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,15 @@ class Grasp:
     def quaternion(self):
         """x, y, z, w"""
         return quat_from_matrix(self.rotation)
+
+
+def grip_height(height):
+    """Height of the grip point above the table for an object of this height, m.
+
+    High, because the forearm hangs only just above the table: At half the height of the cup it was 3 mm away at some
+    places, and the arm sags by 5 mm.
+    """
+    return max(0.03, min(GRIP_HEIGHT, height - GRIP_BELOW_TOP))
 
 
 def grasp_rotation(yaw, pitch):

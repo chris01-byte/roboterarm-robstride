@@ -123,8 +123,9 @@ def one_place(c, looker, planer, sc, kind, x, y, hint, entry, scene, place_all, 
     target = body_of(second, kind)
     planer.add([target])
     scene[:] = [target]
-    grip_z = sc.table_top_z + float(np.clip(second.height / 2, 0.03, 0.06))
-    out = griffablauf.plan_grasp(planer, 'ziel', second.center[:2], grip_z, planer.start(looker.joints), body=target)
+    grip_z = sc.table_top_z + griff.grip_height(second.height)
+    out = griffablauf.plan_grasp(planer, 'ziel', second.center[:2], grip_z, planer.start(looker.joints), body=target,
+                                 check=looker.enough_room)
     if not c.ok(out.ok, 'Griff geplant', out.reason + (f' {out.tries}' if not out.ok else '')):
         return
     to_pre = out.steps[0][1]
