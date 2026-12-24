@@ -4,6 +4,7 @@
     python3 tools/tischtest rs02            oder gleich: rs02, rs00, xl330
 
     python3 tools/tischtest rs02 --kurz     ohne Rückfragen, nur lesen, was im Stand geht
+    python3 tools/tischtest rs02 --last     ohne Rückfragen, nur die Dauerlast am Board
 
 Läuft unter macOS und Linux, ohne ROS. Braucht pyserial, in tischtest.pyz steckt es schon. Anleitung:
 tools/tischtest/README.md
@@ -34,6 +35,7 @@ def main(argv=None, dialog=None):
     ap = argparse.ArgumentParser(prog='tools/tischtest', description='Motor oder Servo am Tisch nur lesen.')
     ap.add_argument('geraet', nargs='?', choices=GERAETE)
     ap.add_argument('--kurz', action='store_true', help='ohne Rückfragen, nur lesen, was im Stand geht')
+    ap.add_argument('--last', action='store_true', help='ohne Rückfragen, nur die Dauerlast am Board (Motoren)')
     ap.add_argument('--anschluss', help='zum Beispiel /dev/ttyUSB0; sonst sucht das Programm selbst')
     ap.add_argument('--ordner', type=Path, default=Path.home() / 'tischtest', help='Ziel der Messwerte')
     args = ap.parse_args(argv)
@@ -55,7 +57,7 @@ def main(argv=None, dialog=None):
                 return a.Anschluss(args.anschluss or a.suche(a.BOARD_CHIPS, 'RobStride-Board'), usb_board.BAUD)
             motor = m.Motor(oeffnen)
             try:
-                ergebnis = m.ablauf(motor, args.geraet.upper(), dialog, sichern, args.kurz)
+                ergebnis = m.ablauf(motor, args.geraet.upper(), dialog, sichern, args.kurz, args.last)
             finally:
                 motor.anschluss.schliessen()
     except (a.AnschlussFehler, m.KeineAntwort) as fehler:

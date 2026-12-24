@@ -33,7 +33,7 @@ python3 tools/tischtest rs02
 Für den kleinen Motor `rs00` statt `rs02`. Das Programm sagt jeden Schritt an:
 
 1. Es sucht den Motor und liest alle Werte, die er herausgibt.
-2. Dauerlast: 20 Sekunden lang stellt es so viele Fragen, wie sechs Motoren im Betrieb Sollwerte bekommen, 600 in der Sekunde.
+2. Dauerlast: 20 Sekunden lang schickt es alle 10 ms sechs Nachrichten auf einmal, so viele wie im Betrieb für sechs Motoren. Eine davon geht an diesen Motor, die anderen fünf an Nummern ohne Motor. Danach stellt es ihm je zwei Fragen kurz hintereinander, mit wachsendem Abstand.
 3. Mit Strom: Du drehst den Zeiger auf zehn Stellungen, über vier Umdrehungen und zurück.
 4. Fünfmal Netzteil aus, drehen, Netzteil an. Wann der Motor aus und wieder an ist, merkt es selbst.
 5. Es wertet aus und speichert alles in `~/tischtest/`.
@@ -66,6 +66,12 @@ Das Programm sucht den Servo bei allen üblichen Baudraten und liest Modell, Spa
 python3 tools/tischtest rs02 --kurz
 ```
 
+`--last` macht ohne Rückfragen nur die Dauerlast, das dauert rund eine halbe Minute.
+
+```bash
+python3 tools/tischtest rs02 --last
+```
+
 ## Was die Auswertung sagt
 
 | Frage | Wofür |
@@ -76,7 +82,8 @@ python3 tools/tischtest rs02 --kurz
 | Ist der Encoder vor dem Getriebe lesbar? | Grundlage für den Nonius an J2. |
 | Erkennt der Nonius die Umdrehung? | Probe an fünf Stellungen. Die Abnahme mit 20 Stellungen und montiertem Getriebe folgt am Arm. |
 | Spannung, Momentgrenze, Halt bei Funkstille | Vergleich mit den Annahmen der Motor-Attrappe. |
-| Schafft das Board die Last von sechs Motoren? | Dann reicht es für den ganzen Arm, über die Brücke in [`roboterarm_robstride`](../../src/roboterarm_robstride/README.md). „Verteilt ja, auf einmal nicht“ heißt eher: Der eine Motor kommt nicht nach, der hier für sechs antwortet. |
+| Schafft das Board die Last von sechs Motoren? | Dann reicht es für den ganzen Arm, über die Brücke in [`roboterarm_robstride`](../../src/roboterarm_robstride/README.md). Bis zum 24.12.2026 stellte der Test alle sechs Fragen demselben Motor; davon blieb gut die Hälfte ohne Antwort. |
+| Wie dicht dürfen zwei Nachrichten an einen Motor folgen? | Diesen Abstand muss die Brücke zwischen zwei Nachrichten an denselben Motor einhalten, sonst geht eine verloren. |
 
 ## Wie sicher ist „nur lesen“?
 
@@ -90,10 +97,11 @@ pytest tools/tischtest/test
 
 ## Grenzen
 
-- Am echten Motor, mit dem echten Board und mit dem Waveshare-Adapter noch nicht gelaufen. Dass der Adapter mit dem XL330-M077 bei 5 V läuft, zeigt das Projekt `low_cost_robot` von Alexander Koch. Das Format des Boards stammt aus den Handbüchern von RS00 und RS02, die Baudrate 921600 aus dem offenen Treiber `robstride` 0.3.6.
-- Ob der Motor die Rohwerte ab 0x2000 und 0x3000 über die Leseanfrage herausgibt, steht nicht im Handbuch. Zwei offene Treiber lesen dort einzelne Werte. Fehlen sie, kommen sie über „Export“ aus dem RobStride-Programm.
+- Am echten RS02 und RS00 mit dem RobStride-Board ist er am 24.12.2026 an einem Mac gelaufen. Mit dem Waveshare-Adapter noch nicht. Dass der Adapter mit dem XL330-M077 bei 5 V läuft, zeigt das Projekt `low_cost_robot` von Alexander Koch. Das Format des Boards stammt aus den Handbüchern von RS00 und RS02, die Baudrate 921600 aus dem offenen Treiber `robstride` 0.3.6.
+- Die Rohwerte ab 0x2000 und 0x3000 geben RS02 und RS00 über die Leseanfrage nicht heraus (gemessen am 24.12.2026). Sie kommen nur über „Export“ aus dem RobStride-Programm.
+- Ob auch die Antworten von sechs Motoren auf einmal zurückkommen, zeigt der Test nicht, dafür braucht es mehrere Motoren am Bus.
 - Ein Motor, der auf CANopen oder das MIT-Protokoll umgestellt wurde, antwortet nicht.
-- Geprüft unter Linux mit Python 3.9 (wie am Mac) und 3.14. Auf einem Mac ist es noch nicht gelaufen; den USB-Zugriff macht dort wie unter Linux pyserial 3.5.
+- Geprüft unter Linux mit Python 3.9 und 3.14, gelaufen auf einem MacBook Pro. Den USB-Zugriff macht überall pyserial 3.5.
 
 ## In einer Datei
 

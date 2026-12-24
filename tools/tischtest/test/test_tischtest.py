@@ -106,14 +106,15 @@ def schnell(monkeypatch):
     monkeypatch.setattr(m, 'ANLAUF', 0.0)
     monkeypatch.setattr(m, 'TAKT', 0.002)
     monkeypatch.setattr(m, 'LAST_S', 0.1)
+    monkeypatch.setattr(m, 'PAARE', 5)
 
 
 @pytest.fixture
 def board():
     offen = []
 
-    def bau(*motoren):
-        offen.append(Board(*motoren))
+    def bau(*motoren, **art):
+        offen.append(Board(*motoren, **art))
         return offen[-1]
     yield bau
     for b in offen:
@@ -199,7 +200,8 @@ def test_rs02_as_described_in_the_manual(board, tmp_path, null):
     assert z['Meldet der Motor Fehler?'] == ('nein', 'gut')
     assert z['Spannung am Motor'] == ('24,1 V', 'gut') and z['Momentgrenze ab Werk'][1] == 'gut'
     antwort, urteil = z[LASTFRAGE]
-    assert urteil == 'gut' and antwort.startswith('ja: 60 Fragen, alle beantwortet')
+    assert urteil == 'gut' and antwort.startswith('ja: 60 Nachrichten in 0 s, 10 davon an diesen Motor, alle beantwortet')
+    assert z[ABSTANDFRAGE] == ('ohne Abstand, es kommt alles an', 'gut')
     assert set(daten['gesendet']) == {'get_id', 'read_param'}
     assert len(daten['mit_strom']) == 10 and len(daten['nach_pause']) == 5
     assert daten['mit_strom'][0]['roh']['0x3016'] == daten['mit_strom'][0]['roh']['0x7019']
@@ -323,7 +325,7 @@ def test_short_run_asks_nothing(board, tmp_path):
     daten = json.loads(next(tmp_path.glob('*.json')).read_text(encoding='utf-8'))
     assert daten['mit_strom'] == [] and dict((n, t) for n, t, _ in daten['zeilen'])['Winkel beim Start'] == '219,00°'
     assert set(daten['gesendet']) == {'get_id', 'read_param'} and motor.verboten == []
-    assert daten['dauerlast']['stoss']['beantwortet'] == 60 and 'verteilt' not in daten['dauerlast']
+    assert sum(daten['dauerlast']['beantwortet']) == 10 and [x['beide'] for x in daten['paare']] == [5] * 6
     motor.strom(False)
     assert haupt.main(['rs02', '--kurz', '--anschluss', b.pfad, '--ordner', str(tmp_path)], Stumm()) == 1
 
@@ -331,6 +333,44 @@ def test_short_run_asks_nothing(board, tmp_path):
 # ---- Dauerlast -------------------------------------------------------------------------------------------------------
 
 LASTFRAGE = 'Schafft das Board die Last von sechs Motoren?'
+ABSTANDFRAGE = 'Wie dicht dürfen zwei Nachrichten an einen Motor folgen?'
+
+
+class Engpass:
+    """Nimmt nach einer Nachricht 0,5 ms lang keine an. So ähnlich sah es am 24.12.2026 an RS02 und RS00 aus: Von sechs
+    Fragen direkt hintereinander kamen im Schnitt 2,86 Antworten. Offen war, ob es am Motor liegt oder am Board."""
+
+    def __init__(self, motor, am_board):
+        self.motor, self.am_board, self.zuletzt, self.board = motor, am_board, 0.0, None
+
+    def antwort(self, rahmen):
+        if self.am_board or rahmen.destination == self.motor.nummer:
+            if self.board.jetzt - self.zuletzt < 0.0005:
+                return []
+            self.zuletzt = self.board.jetzt
+        return self.motor.antwort(rahmen)
+
+
+@pytest.mark.parametrize('am_board', [False, True])
+def test_load_tells_the_motor_from_the_board(board, tmp_path, monkeypatch, am_board):
+    monkeypatch.setattr(m, 'LAST_S', 0.6)
+    motor = TischMotor()
+    motor.strom(True)
+    engpass = Engpass(motor, am_board)
+    engpass.board = board(engpass, gebremst=True)       # so schnell wie echt, sonst folgen schon einzelne Fragen zu dicht
+    code = haupt.main(['rs02', '--last', '--anschluss', engpass.board.pfad, '--ordner', str(tmp_path)], Stumm())
+    daten = json.loads(next(tmp_path.glob('*.json')).read_text(encoding='utf-8'))
+    z = {n: (t, u) for n, t, u in daten['zeilen']}
+    assert motor.verboten == [] and set(daten['gesendet']) == {'get_id', 'read_param'}
+    if am_board:                            # von sechs Nachrichten gehen nur die erste und die vierte durch
+        assert code == 1 and daten['dauerlast']['beantwortet'] == [10, 0, 0, 10, 0, 0]
+        assert z[LASTFRAGE][1] == 'schlecht' and '1 bis 6 im Stoß 0 %, 100 %, 100 %, 0 %, 100 %, 100 %' in z[LASTFRAGE][0]
+        assert ABSTANDFRAGE not in z
+    else:                                   # im Betrieb bekommt jeder Motor nur eine, das geht
+        assert code == 0 and z[LASTFRAGE][1] == 'gut' and daten['dauerlast']['beantwortet'] == [10] * 6
+        assert [x['beide'] for x in daten['paare']] == [0, 0, 5, 5, 5, 5]
+        assert z[ABSTANDFRAGE] == ('mit 0,6 ms Abstand kommt alles an. Direkt hintereinander kommen nur 0 % der Paare '
+                                   'ganz an, sonst gilt die erste', 'gut')
 
 
 def test_load_is_the_one_of_six_motors():
@@ -341,39 +381,25 @@ def test_load_is_the_one_of_six_motors():
     assert m.LAST_JE_TAKT == len(motoren['joints'])
 
 
-def test_a_board_that_loses_answers_is_noticed(board, tmp_path, monkeypatch):
-    monkeypatch.setattr(m, 'LAST_S', 0.2)
-    motor = TischMotor()
-    ganz, gezaehlt = motor.antwort, []
-
-    def antwort(rahmen):
-        gezaehlt.append(rahmen)
-        return [] if len(gezaehlt) > 600 and len(gezaehlt) % 7 == 0 else ganz(rahmen)      # erst nach Suche und Lesen
-    motor.antwort = antwort
-    motor.strom(True)
-    assert haupt.main(['rs02', '--kurz', '--anschluss', board(motor).pfad, '--ordner', str(tmp_path)], Stumm()) == 1
-    daten = json.loads(next(tmp_path.glob('*.json')).read_text(encoding='utf-8'))
-    antwort, urteil = {n: (t, u) for n, t, u in daten['zeilen']}[LASTFRAGE]
-    assert urteil == 'schlecht' and 'ohne Antwort' in antwort and 'Verteilt' in antwort
+@pytest.mark.parametrize('fehlen, luecke, urteil', [
+    (0, 12.0, 'gut'), (2, 40.0, 'gut'),     # einzelne dürfen fehlen, der nächste Sollwert kommt nach 10 ms
+    (3, 30.0, 'schlecht'), (0, 80.0, 'schlecht'), (2000, None, 'schlecht')])
+def test_load_is_judged(fehlen, luecke, urteil):
+    da = [2000 // 6] * 6
+    da[0] += 2000 - sum(da)
+    last = {'gefragt': list(da), 'beantwortet': [0] * 6 if fehlen == 2000 else [*da[:5], da[5] - fehlen],
+            'dauer_s': 20.0, 'meist': 2.0, 'hoechstens': 6.0, 'luecke': luecke}
+    assert m.last_zeile(last)[2] == urteil
 
 
-@pytest.mark.parametrize('stoss, verteilt, urteil', [
-    ((12000, 11990, 40.0), None, 'gut'),                    # einzelne fehlen, der nächste Sollwert kommt nach 10 ms
-    ((12000, 11980, 5.0), (6000, 6000, 5.0), 'offen'),      # nur im Stoß zu viel: eher der eine Motor als das Board
-    ((12000, 12000, 80.0), (6000, 6000, 5.0), 'offen'),     # alles beantwortet, aber mit einer langen Pause
-    ((12000, 11000, 5.0), (6000, 5000, 5.0), 'schlecht'),
-    ((12000, 0, None), (6000, 0, None), 'schlecht')])
-def test_load_is_judged(stoss, verteilt, urteil):
-    def ergebnis(gefragt, beantwortet, luecke):
-        return {'gefragt': gefragt, 'beantwortet': beantwortet, 'luecke': luecke, 'meist': 2.0, 'hoechstens': 6.0}
-    fragen = []
-
-    class Motor:
-        def dauerlast(self, indizes, sekunden, je_takt=6, takt=0.01):
-            fragen.append((je_takt, takt))
-            return ergebnis(*(stoss if je_takt == 6 else verteilt))
-    assert m.last_zeile(m.lasttest(Motor(), [1]))[2] == urteil
-    assert len(fragen) == (1 if urteil == 'gut' else 2)
+def test_spacing_is_judged():
+    def paar(beide, erste, zweite, keine=0):
+        return {'beide': beide, 'nur_erste': erste, 'nur_zweite': zweite, 'keine': keine}
+    text, urteil = m.abstand_zeile([paar(74, 0, 126), paar(150, 0, 50), paar(199, 1, 0), paar(200, 0, 0)])[1:]
+    assert urteil == 'gut' and text == 'mit 0,6 ms Abstand kommt alles an. Direkt hintereinander kommen nur 37 % der ' \
+        'Paare ganz an, sonst gilt die zweite'
+    text, urteil = m.abstand_zeile([paar(100, 80, 0, 20), paar(200, 0, 0), paar(150, 50, 0)])[1:]
+    assert urteil == 'offen' and text.endswith('sonst gilt die erste')
 
 
 # ---- Servo -----------------------------------------------------------------------------------------------------------

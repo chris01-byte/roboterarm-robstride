@@ -16,6 +16,7 @@ from .protocol import Frame
 BAUD = 921600
 HEAD, TAIL = b'AT', b'\r\n'
 EXTENDED, REMOTE = 0x4, 0x2
+FRAME_S = 17 * 10 / BAUD        # one frame with 8 data bytes occupies the serial line for this long: 17 bytes, 10 bits each
 
 
 def pack(frame):
