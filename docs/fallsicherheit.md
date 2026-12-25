@@ -8,7 +8,7 @@ Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf,
 
 | | Greifer | Gelenke | Dauer |
 | --- | --- | --- | --- |
-| Freier Fall | 3,2 bis 5,9 m/s | bis 12 rad/s | unter 1 s |
+| Freier Fall | 3,2 bis 5,9 m/s | bis 12 rad/s | 0,6 bis 0,75 s für 90 % des Wegs |
 | Vom Wächter abgesenkt | 0,18 bis 0,33 m/s | bis 0,37 rad/s | 8 bis 10 s |
 
 ## Was dafür sorgt
@@ -48,7 +48,7 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 
 Die 2,2° bei der neuen Freigabe sind so viel, wie die Last den Arm ohnehin durchdrückt: Der Bahnregler hält ab dann die gemessene Stellung.
 
-Gegenproben: Derselbe Ablauf gegen den Stand davor (`80cf87f`) schlägt fehl, der Arm sackt dort um 150° durch, schon bei 0,5 s Busausfall. Und von 26 absichtlich eingebauten Fehlern in Wächter, Brücke, Absenken, Einrichtprogramm und Haltetest findet jeden eine Prüfung.
+Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, und bei jeder sackt der Arm um rund 150° durch, schon bei 0,5 s Busausfall. Und von 28 absichtlich eingebauten Fehlern in Wächter, Brücke, Absenken, Einrichtprogramm und Haltetest findet jeden eine Prüfung.
 
 ## Wobei er noch fällt
 
@@ -72,7 +72,7 @@ Das prüft [`tools/haltetest`](../tools/haltetest/README.md) an einem Motor am T
 
 ## Forderungen an die Stromversorgung der Roboter
 
-Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu ändern ist, steht dort in `docs/knowledge/arm-integration.md`.
+Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu ändern ist, steht dort in `docs/decisions/2026-12-24-arm-never-falls.md`.
 
 1. **Sofort trennen nur im Notfall:** Not-Halt, Kurzschluss, gefährliche Spannung.
 2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an.** Der Arm hält von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten.

@@ -311,18 +311,18 @@ def test_the_driver_cannot_disturb_the_lowering():
 
 
 def auf_dem_tisch():
-    """J2 kommt nur bis 25 Grad, darunter liegt der Arm auf."""
-    a = Anlage((0, 60, 0, 90, 90, 0))
-    a.arm.stops[1] = (math.radians(25), a.arm.stops[1][1])
+    """J2 kommt nur bis 50 Grad, darunter liegt der Arm auf."""
+    a = Anlage((0, 80, 0, 90, 90, 0), 0.85)
+    a.arm.stops[1] = (math.radians(50), a.arm.stops[1][1])
     a.w.senken('Eine Person schaltet ab.')
     druck = 0.0
     while not a.w.liegt_auf and a.n < 40000:
         a.laufen(0.01)
-        if a.arm.q[1] <= math.radians(25.01):
+        if a.arm.q[1] <= math.radians(50.01):
             druck = max(druck, abs(a.arm.motors[1].torque))
     assert a.w.stufe == SENKT and 'folgt nicht' in a.w.absenkung.warum_weich
-    assert druck <= GRENZEN[2] + 1e-6 and a.vmax < 0.6
-    assert math.degrees(a.arm.q[1]) == pytest.approx(25.0, abs=0.1) and a.arm.modes() == [p.MODE_RUN] * 6
+    assert druck <= GRENZEN[2] + 1e-6 and a.vmax < 1.0, 'mit 0,85 kg bremst J4 nicht unter 0,9 rad/s'
+    assert math.degrees(a.arm.q[1]) == pytest.approx(50.0, abs=0.1) and a.arm.modes() == [p.MODE_RUN] * 6
     return a
 
 

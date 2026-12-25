@@ -59,7 +59,7 @@ from std_srvs.srv import SetBool
 
 from . import joints, netz, protocol as p
 from .can_topics import from_msg, to_msg
-from .waechter import (AUS, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter, momentgrenzen_rahmen,
+from .waechter import (ANHALTEN, AUS, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter, momentgrenzen_rahmen,
                        ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
 
 # Der Wächter läuft immer nach der Wanduhr, auch im Gleichtakt der Simulation und egal, was die Startdatei sagt.
@@ -568,10 +568,12 @@ class WaechterNode(Node):
         with self.mithoeren():
             with self.lock:
                 self.w.anhalten()
-            while self.w.haelt_an:
+            ende = time.monotonic() + 2.0 * ANHALTEN
+            while self.w.haelt_an and time.monotonic() < ende:
                 time.sleep(0.02)
-        if self.w.nicht_bestaetigt:
-            namen = ', '.join(self.cfg.by_can_id(m).name for m in self.w.nicht_bestaetigt)
+        offen = [j.can_id for j in self.cfg.joints] if self.w.haelt_an else self.w.nicht_bestaetigt
+        if offen:
+            namen = ', '.join(self.cfg.by_can_id(m).name for m in offen)
             return False, f'{namen} hat nicht bestätigt, dass er aus ist. Strom, Kabel und Adapter prüfen.'
         return True, 'Der Arm ist unten, die Motoren sind aus.' + (
             '' if treiber else ' Der controller_manager antwortet nicht.')
