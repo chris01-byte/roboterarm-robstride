@@ -1,0 +1,11 @@
+# Wiegen beim Anheben (gewicht.py). Was die Zahlen bedeuten, steht in contracts/griff.md.
+
+erlaubt_kg: 0.85        # Nutzlast am Greifpunkt, dafür ist der Arm ausgelegt (docs/masterplan.md)
+toleranz_kg: 0.10       # so weit darf die Messung daneben liegen. Erst ab erlaubt + toleranz gilt ein Gegenstand als zu
+                        # schwer. In der Simulation gibt J4 ab 1,27 kg nach, das lässt 0,3 kg Luft
+eichung: 1.0            # wahre Masse / gemessene Masse. Am echten Arm mit bekannten Gewichten bestimmen (Masterplan, C5)
+
+# Reibung je Gelenk, Nm. Sie verfälscht die Messung: Je größer, desto weniger zählt das Gelenk. Schätzwerte wie in
+# roboterarm_sim/config/sim.yaml, am echten Arm nicht gemessen. J2 hat das Getriebe.
+reibung_nm: [0.10, 0.80, 0.10, 0.10, 0.06, 0.06]
+grenze_anteil: 0.95     # ab diesem Teil seiner Momentgrenze steht ein Motor am Anschlag: Dann wiegt es mindestens so viel

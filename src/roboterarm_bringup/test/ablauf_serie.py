@@ -6,7 +6,8 @@ Vorher in einem zweiten Fenster starten, mit echtem Kontakt aus MuJoCo:
     ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
 
 Zuerst die Fehlerfälle: Es steht nichts an der gemeldeten Stelle, der Gegenstand ist nicht erreichbar, er rutscht
-nach dem Anheben heraus.
+nach dem Anheben heraus, er ist zu schwer. Dazu ein schwerer, den der Arm noch heben darf. Jedes Ergebnis steht auf
+arm/griff (contracts/griff.md).
 
 Dann Dose, Becher und Schachtel an zehn Plätzen, je dreimal: 90 Griffe. Jeder läuft wie in ablauf_greifen.py von
 Ruhe bis Ruhe: hinsehen, nachmessen, näher heran, noch einmal messen, zustellen, mit Kraftgrenze schließen, 30 mm
@@ -26,6 +27,8 @@ Einzelne Griffe der ganzen Serie, mit denselben Lagen und Drehungen wie dort:
 
     python3 ablauf_serie.py ergebnis.json --nur 26,39 --ohne-fehlerfaelle
 
+Nur einzelne Fehlerfälle: --runden 0 --faelle schwer,zu_schwer
+
 Freigaben von Arm und Greifer gibt das Skript wie eine anwesende Person.
 Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
 """
@@ -38,12 +41,13 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
-from ablauf_greifen import LATCHED, RUHE, Check, bereit_machen, finish, one_round
+from ablauf_greifen import LATCHED, RUHE, Check, bereit_machen, finish, one_round, richtig_gemeldet
 from std_msgs.msg import String
 from std_srvs.srv import SetBool
 
 from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import Looker
+from roboterarm_planning.griffmeldung import GEGRIFFEN
 from roboterarm_planning.planer import Planer
 from roboterarm_robstride import netz
 from roboterarm_sim import uhr
@@ -86,7 +90,7 @@ def ein_griff(c, looker, planer, world, art, x, y, gier, melde, entry, fault=Non
 
     Fehlschläge darin zählen hier als misslungener Griff und nicht als Fehler des ganzen Laufs.
     """
-    c.place(x, y, art, gier)
+    c.place(x, y, art, gier, entry.get('kg'))
     looker.spin(1.0)
     scene, ctx, zaehler, stoesse = [], {}, c.failed, list(c.stoesse)
     c.fehler.clear()
@@ -150,30 +154,43 @@ def serie(c, looker, planer, world, args, report, sichern):
         sichern()
 
 
-def fehlerfaelle(c, looker, planer, world, report, sichern):
+def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
     """Jeder muss an der richtigen Stelle enden, und danach steht der Arm."""
     sc = world.scene
 
     def ort(platz):
         return sc.table_front_x + platz[0] / 100, platz[1] / 100
 
-    def fall(name, titel, art, platz, melde, fault, erwartet):
+    def fall(name, titel, art, platz, melde, fault, erwartet, kg=None):
+        if not will(name):
+            return
         print(f'Fehlerfall: {titel}', flush=True)
-        entry = {'fall': name, 'art': art}
+        entry = {'fall': name, 'art': art} | ({} if kg is None else {'kg': kg})
         result = ein_griff(c, looker, planer, world, art, *ort(platz), 0.0, np.array(melde), entry, fault)
         entry['bestanden'] = bool(erwartet(result, entry)) and im_halt(c, looker, entry)
         c.ok(entry['bestanden'], f'{titel}: endet im Halt', '; '.join(entry['gruende'] + entry['stoesse']) or 'erkannt')
+        richtig_gemeldet(c, name if name != 'schwer' else GEGRIFFEN, kg)
+        entry['meldung'] = c.gelesen
         report['fehlerfaelle'].append(entry)
         sichern()
 
+    def will(name):
+        return not auswahl or name in auswahl
+
     leer, voll = ort(PLAETZE[1]), PLAETZE[8]
-    fall('nichts_gefunden', 'an der gemeldeten Stelle steht nichts', 'dose', voll, leer, None,
+    fall('nicht_gefunden', 'an der gemeldeten Stelle steht nichts', 'dose', voll, leer, None,
          lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith('erste Messung'))
     fall('nicht_erreichbar', 'der Gegenstand steht zu weit hinten', 'dose', UNERREICHBAR, ort(UNERREICHBAR), None,
          lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith(('Suchblick', 'erste Messung', 'Griff geplant')))
     for art in ('becher', 'schachtel'):
         fall('verloren', f'{art} rutscht nach dem Anheben heraus', art, PLAETZE[6], ort(PLAETZE[6]), 'verloren',
              lambda r, e: r == 'verloren' and not e['gruende'])
+    # 0,80 kg hebt er noch, 1,2 kg stellt er wieder ab, und 4 kg bekommt er gar nicht vom Tisch
+    fall('schwer', 'Dose mit 0,80 kg, das darf er noch', 'dose', PLAETZE[6], ort(PLAETZE[6]), None,
+         lambda r, e: r is True and not e['gruende'], 0.80)
+    for kg, platz in ((1.2, 6), (4.0, 3)):
+        fall('zu_schwer', f'Dose mit {kg} kg', 'dose', PLAETZE[platz], ort(PLAETZE[platz]), None,
+             lambda r, e: r == 'zu_schwer' and not e['gruende'] and e['versetzt_mm'] < 10.0, kg)
 
 
 def nothalt(c, looker, planer, world, report, sichern):
@@ -232,6 +249,7 @@ def main():
     parser.add_argument('--zufall', type=int, default=6, help='Startwert für Drehung und Meldefehler')
     parser.add_argument('--nur', type=lambda t: [int(v) for v in t.split(',')], help='nur diese Nummern der Serie')
     parser.add_argument('--ohne-fehlerfaelle', action='store_true')
+    parser.add_argument('--faelle', type=lambda t: t.split(','), default=(), help='nur diese Fehlerfälle, ohne Not-Halt')
     args = parser.parse_args()
     netz.nur_dieser_rechner()
     rclpy.init()
@@ -248,9 +266,9 @@ def main():
     bereit_machen(c, looker, planer)
     beginn = time.monotonic()
     if not args.ohne_fehlerfaelle:
-        fehlerfaelle(c, looker, planer, world, report, sichern)
+        fehlerfaelle(c, looker, planer, world, report, sichern, args.faelle)
     serie(c, looker, planer, world, args, report, sichern)
-    if not args.ohne_fehlerfaelle:
+    if not args.ohne_fehlerfaelle and not args.faelle:
         nothalt(c, looker, planer, world, report, sichern)
     auswerten(c, report)
     report['dauer_min'] = round((time.monotonic() - beginn) / 60, 1)

@@ -13,5 +13,7 @@ moveit_simple_controller_manager:
 trajectory_execution:
   allowed_execution_duration_scaling: 1.5
   allowed_goal_duration_margin: 2.0
-  # Der Regler gleicht die Schwerkraft nicht aus und steht deshalb bis etwa 1,7 Grad neben dem Ziel.
-  allowed_start_tolerance: 0.035
+  # Der Regler gleicht die Schwerkraft nicht aus. Bis ein Motor an seiner Momentgrenze steht, hängt das Gelenk durch: J3 und
+  # J4 bis 2,3 Grad, J5 und J6 bis 2,9 Grad. Mit 0,035 verweigerte MoveIt mit 1,2 kg im Greifer jede Fahrt, auch das
+  # Abstellen (25.12.2026). Neue Bahnen beginnen am Sollwert, deshalb springt dabei nichts.
+  allowed_start_tolerance: 0.06

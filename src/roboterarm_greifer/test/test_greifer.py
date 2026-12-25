@@ -252,6 +252,16 @@ def test_a_heavy_can_slips_when_lifted_with_the_least_force(rig):
     assert r.welt.objects['d'].state == 'gefallen'
 
 
+def test_an_object_can_weigh_something_else_than_its_kind(rig):
+    grasp = side_grasp(0.40, 0.0, TABLE + 0.06)
+    for platz, kg in ((('dose', 'd', 0.40, 0.0, 0.0), 0.40), (('dose', 'd', 0.40, 0.0, 0.0, None, 1.2), 1.2)):
+        r = rig(placements=[platz], pose=grasp).ready()
+        assert r.welt.objects['d'].z == TABLE and r.welt.held_mass() == 0.0
+        r.gripper.open(80.0)
+        r.gripper.grasp(force_n=20.0)
+        assert r.welt.held_mass() == kg
+
+
 def test_force_is_capped_by_the_current_limit(rig):
     r = rig(placements=[('dose', 'd', 0.40, 0.0, 0.0)], pose=side_grasp(0.40, 0.0, TABLE + 0.06)).ready()
     r.gripper.open(80.0)

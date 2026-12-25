@@ -13,7 +13,7 @@ import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning import szene
+from roboterarm_planning import gewicht, szene
 from roboterarm_planning.pruefung import check_path, clearances, too_near
 
 from . import blick, messen
@@ -41,6 +41,7 @@ class Looker:
         self.world = world
         self.depth = None
         self.joints = None
+        self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self.skip = {('arm_base_link', b.name) for b in world.scene.obstacles}
@@ -48,7 +49,10 @@ class Looker:
 
     def _on_joints(self, msg):
         if all(n in msg.name for n in JOINTS):
-            self.joints = np.array([msg.position[msg.name.index(n)] for n in JOINTS])
+            stellen = [msg.name.index(n) for n in JOINTS]
+            self.joints = np.array([msg.position[i] for i in stellen])
+            if self.momente is not None and len(msg.effort) == len(msg.name):
+                self.momente.append((self.joints, [msg.effort[i] for i in stellen]))
 
     def spin(self, seconds):
         """Wait seconds in the node's clock (simulation time in lockstep), at most 10 x seconds + 10 s wall clock."""
@@ -57,6 +61,15 @@ class Looker:
         wall_end = time.monotonic() + 10.0 * seconds + 10.0
         while clock.now().nanoseconds < end and time.monotonic() < wall_end:
             rclpy.spin_once(self.node, timeout_sec=0.02)
+
+    def stand(self, seconds=0.5):
+        """Angles and joint torques of the resting arm, averaged, for weighing (gewicht.Waage)."""
+        self.momente = []
+        self.spin(seconds)
+        gemessen, self.momente = self.momente, None
+        if len(gemessen) < 5:
+            raise gewicht.NichtGewogen('der Arm meldet keine Momente')
+        return gewicht.Stand(*(tuple(np.mean([g[k] for g in gemessen], axis=0)) for k in (0, 1)))
 
     def view_pose(self, target, looks, extra=()):
         """Joint angles of the first reachable, free camera pose looking at target."""

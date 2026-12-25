@@ -260,6 +260,7 @@ class Gegenstand:
     yaw: float
     z: float
     state: str = 'steht'            # steht, gehalten, gefallen, weg
+    kg: float = None                # None: wie seine Art laut greifer.yaml
 
     def pose(self):
         c, s = math.cos(self.yaw), math.sin(self.yaw)
@@ -290,8 +291,9 @@ class Welt:
         self.objects = {}
         for p in placements:
             kind, name, ox, oy, yaw = p[:5]
-            z = p[5] if len(p) > 5 else self.table_z
-            self.objects[name] = Gegenstand(kind, name, float(ox), float(oy), float(yaw), float(z))
+            z = p[5] if len(p) > 5 and p[5] is not None else self.table_z
+            self.objects[name] = Gegenstand(kind, name, float(ox), float(oy), float(yaw), float(z),
+                                            kg=float(p[6]) if len(p) > 6 else None)
         self.held, self.rel, self.width = None, None, None
         self.changed = True
 
@@ -300,7 +302,10 @@ class Welt:
                 for o in self.objects.values() if o.state != 'weg']
 
     def held_mass(self):
-        return self.mass.get(self.objects[self.held].kind, 0.3) if self.held else 0.0
+        if not self.held:
+            return 0.0
+        o = self.objects[self.held]
+        return o.kg if o.kg is not None else self.mass.get(o.kind, 0.3)
 
     def half_width(self, o, u):
         spec = self.specs[o.kind]

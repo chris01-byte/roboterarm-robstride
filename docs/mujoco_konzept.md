@@ -214,7 +214,7 @@ Sie bleiben in Namen und Format gleich, auch mit MuJoCo.
 | `sim/strom` | Dienst `SetBool` | Motor-Attrappe | Motorstrom ein oder aus |
 | `sim/bus` | Dienst `SetBool` | Motor-Attrappe | Bus verbunden oder getrennt |
 | `sim/nutzlast` | Thema `Float64` | Greifer-Attrappe → Motor-Attrappe | Masse am Greifpunkt |
-| `sim/gegenstaende_setzen` | Thema, JSON | Prüfskript | `[Art, Name, x, y, Drehung]` je Gegenstand |
+| `sim/gegenstaende_setzen` | Thema, JSON | Prüfskript | `[Art, Name, x, y, Drehung]` je Gegenstand, auf Wunsch dahinter Unterkante (null: auf dem Tisch) und Masse in kg |
 | `sim/gegenstaende` | Thema, gehalten, JSON | Greifer-Attrappe | `[Art, Name, x, y, Drehung, Unterkante]` je Gegenstand |
 | `sim/greifer` | Thema, JSON | Greifer-Attrappe | Wahrheit für Prüfungen |
 | `sim/greifer/verlieren` | Dienst `Trigger` | Greifer-Attrappe | der gehaltene Gegenstand rutscht heraus |

@@ -159,7 +159,7 @@ In Abschnitt C greift der Arm Gegenstände vom Tisch, während der Roboter von H
 | C2 | **Nachmessen.** Die Gemini sucht nicht, sie misst an einer gemeldeten Stelle nach: in Abschnitt C von Hand gemeldet, ab Abschnitt D von der OAK auf 5 cm. Dort Tischebene finden, den Gegenstand von Tisch und Nachbarn abgrenzen, Lage, Breite und Höhe bestimmen. Erst mit künstlichen Tiefenbildern, dann mit der Kamera auf einem Stativ. | Die Lage der Gegenstände stimmt auf 5 mm. | Gerechnet, dann ohne Bewegung | In Arbeit |
 | C3 | **Griff berechnen.** Regeln je Gegenstand: Öffnungsweite, Vorposition, Zustellrichtung. Prüfung auf Erreichbarkeit und Kollision. Das Wandern der Fingerspitzen ist eingerechnet. | In der Simulation besteht kein Vorschlag mit Kollision die Prüfung. | Gerechnet | Offen |
 | C4 | **Hinsehen, annähern, neu messen.** Aus dem Suchblick auf 15 bis 25 cm heranfahren, neu messen, Vorposition anfahren. Noch ohne Zugreifen. | Der Greifpunkt steht an 20 Plätzen auf 3 mm vor dem Gegenstand. | Beaufsichtigt | Offen |
-| C5 | **Erster Griff.** Gerade zustellen, mit Kraftgrenze schließen, 30 mm anheben, prüfen, in die Haltung „Tragen am Tisch“ fahren. | 10 von 10 Griffen mit einem Gegenstand an einem Platz. | Beaufsichtigt | Offen |
+| C5 | **Erster Griff.** Gerade zustellen, mit Kraftgrenze schließen, 30 mm anheben, wiegen, prüfen, in die Haltung „Tragen am Tisch“ fahren. | 10 von 10 Griffen mit einem Gegenstand an einem Platz. | Beaufsichtigt | Offen |
 | C6 | **Serie und Fehlerfälle.** Drei Gegenstände an zehn Plätzen, je dreimal. Dazu die Fehlerfälle: nichts gefunden, nicht erreichbar, Gegenstand verloren, Not-Halt mitten im Griff. | 90 Griffe mit mindestens 90 % Erfolg. Jeder Fehler endet im Halt. | Beaufsichtigt | Offen |
 
 In der Simulation sind C2 und C4 durchgelaufen, siehe `src/roboterarm_nachmessen`. An 8 von 8 Plätzen fand der Arm von einer 1,4 bis 4,7 cm danebenliegenden Meldung aus den Gegenstand, maß ihn auf höchstens 0,81 mm genau und stand am Ende mit dem Greifpunkt höchstens 1,25 mm quer neben dem Vorgriff. Dafür muss der Maßstab der Gemini-Tiefe auf 1 % stimmen, das gehört zu B2. Als Nächstes folgt C2 ohne Bewegung: die Gemini auf einem Stativ über echten Gegenständen, sobald A8 die Kamera liefert.
@@ -167,6 +167,8 @@ In der Simulation sind C2 und C4 durchgelaufen, siehe `src/roboterarm_nachmessen
 Auch C5 ist in der Simulation durchgelaufen, mit dem Greifer-Treiber an einer Attrappe des Servos: 10 von 10 Griffen an einem Platz, 20 N je Finger, die Dose stand nach dem Absetzen höchstens 0,8 mm vom alten Platz. Erkannt wurden auch „nichts gegriffen“ und „verloren“. Am Tisch trägt der Arm in der eigenen Haltung „Tragen am Tisch“, entschieden am 20.12.2026. Nach „Tragen“ wechselt er erst, wenn der Roboter 0,22 m zurückgefahren ist. Die Regeln stehen in `contracts/gelenke.md`.
 
 Auch C6 ist in der Simulation durchgelaufen, mit echtem Kontakt aus MuJoCo (24.12.2026): 90 von 90 Griffen mit Dose, Becher und Schachtel an zehn Plätzen, und jeder Fehler endete im Halt, auch der Not-Halt mitten im Anheben. Dafür lassen alle freien Fahrten jetzt 10 mm Luft, der Greifpunkt liegt 6 cm über dem Tisch, und die Schachtel ist in jeder Drehung greifbar. Einzelheiten: [`docs/mujoco_bericht.md`](mujoco_bericht.md), Abschnitt C6. Am echten Arm bleibt C6 offen.
+
+Seit dem 25.12.2026 wiegt der Arm beim Anheben: Was über 0,85 kg liegt, stellt er nach 3 cm wieder ab, und auf `arm/griff` steht für die App, warum ([`contracts/griff.md`](../contracts/griff.md)). In der Simulation liegt die Messung höchstens 0,03 kg daneben. Dabei zeigten sich zwei Fehler, die erst mit schwerer Last auftreten: MoveIt verweigerte mit 1,2 kg im Greifer jede Fahrt, auch das Abstellen, und mit 0,8 kg hing der Gegenstand 16 mm tiefer als geplant. Beides ist behoben.
 
 Ein Vorschlag aus Erkennung oder Griffberechnung ist nie eine Bewegungsfreigabe. Jede Bewegung gibt eine anwesende Person frei.
 
@@ -233,7 +235,8 @@ Für jeden Meilenstein gelten fünf Regeln:
 - [ ] Den freien Treiber robstride_ros2 prüfen: Liest er beide Encoder, setzt er Grenzen, was tut er bei Busausfall?
 - [ ] Zeigen, dass ein echter Motor ohne Bus hält (`tools/haltetest`). Vorher bewegt sich kein Arm.
 - [ ] Stromversorgung beider Roboter: den Arm nur im Notfall sofort stromlos machen (`docs/fallsicherheit.md`).
-- [ ] Beim Anheben zuerst das Gewicht prüfen. Eine zu schwere Last drückt J4 durch.
+- [x] Beim Anheben zuerst das Gewicht prüfen (25.12.2026, in der Simulation). Eine zu schwere Last drückt J4 durch.
+- [ ] Das Wiegen am echten Arm eichen: Reibung je Gelenk messen und mit 0,5 und 1,0 kg vergleichen, vor dem ersten Griff (C5).
 - [ ] Die Festlegung vom 31.08.2026 im HomeMy-Repo anpassen: Tiefe für den Griff von der Gemini.
 - [ ] Servo-Maße des Greifers am echten Servo nachmessen, wie es die README des Greifers verlangt.
 - [ ] Aus dem Arm-Bericht: Anschlag für J3 bauen, Schultern 20 mm nach außen setzen, Arm mit der Küchenwaage nachmessen.

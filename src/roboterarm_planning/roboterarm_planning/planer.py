@@ -8,6 +8,8 @@ import time
 import xml.etree.ElementTree as ET
 
 import numpy as np
+from action_msgs.msg import GoalStatus
+from control_msgs.action import FollowJointTrajectory
 from control_msgs.msg import JointTrajectoryControllerState
 from geometry_msgs.msg import Pose, Quaternion
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
@@ -16,8 +18,10 @@ from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, Bou
                              PlanningScene, PlanningSceneComponents, PositionConstraint, RobotState)
 from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionFK, GetPositionIK
 from rclpy.action import ActionClient
+from rclpy.duration import Duration
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from . import szene
 
@@ -33,6 +37,7 @@ JOINT_SCALING = 0.8         # 0,4 rad/s, der Regler schießt bis etwa 20 % darü
 # report a little below it, and MoveIt would then refuse to plan at all. Start states up to this far
 # outside a limit are put back onto it; anything further is left for MoveIt to reject.
 START_TOLERANCE = math.radians(2.0)
+SAME_POINT = 0.01           # so nah muss der Sollwert am Ende einer Bahn stehen, damit drive_back sie zurückfährt, rad
 OMPL = 'ompl'
 ERRORS = {v: k for k, v in vars(MoveItErrorCodes).items() if k.isupper() and isinstance(v, int)}
 
@@ -64,6 +69,17 @@ def collision_object(body, operation=CollisionObject.ADD):
     obj.primitives.append(shape)
     obj.primitive_poses.append(pose_msg(body.center))
     return obj
+
+
+def reversed_trajectory(path):
+    """The same path point by point, driven from its end back to its start in the same time."""
+    seconds = [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in path.points]
+    out = JointTrajectory(joint_names=path.joint_names)
+    for p, t in zip(reversed(path.points), reversed(seconds)):
+        out.points.append(JointTrajectoryPoint(
+            positions=p.positions, velocities=[-v for v in p.velocities], accelerations=p.accelerations,
+            time_from_start=Duration(seconds=seconds[-1] - t).to_msg()))
+    return out
 
 
 class Result:
@@ -114,6 +130,7 @@ class Planer:
         self.limits = limits if limits is not None else urdf_limits()
         self.action = ActionClient(node, MoveGroup, 'move_action')
         self.executor = ActionClient(node, ExecuteTrajectory, 'execute_trajectory')
+        self.controller = ActionClient(node, FollowJointTrajectory, 'arm_controller/follow_joint_trajectory')
         self.ik = node.create_client(GetPositionIK, 'compute_ik')
         self.fk_client = node.create_client(GetPositionFK, 'compute_fk')
         self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
@@ -378,6 +395,25 @@ class Planer:
             return MoveItErrorCodes.FAILURE
         done = self._spin(handle.get_result_async(), timeout)
         return MoveItErrorCodes.TIMED_OUT if done is None else done.result.error_code.val
+
+    def drive_back(self, result, timeout=120.0):
+        """Drive the path just driven back to its start, straight through the trajectory controller. True once it is there.
+
+        For a load the arm cannot lift: It then stands up to 7 degrees beside its set point, and MoveIt refuses every
+        path from there. The way back is the way up, point by point, so it needs no new plan and no new check. If the
+        controller does not point to the end of that path, nothing moves.
+        """
+        here = self.reference()
+        if here is None or not result.ok or np.abs(np.array(here) - result.end).max() > SAME_POINT:
+            return False
+        if not self.controller.wait_for_server(timeout_sec=10.0):
+            return False
+        goal = FollowJointTrajectory.Goal(trajectory=reversed_trajectory(result.trajectory.joint_trajectory))
+        handle = self._spin(self.controller.send_goal_async(goal), 10.0)
+        if handle is None or not handle.accepted:
+            return False
+        done = self._spin(handle.get_result_async(), timeout)
+        return done is not None and done.status == GoalStatus.STATUS_SUCCEEDED
 
     def joints(self, joints, start=None, execute=False, fallback=True, extra=(), pilz=True):
         """PTP to a joint vector; if Pilz hits something, OMPL searches a way round. extra: see plan.

@@ -4,7 +4,8 @@ Ein XL330 am Pseudo-Terminal, dahinter Spindel, Finger und die Gegenstände auf 
 Tisch. Der echte Treiber öffnet den Pfad `geraet` wie einen USB-Adapter.
 
   sim/joint_states            liest: wahre Gelenkwinkel der Motor-Attrappe, für die Lage des Greifers
-  sim/gegenstaende_setzen     liest: neue Gegenstände, JSON-Liste aus [Art, Name, x, y, Drehung]
+  sim/gegenstaende_setzen     liest: neue Gegenstände, JSON-Liste aus [Art, Name, x, y, Drehung], auf Wunsch dahinter
+                              die Unterkante (null: auf dem Tisch) und die Masse in kg
   sim/gegenstaende            schreibt: wo die Gegenstände wirklich sind, [Art, Name, x, y, Drehung, Unterkante]
   sim/nutzlast                schreibt: Masse des gehaltenen Gegenstands für die Motor-Attrappe
   sim/greifer                 schreibt: Wahrheit für Prüfungen, JSON

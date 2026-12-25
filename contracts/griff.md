@@ -1,0 +1,49 @@
+# Was ein Griff meldet
+
+Nach jedem Griff steht auf dem Thema `arm/griff`, wie er ausging. Das Programm des Roboters entscheidet danach, wie es weitergeht, und die App zeigt der Person den Satz in `text`. So bleibt niemand im Unklaren, warum ein Gegenstand nicht bewegt wurde (Wunsch des Besitzers vom 25.12.2026).
+
+## Thema
+
+`arm/griff`, `std_msgs/String`, ein JSON-Objekt, gehalten und jede Sekunde wiederholt. Vor dem ersten Griff kommt nichts. Geschrieben von `roboterarm_planning/griffmeldung.py`.
+
+| Feld | Inhalt |
+| --- | --- |
+| `schema_version` | 1 |
+| `id` | für jeden Griff eine neue, höchstens 64 Zeichen. Daran erkennt die App eine neue Meldung |
+| `ergebnis` | siehe unten |
+| `gegenstand` | Name für die Person, zum Beispiel „Dose“, oder null |
+| `text` | ein bis drei Sätze für die Person: was war, und wo der Gegenstand jetzt steht |
+| `gewicht_kg` | gemessen, null ohne Wiegen |
+| `gewicht_mindestens` | true: Ein Motor stand an seiner Momentgrenze. Es kann mehr sein, oder etwas hält den Gegenstand fest |
+| `erlaubt_kg` | so viel darf der Arm heben, null ohne Wiegen |
+| `zeit` | Sekunden seit 1970 |
+
+| `ergebnis` | Heißt | Danach |
+| --- | --- | --- |
+| `gegriffen` | der Gegenstand ist im Greifer, 3 cm über dem Tisch | der Arm trägt ihn weiter |
+| `zu_schwer` | er wiegt mehr, als der Arm darf | der Arm hat ihn an seinem Platz wieder abgestellt und losgelassen |
+| `nicht_gefunden` | an der gemeldeten Stelle steht nichts Passendes | der Arm hat nichts berührt |
+| `nicht_erreichbar` | kein freier Weg oder Griff dorthin | der Arm hat nichts berührt |
+| `leer` | beim Schließen war nichts zwischen den Backen | der Greifer ist leer |
+| `verloren` | der Gegenstand ist aus dem Greifer gerutscht | der Arm hält an. Jemand muss nachsehen |
+| `abgebrochen` | aus einem anderen Grund, zum Beispiel Not-Halt | wo der Gegenstand steht, ist nicht sicher |
+
+Weitere Ergebnisse können dazukommen. Wer eines nicht kennt, zeigt den `text`.
+
+## Regeln
+
+- Jeder Griff wird gemeldet, auch der gelungene.
+- Bei `zu_schwer` versucht es niemand von selbst noch einmal. Der Gegenstand wird beim nächsten Mal nicht leichter.
+- Eine Meldung ist nie eine Bewegungsfreigabe.
+
+## Wiegen beim Anheben
+
+Der Arm hebt jeden Gegenstand zuerst nur 3 cm. Aus den Momenten, die seine Motoren melden, bestimmt er das Gewicht: einmal gemessen vor dem Schließen des Greifers, einmal oben mit dem Gegenstand ([`gewicht.py`](../src/roboterarm_planning/roboterarm_planning/gewicht.py)). Ist er zu schwer, geht es denselben Weg gerade wieder hinunter.
+
+| Wert | Größe | Warum |
+| --- | --- | --- |
+| Erlaubt | 0,85 kg | dafür ist der Arm ausgelegt |
+| Zu schwer ab | 0,95 kg gemessen | 0,10 kg Spielraum für die Messung |
+| Der Ellenbogen gibt nach ab | 1,27 kg | gerechnet in der ungünstigsten Stellung, Massen geschätzt |
+
+Einstellungen: [`gewicht.yaml`](../src/roboterarm_planning/config/gewicht.yaml). Am echten Arm müssen Reibung und Eichung mit bekannten Gewichten bestimmt werden, bevor der Messung zu trauen ist.

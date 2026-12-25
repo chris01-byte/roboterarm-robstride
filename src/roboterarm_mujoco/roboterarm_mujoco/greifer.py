@@ -251,7 +251,7 @@ class MujocoWelt(MujocoArm):
         self.model.geom_rgba[self.model.geom(koerper).id, 3] = 0.0
 
     def place(self, placements):
-        """Neue Gegenstände, [Art, Name, x, y, Drehung] und auf Wunsch die Unterkante. Alle alten sind weg."""
+        """Neue Gegenstände, [Art, Name, x, y, Drehung] und auf Wunsch Unterkante und Masse in kg. Alle alten sind weg."""
         platz = {art: len(namen) for art, namen in self._namen.items()}
         for p in placements:
             platz[p[0]] = platz.get(p[0], 0) - 1
@@ -265,16 +265,30 @@ class MujocoWelt(MujocoArm):
         self.objects, self.held = {}, None
         for p in placements:
             art, name, x, y, drehung = p[:5]
-            unten = float(p[5]) if len(p) > 5 else self.szene.table_top_z
+            unten = float(p[5]) if len(p) > 5 and p[5] is not None else self.szene.table_top_z
             koerper = self._frei[art].pop(0)
             a, _v = self._adressen(koerper)
             self.data.qpos[a:a + 3] = [float(x), float(y), unten + self.szene.objects[art]['hoehe'] / 2]
             self.data.qpos[a + 3:a + 7] = [math.cos(drehung / 2), 0.0, 0.0, math.sin(drehung / 2)]
             self.model.body_gravcomp[self.model.body(koerper).id] = 0.0
             self.model.geom_rgba[self.model.geom(koerper).id, 3] = 1.0
+            self._masse_setzen(koerper, float(p[6]) if len(p) > 6 else self.greifer_cfg['attrappe']['massen_kg'][art])
             self.objects[name] = Gegenstand(art, name, koerper)
         self.changed = True
         self.aktualisieren()
+
+    def _masse_setzen(self, koerper, kg):
+        k = self.model.body(koerper).id
+        anteil = kg / self.model.body_mass[k]
+        if abs(anteil - 1.0) < 1e-9:
+            return
+        # Masse, Trägheit und was MuJoCo beim Übersetzen daraus rechnet. Der Körper hängt an nichts anderem.
+        for werte in (self.model.body_mass, self.model.body_inertia, self.model.body_subtreemass):
+            werte[k] *= anteil
+        self.model.body_invweight0[k] /= anteil
+        _a, v = self._adressen(koerper)
+        self.model.dof_invweight0[v:v + 6] /= anteil
+        self.model.dof_M0[v:v + 6] *= anteil
 
     def lage(self, name):
         """Lage eines Gegenstands, 4x4: Ursprung in der Mitte, z entlang seiner Achse."""
@@ -354,7 +368,7 @@ class MujocoWelt(MujocoArm):
 
     def held_mass(self):
         """Masse des gehaltenen Gegenstands. Er hängt wirklich an den Fingern, als Nutzlast zählt er nicht."""
-        return float(self.greifer_cfg['attrappe']['massen_kg'][self.objects[self.held].kind]) if self.held else 0.0
+        return float(self.model.body(self.objects[self.held].koerper).mass[0]) if self.held else 0.0
 
     def lose(self, sekunden=0.5):
         """Fehlerfall für Prüfungen: Der gehaltene Gegenstand rutscht wirklich heraus.

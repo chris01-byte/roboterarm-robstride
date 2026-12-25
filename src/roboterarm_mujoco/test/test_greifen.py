@@ -498,3 +498,20 @@ def test_t10_zwei_gleiche_laeufe_enden_gleich():
         p.halte(1.0)
         return np.concatenate([welt.data.qpos, welt.data.qvel])
     assert np.abs(lauf() - lauf()).max() < 1e-9
+
+
+def test_ein_gegenstand_wiegt_was_man_ihm_gibt():
+    """Schwer auf dem Tisch und im Griff, und beim nächsten Hinstellen wieder wie seine Art."""
+    welt, p, wege = vor_dem_griff()
+    for zeile, kg in (([None, 1.6], 1.6), ([], MASSEN['dose'])):
+        welt.place([['dose', 'ziel', *PLATZ, 0.0, *zeile]])
+        p.halte(0.5)
+        k = welt.model.body(welt.objects['ziel'].koerper).id
+        assert welt.model.body_mass[k] == pytest.approx(kg) and welt.unterkante('ziel') == pytest.approx(
+            welt.szene.table_top_z, abs=5e-4)
+        kraft, druck = np.zeros(6), 0.0
+        for i in range(welt.data.ncon):
+            if k in (welt.model.geom_bodyid[welt.data.contact.geom1[i]], welt.model.geom_bodyid[welt.data.contact.geom2[i]]):
+                mujoco.mj_contactForce(welt.model, welt.data, i, kraft)
+                druck += kraft[0]
+        assert druck == pytest.approx(kg * 9.81, rel=0.05), 'so drückt er auf den Tisch'

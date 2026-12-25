@@ -77,6 +77,22 @@ def test_controller_matches_bringup():
         assert yaml.safe_load(bringup.read_text())['arm_controller']['ros__parameters']['joints'] == JOINTS
 
 
+def test_the_arm_may_move_with_every_load_it_can_hold():
+    """Unter Last hängt ein Gelenk neben seinem Sollwert, bis der Motor an seiner Momentgrenze steht. MoveIt darf eine Fahrt
+    von dort nicht ablehnen, sonst kann der Arm eine schwere Last nicht einmal mehr abstellen. Der Bahnregler bricht erst
+    bei mehr ab."""
+    motoren = PKG.parent / 'roboterarm_robstride' / 'config' / 'motoren.yaml'
+    regler = PKG.parent / 'roboterarm_bringup' / 'config' / 'controllers.yaml'
+    if not motoren.exists() or not regler.exists():
+        pytest.skip('nur neben den anderen Paketen')
+    erlaubt = load('moveit_controllers.yaml')['trajectory_execution']['allowed_start_tolerance']
+    gelenke = yaml.safe_load(motoren.read_text(encoding='utf-8'))['joints']
+    durchhang = {n: j['limit_torque'] / (j['kp'] * j['gear_ratio']) for n, j in gelenke.items()}
+    assert max(durchhang.values()) < erlaubt, durchhang
+    grenzen = yaml.safe_load(regler.read_text(encoding='utf-8'))['arm_controller']['ros__parameters']['constraints']
+    assert erlaubt < min(grenzen[n]['trajectory'] for n in JOINTS)
+
+
 def test_srdf_is_up_to_date():
     """Das SRDF entspricht dem, was tools/moveit/srdf_erzeugen.py heute erzeugt."""
     fcl = pytest.importorskip('fcl')

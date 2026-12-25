@@ -64,3 +64,49 @@ def test_eine_abgelehnte_gerade_wird_mit_halbem_tempo_noch_einmal_geplant(ohne_m
 def test_bogen_und_sofort_gefahrene_geraden_bekommen_keinen_zweiten_versuch(ohne_moveit, wie):
     ohne_moveit.pose((0.4, 0.0, -0.3), (0.0, 0.0, 0.0, 1.0), start=[0.0] * 6, **wie)
     assert len(ohne_moveit.anfragen) == 1
+
+
+# ---- drive_back: den Weg zurück, den der Arm gerade fuhr ----------------------------------------------------------------
+
+def bahn(*winkel, dauer=1.0):
+    from builtin_interfaces.msg import Duration
+    from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+    punkte = [JointTrajectoryPoint(positions=[w] * 6, velocities=[0.1 * k] * 6, accelerations=[0.2 * k] * 6,
+                                   time_from_start=Duration(sec=int(k * dauer), nanosec=int(k * dauer % 1 * 1e9)))
+              for k, w in enumerate(winkel)]
+    return planer.Result(MoveItErrorCodes.SUCCESS, SimpleNamespace(
+        joint_trajectory=JointTrajectory(joint_names=planer.JOINTS, points=punkte)))
+
+
+@pytest.fixture
+def am_regler(ohne_moveit):
+    """Der Bahnregler zeigt auf soll und nimmt jeden Auftrag an."""
+    from action_msgs.msg import GoalStatus
+    p = ohne_moveit
+    p.soll, p.auftraege, p.ausgang = [0.3] * 6, [], GoalStatus.STATUS_SUCCEEDED
+    p.reference = lambda: p.soll
+    p.controller = SimpleNamespace(wait_for_server=lambda timeout_sec: True, send_goal_async=lambda goal: p.auftraege.append(
+        goal) or SimpleNamespace(accepted=True, get_result_async=lambda: SimpleNamespace(status=p.ausgang)))
+    return p
+
+
+def test_zurueck_ist_derselbe_weg_punkt_fuer_punkt(am_regler):
+    assert am_regler.drive_back(bahn(0.0, 0.1, 0.3, dauer=0.75))
+    (auftrag,) = am_regler.auftraege
+    punkte = auftrag.trajectory.points
+    assert [p.positions[0] for p in punkte] == [0.3, 0.1, 0.0]
+    assert [round(p.velocities[0], 6) for p in punkte] == [-0.2, -0.1, 0.0]
+    assert [round(p.accelerations[0], 6) for p in punkte] == [0.4, 0.2, 0.0]
+    assert [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in punkte] == pytest.approx([0.0, 0.75, 1.5])
+    assert am_regler.anfragen == [], 'MoveIt wird nicht gefragt'
+
+
+@pytest.mark.parametrize('soll', [None, [0.3] * 5 + [0.32]], ids=['Regler schweigt', 'Regler steht woanders'])
+def test_steht_der_regler_nicht_am_ende_der_bahn_bewegt_sich_nichts(am_regler, soll):
+    am_regler.soll = soll
+    assert not am_regler.drive_back(bahn(0.0, 0.3)) and am_regler.auftraege == []
+
+
+def test_ein_abbruch_auf_dem_rueckweg_wird_gemeldet(am_regler):
+    am_regler.ausgang = 6
+    assert not am_regler.drive_back(bahn(0.0, 0.3))
