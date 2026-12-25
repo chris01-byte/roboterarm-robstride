@@ -81,7 +81,7 @@ Regel für die Bahnplanung: Eine Bahn wird erst geplant, dann geprüft und dann 
 
 ## Greifer
 
-Der Greifer hat einen eigenen Servo (DYNAMIXEL XL330-M077-T) am TTL-Bus und einen eigenen Knoten `greifer`. Die Spindel Tr8x2 hemmt selbst: Ohne Moment hält der Greifer, was er hat.
+Der Greifer hat einen eigenen Servo (DYNAMIXEL XL330-M077-T) am TTL-Bus und einen eigenen Knoten `greifer`. Die Spindel Tr8x2 hemmt selbst: Ohne Moment hält der Greifer, was er hat, auch bei Stromausfall (bestätigt vom Besitzer am 25.12.2026). Gerechnet gilt das ab einem Reibwert von 0,09, die Auslegung nimmt 0,10 bis 0,15 an. Sehr glattes Fett, etwa mit PTFE, kann darunter liegen und gehört nicht auf die Spindel.
 
 Treiber, Griffprüfung und Kraftschätzung kommen aus `homemy_gripper` (Entscheidung des Besitzers vom 20.12.2026, übernommen aus dem HomeMy-Repo, siehe `src/homemy_gripper/HERKUNFT.md`). Dessen Vertrag im HomeMy-Repo, `contracts/hardware/gripper-force-feedback.md`, gilt mit Entscheidungslogik, Kraftmodell und den Inbetriebnahmestufen G0 bis G5. Hier stehen Zustände und ROS-Schnittstellen.
 

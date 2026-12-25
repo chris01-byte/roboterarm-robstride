@@ -115,6 +115,7 @@ Die Stufen G0 bis G5 aus dem Vertrag von `homemy_gripper`, mit dessen Befehlszei
 - Die Drehrichtung aus G2 kommt als `servo.richtung` nach `greifer.yaml`.
 - Die Eichung aus G4 bleibt auf dem Roboter (`~/.config/homemy/greifer_kalibrierung.json`). Der Knoten liest sie, wenn sie da ist.
 - Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5. Ab 65 °C geht das Moment aus.
+- Nach G3: einen Gegenstand greifen, dem Servo die 5 V nehmen und am Greifer rütteln, wie es beim Fahren vorkommt. Die Spindel darf nicht nachgeben.
 - Nach G3, mit einer Person am Greifer: beim Halten das USB-Kabel zwei Sekunden ziehen. Laut [Handbuch](https://emanual.robotis.com/docs/en/dxl/x/xl330-m077/) (Suchauszug vom 25.12.2026) steht der Servo dann, `Bus Watchdog` ist −1, die Sollwerte sind gesperrt, und eine 0 löst das. So macht es auch die Attrappe. Ob das Moment dabei an bleibt, sagt das Handbuch nicht. Schaltet er es ab, geht es nicht von selbst weiter, sondern der Knoten verlangt eine Person.
 
 ## Grenzen
