@@ -59,7 +59,7 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 | --- | --- |
 | **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
 | **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist oder die Spannung einbricht | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze fängt der Wächter vorher ab. Der Motor rechnet zusätzlich seine Wicklungstemperatur aus dem Strom mit und schaltet bei Überlast ab. Mehr als sein Dauermoment bekommt bei uns kein Motor (`limit_torque`), das gilt aber nur mit der Kühlung, mit der der Hersteller misst; A5 misst die Erwärmung am Arm. Gegen den Spannungseinbruch hilft nur eine Versorgung mit Reserve, siehe unten |
-| **Zu schwere Last:** Mit 3 kg gibt J4 an seiner Momentgrenze nach | Beim Anheben erst wenige Zentimeter hoch und das Gewicht prüfen (offen, gehört zum Greifablauf). J3 und J4 haben mit 0,85 kg nur 25 % Reserve bis zur Momentgrenze. Ob das reicht, zeigen die gemessenen Haltemomente in A5 |
+| **Zu schwere Last:** Ab 1,3 kg am Greifpunkt gibt J4 in der ungünstigsten Stellung nach, schon in der Haltung „Tragen“ (gerechnet, Massen geschätzt). Eine volle 1,5-Liter-Flasche ist also zu schwer | Ausgelegt ist der Arm für 0,85 kg. Beim Anheben erst wenige Zentimeter hoch und das Gewicht prüfen (offen, gehört zum Greifablauf). Die gemessenen Haltemomente aus A5 zeigen die echte Grenze |
 
 ## Der Preis
 
