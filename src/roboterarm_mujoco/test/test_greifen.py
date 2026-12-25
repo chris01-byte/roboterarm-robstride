@@ -370,7 +370,7 @@ def _welt_im_eigenen_prozess(leitung, tempo):
                 break
             leitung.send(befehle[name](*werte))
         jetzt = time.monotonic()
-        for _ in range(min(int(1000 * tempo * (jetzt - letzte)), 80)):
+        for _ in range(min(int(1000 * tempo * (jetzt - letzte)), 20)):      # mehr am Stück ließe den Servo zu lange warten
             stand.schritt()
         letzte = jetzt
         time.sleep(0.002)
