@@ -5,7 +5,12 @@ import errno
 import importlib.util
 import json
 import math
+import os
+import pty
 import struct
+import subprocess
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -522,3 +527,24 @@ def test_single_file_contains_everything(tmp_path):
     lauf = subprocess.run([sys.executable, '-I', '-S', str(ziel), 'rs02', '--anschluss', str(tmp_path / 'fehlt'),
                            '--ordner', str(tmp_path)], cwd=tmp_path, capture_output=True, text=True, timeout=30)
     assert lauf.returncode == 1 and 'Steckt das Kabel' in lauf.stdout, lauf.stderr
+
+
+# ---- Gespräch ----------------------------------------------------------------------------------------------------------
+
+def test_an_answer_typed_before_the_question_does_not_count(tmp_path):
+    """Beim Haltetest am 25.12.2026 stand das „ja“ schon in der Wartezeit vor der Frage da."""
+    skript = tmp_path / 'fragt.py'
+    skript.write_text(f'import sys, time; sys.path.insert(0, {str(ORDNER)!r}); from dialog import Dialog; d = Dialog()\n'
+                      "d.sagen('warte'); time.sleep(0.5); print('Antwort:', d.frage('Hält er?', ['ja', 'nein']))\n")
+    haupt_ende, neben_ende = pty.openpty()
+    lauf = subprocess.Popen([sys.executable, str(skript)], stdin=neben_ende, stdout=subprocess.PIPE, text=True)
+    try:
+        assert lauf.stdout.readline() == 'warte\n'
+        os.write(haupt_ende, b'ja\n')               # zu früh
+        time.sleep(1.0)
+        os.write(haupt_ende, b'nein\n')
+        assert 'Antwort: nein' in lauf.communicate(timeout=10)[0]
+    finally:
+        lauf.kill()
+        os.close(haupt_ende)
+        os.close(neben_ende)

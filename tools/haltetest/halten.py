@@ -23,6 +23,10 @@ ZURUECK = 1.0           # so nah muss er danach wieder an seiner Stellung sein, 
 OHNE_KABEL = 60.0       # so lange muss er ohne Bus halten, s
 GEDULD = 60.0           # so lange wartet jeder Schritt auf die Person, s
 DREHUNG = 90.0          # so weit soll sie ihn beim Bremsen drehen, Grad
+UEBER = 5.0             # ab hier brächte er ohne Momentgrenze fast das Doppelte auf, Grad
+PROBEN = 10             # so viele Messungen jenseits davon, zusammen 0,2 s
+ZUVIEL = 1.3 * GRENZE   # misst er dort mehr, hält er die Grenze nicht ein, Nm
+OHNE_STROM = 10.0       # so lange dreht die Person ohne Strom, s
 
 VORHER = f'''Dieser Test gibt dem Motor zum ersten Mal Kraft, höchstens {zahl(GRENZE, 0)} Nm. Er hält damit nur fest, wo er gerade steht.
 
@@ -168,6 +172,24 @@ def ohne_kabel(mot, dialog):
     return time.monotonic() - ab, abs(mot.abweichung(fb)), fb.mode
 
 
+def grenze(mot, dialog):
+    """Die Person drückt ihn weiter, als er mit seiner Kraft halten kann. (Winkel in Grad, sein Moment dort in Nm) oder None.
+
+    Danach muss er sofort weich werden: Aus dieser Stellung schnellte er sonst zurück.
+    """
+    proben = []
+
+    def fertig(fb):
+        if (ab := abs(mot.abweichung(fb))) >= UEBER:
+            proben.append((ab, abs(fb.torque)))
+        return len(proben) >= PROBEN
+    dialog.sagen('\nJetzt seine Kraftgrenze. Dreh den Abtrieb langsam weiter gegen den Widerstand, bis ich mich melde. Nach '
+                 'etwa 3° wird es nicht mehr schwerer, dann noch ein Stück.')
+    if not mot.lauf(mot.halten(), fertig, GEDULD):
+        return None
+    return statistics.median(ab for ab, _ in proben), statistics.median(nm for _, nm in proben)
+
+
 def bremse(mot, dialog):
     """Nur noch bremsen, wie beim Absenken des Arms. Liefert (gedreht in Grad, gemessene Dämpfung) oder None."""
     weg, zuletzt, proben = [0.0], [None], []
@@ -184,6 +206,25 @@ def bremse(mot, dialog):
     if not mot.lauf(mot.bremsen(), fertig, GEDULD):
         return None
     return weg[0], statistics.median(proben) if len(proben) >= 3 else None
+
+
+def ohne_strom(mot, dialog):
+    """Die Person dreht ohne Strom. Schnell gedreht erzeugt der Motor selbst welchen: Läuft seine Elektronik davon an?
+
+    (Antwort der Person, angelaufen) oder None, wenn das Netzteil anbleibt.
+    """
+    dialog.ausschalten('\nSchalte das Netzteil aus. Das USB-Kabel bleibt stecken.')
+    ende = time.monotonic() + GEDULD
+    while mot.sicher(mot.antwortet):
+        if time.monotonic() > ende:
+            return None
+    dialog.sagen(f'Er ist aus. Dreh den Abtrieb jetzt {OHNE_STROM:.0f} Sekunden lang, erst langsam, dann so ruckartig du '
+                 'kannst.')
+    ende, wach = time.monotonic() + OHNE_STROM, False
+    while time.monotonic() < ende:
+        wach = bool(mot.sicher(mot.antwortet)) or wach
+    return dialog.frage('Wurde er beim ruckartigen Drehen deutlich schwerer, wie in Honig? (ja/nein/unklar)',
+                        ['ja', 'nein', 'unklar']), wach
 
 
 def ablauf(mot, dialog, sichern):
@@ -223,6 +264,13 @@ def ablauf(mot, dialog, sichern):
                   ohne_kabel=dict(sekunden=round(sekunden, 1), daneben=daneben, betriebsart=art, gewehrt=gewehrt))
             if art != p.MODE_RUN:
                 return ergebnis
+        if (werte := grenze(mot, dialog)) is None:
+            zeile(f'Drückt er höchstens mit {zahl(GRENZE, 0)} Nm?', 'nicht ausprobiert, niemand hat gedreht', 'offen')
+        else:
+            winkel, moment = werte
+            zeile(f'Drückt er höchstens mit {zahl(GRENZE, 0)} Nm?', f'{"ja" if moment <= ZUVIEL else "nein"}: '
+                  f'{zahl(moment, 2)} Nm bei {zahl(winkel)}°, ohne Grenze wären es {zahl(KP * math.radians(winkel))} Nm',
+                  'gut' if moment <= ZUVIEL else 'schlecht', grenze=werte)
         if (werte := bremse(mot, dialog)) is None:
             zeile('Bremst er auf Befehl nur noch?', 'nicht ausprobiert, niemand hat gedreht', 'offen')
         else:
@@ -240,8 +288,10 @@ def ablauf(mot, dialog, sichern):
             dialog.sagen('\nACHTUNG: Der Motor hat das Abschalten nicht bestätigt und hält womöglich noch. Netzteil aus!')
     zeile('Geht er danach aus?', 'ja' if aus and aus.mode == p.MODE_RESET else 'nicht bestätigt',
           'gut' if aus and aus.mode == p.MODE_RESET else 'schlecht')
-    dialog.ausschalten('\nSchalte das Netzteil aus und warte fünf Sekunden.')
-    antwort = dialog.frage('Dreh den Abtrieb jetzt ohne Strom erst langsam, dann ruckartig schnell. Wird er beim schnellen '
-                           'Drehen deutlich schwerer? (ja/nein/unklar)', ['ja', 'nein', 'unklar'])
-    zeile('Bremst er ohne Strom, wenn man ihn schnell dreht?', antwort, 'offen', ohne_strom=antwort)
+    if (werte := ohne_strom(mot, dialog)) is None:
+        zeile('Bremst er ohne Strom, wenn man ihn schnell dreht?', 'nicht ausprobiert, das Netzteil blieb an', 'offen')
+    else:
+        antwort, wach = werte
+        zeile('Bremst er ohne Strom, wenn man ihn schnell dreht?', f'{antwort}, seine Elektronik ' + (
+            'lief dabei von selbst an' if wach else 'blieb dabei aus'), 'offen', ohne_strom=antwort, angelaufen=wach)
     return ergebnis

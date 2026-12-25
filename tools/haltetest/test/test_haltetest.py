@@ -29,7 +29,8 @@ RS02, HOST = p.PROFILES['RS02'], h.ABSENDER
 
 @pytest.fixture(autouse=True)
 def schnell(monkeypatch):
-    for modul, name, wert in ((m, 'ANLAUF', 0.0), (h, 'TAKT', 0.002), (h, 'OHNE_KABEL', 0.1), (h, 'GEDULD', 1.0)):
+    for modul, name, wert in ((m, 'ANLAUF', 0.0), (h, 'TAKT', 0.002), (h, 'OHNE_KABEL', 0.1), (h, 'GEDULD', 1.0),
+                              (h, 'OHNE_STROM', 0.05)):
         monkeypatch.setattr(modul, name, wert)
     monkeypatch.setattr(m.Motor.suchen, '__defaults__', (range(128), 0.0003))
 
@@ -103,9 +104,10 @@ class AmBoard(FakeMotor):
 class Tischmotor(AmBoard):
     """Hält wie eine Feder und bremst. hand: das Moment der Person in Nm, oder beim Bremsen ihre Drehzahl in rad/s."""
 
-    def __init__(self, laesst_los=False, bremst=True, uebernimmt=True, **mehr):
-        super().__init__(127, RS02, voltage=mehr.pop('volt', 24.1), **mehr)
+    def __init__(self, typ=RS02, laesst_los=False, bremst=True, uebernimmt=True, grenze_gilt=True, laeuft_an=False, **mehr):
+        super().__init__(127, typ, voltage=mehr.pop('volt', 24.1), **mehr)
         self.laesst_los, self.bremst, self.uebernimmt = laesst_los, bremst, uebernimmt
+        self.grenze_gilt, self.laeuft_an = grenze_gilt, laeuft_an
         self.position, self.hand, self.bekam = 1.2, [], []
         self.set_power(False)
 
@@ -120,7 +122,7 @@ class Tischmotor(AmBoard):
             hand = self.hand.pop(0) if self.hand else 0.0
             if self.command.kp:
                 self.position = self.command.position + hand / self.command.kp
-                self.torque = -hand
+                self.torque = -min(hand, self.params[p.PARAM_LIMIT_TORQUE] if self.grenze_gilt else hand)
             else:
                 self.velocity = hand
                 self.position += hand * 0.02
@@ -139,6 +141,8 @@ class Person(Dialog):
             return
         if 'Dreh den Abtrieb von Hand' in text:
             self.motor.hand = [0.1 * i for i in range(10)] + [0.0]
+        elif 'seine Kraftgrenze' in text:
+            self.motor.hand = [0.2 * i for i in range(12)] + [2.4] * 200
         elif 'Zieh das USB-Kabel' in text:
             self.board.kabel = False
             if self.motor.laesst_los:
@@ -147,6 +151,8 @@ class Person(Dialog):
             self.board.kabel = True
         elif 'er bremst nur noch' in text:
             self.motor.hand = [2.0] * 60
+        elif 'Er ist aus.' in text:
+            self.motor.set_power(self.motor.laeuft_an)
 
     def weiter(self, text):
         self.text.append(text)
@@ -154,7 +160,7 @@ class Person(Dialog):
 
     def ausschalten(self, text):
         self.text.append(text)
-        self.motor.set_power(False)
+        self.motor.set_power(self.faul)
 
     def frage(self, text, antworten):
         self.text.append(text)
@@ -180,19 +186,23 @@ def start(tmp_path):
         board.close()
 
 
-HAELT, OHNE, BREMST, AUS = ('Hält der Motor seine Stellung?', 'Hält er auch ohne USB-Kabel?', 'Bremst er auf Befehl nur noch?',
-                            'Geht er danach aus?')
+HAELT, OHNE, KRAFT, BREMST, AUS, STROMLOS = (
+    'Hält der Motor seine Stellung?', 'Hält er auch ohne USB-Kabel?', 'Drückt er höchstens mit 1 Nm?',
+    'Bremst er auf Befehl nur noch?', 'Geht er danach aus?', 'Bremst er ohne Strom, wenn man ihn schnell dreht?')
 
 
-def test_a_motor_that_holds_without_the_bus(start):
-    motor = Tischmotor()
+@pytest.mark.parametrize('typ', ['RS02', 'RS00'])
+def test_a_motor_that_holds_without_the_bus(start, typ):
+    motor = Tischmotor(p.PROFILES[typ])
     code, z, text, daten = start(motor)
     assert code == 0, text
-    assert [z[name][1] for name in (HAELT, OHNE, BREMST, AUS)] == ['gut'] * 4
+    assert [z[name][1] for name in (HAELT, OHNE, KRAFT, BREMST, AUS)] == ['gut'] * 5
     assert ' s ohne Bus, danach 0,0° daneben, noch in Betrieb, an der Hand genauso' in z[OHNE][0]
     assert '0,30 statt 0,30' in z[BREMST][0]
-    assert daten['ohne_strom'] == 'ja' and daten['motor']['typ'] == 'RS02' and motor.mode == p.MODE_RESET
-    gab = [p.decode_motion(r, RS02) for r in motor.bekam if r.type == p.TYPE_MOTION]
+    assert z[KRAFT][0] == 'ja: 1,00 Nm bei 6,9°, ohne Grenze wären es 2,4 Nm'
+    assert z[STROMLOS] == ('ja, seine Elektronik blieb dabei aus', 'offen')
+    assert daten['ohne_strom'] == 'ja' and daten['motor']['typ'] == typ and motor.mode == p.MODE_RESET
+    gab = [p.decode_motion(r, motor.profile) for r in motor.bekam if r.type == p.TYPE_MOTION]
     assert max(abs(s.position - 1.2) for s in gab if s.kp) < 1e-3, 'nur die Stellung, in der er stand'
     arten = [r.type for r in motor.bekam]
     assert arten.count(p.TYPE_ENABLE) == 1 and arten.index(p.TYPE_ENABLE) > arten.index(p.TYPE_WRITE_PARAM)
@@ -203,6 +213,27 @@ def test_a_motor_that_lets_go_is_the_bad_news(start):
     code, z, text, _ = start(motor, gewehrt='nein')
     assert code == 1 and z[OHNE][1] == 'schlecht' and 'ausgeschaltet' in z[OHNE][0] and BREMST not in z
     assert motor.mode == p.MODE_RESET
+
+
+def test_a_motor_that_ignores_its_limit_is_the_bad_news(start):
+    motor = Tischmotor(grenze_gilt=False)
+    code, z, _, _ = start(motor)
+    assert code == 1 and z[KRAFT] == ('nein: 2,40 Nm bei 6,9°, ohne Grenze wären es 2,4 Nm', 'schlecht')
+    assert motor.mode == p.MODE_RESET
+
+
+def test_past_the_limit_it_goes_soft_at_once(start):
+    """Hinter der Grenze gedreht und dann losgelassen, schnellte er zurück. Deshalb folgt sofort das Bremsen."""
+    motor = Tischmotor()
+    start(motor)
+    kp = [p.decode_motion(r, RS02).kp for r in motor.bekam if r.type == p.TYPE_MOTION]
+    ab = kp.index(0.0)
+    assert not any(kp[ab:]) and motor.position > 1.2 + math.radians(h.UEBER)
+
+
+def test_turned_fast_without_power_it_can_wake_up_by_itself(start):
+    _, z, _, daten = start(Tischmotor(laeuft_an=True), ruckartigen='unklar')
+    assert z[STROMLOS] == ('unklar, seine Elektronik lief dabei von selbst an', 'offen') and daten['angelaufen'] is True
 
 
 def test_what_the_hand_feels_counts_too(start):
@@ -220,7 +251,8 @@ def test_without_release_the_motor_gets_no_force(start):
 def test_a_person_who_does_nothing_leaves_it_open_and_the_motor_off(start):
     motor = Tischmotor()
     code, z, _, _ = start(motor, faul=True)
-    assert code == 0 and [z[name][1] for name in (HAELT, OHNE, BREMST)] == ['offen'] * 3 and z[AUS][1] == 'gut'
+    assert code == 0 and [z[name][1] for name in (HAELT, OHNE, KRAFT, BREMST, STROMLOS)] == ['offen'] * 5
+    assert z[AUS][1] == 'gut' and 'das Netzteil blieb an' in z[STROMLOS][0]
     assert motor.mode == p.MODE_RESET
 
 

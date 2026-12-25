@@ -2,7 +2,12 @@
 
 Der erste Test, bei dem ein echter Motor Kraft bekommt, höchstens 1 Nm. Er zeigt, ob die oberste Regel am echten Motor trägt: Fällt der Bus aus, hält jeder Motor von selbst seine Stellung ([`docs/fallsicherheit.md`](../../docs/fallsicherheit.md)).
 
-**Eine Person ist dabei und gibt frei.** Das Programm fragt danach und gibt dem Motor vorher keine Kraft. Er bekommt nie den Befehl, sich zu bewegen, nur den, dort zu bleiben, wo er steht. Dauer: etwa vier Minuten.
+**Eine Person ist dabei und gibt frei.** Das Programm fragt danach und gibt dem Motor vorher keine Kraft. Er bekommt nie den Befehl, sich zu bewegen, nur den, dort zu bleiben, wo er steht. Dauer: etwa fünf Minuten.
+
+| Motor | Ergebnis |
+| --- | --- |
+| RS02 | **hält ohne Bus** (25.12.2026, 70 s, danach 0,02° daneben). Kraftgrenze und Bremsen ohne Strom offen ([Messung](../../docs/motormessung.md)) |
+| RS00 | noch nicht geprüft |
 
 ## Aufbau
 
@@ -20,8 +25,9 @@ Oder als eine Datei, die alles mitbringt, gepackt mit `python3 tools/tischtest/p
 2. Du schreibst `freigeben`. Es stellt die Momentgrenze auf 1 Nm und die Überwachung aus, liest beides zurück und gibt frei.
 3. Du drehst den Abtrieb ein paar Grad gegen den Widerstand und lässt los. Er federt zurück.
 4. **Du ziehst das USB-Kabel.** Eine Minute lang drehst du wieder ein paar Grad: Wehrt er sich genauso? Dann steckst du es ein. Das Programm liest zuerst, ob er noch in Betrieb ist und wo er steht, bevor es ihm etwas Neues sagt.
-5. Er bremst nur noch, wie später beim Absenken. Du drehst eine Viertelumdrehung.
-6. Der Motor geht aus. Du schaltest das Netzteil aus und drehst noch einmal langsam und dann schnell: Bremst er auch ohne Strom?
+5. Du drehst langsam weiter gegen den Widerstand, über 5° hinaus. Dort brächte er ohne Grenze fast 2 Nm auf. Das Programm liest, ob er bei 1 Nm bleibt.
+6. Danach bremst er sofort nur noch, wie später beim Absenken. Du drehst eine Viertelumdrehung.
+7. Der Motor geht aus. Du schaltest das Netzteil aus, das USB-Kabel bleibt stecken. Zehn Sekunden lang drehst du erst langsam, dann ruckartig: Bremst er auch ohne Strom? Das Programm hört dabei, ob seine Elektronik vom Drehen von selbst anläuft.
 
 Das Ergebnis liegt in `~/haltetest/`.
 
@@ -32,5 +38,6 @@ Jede Nachricht läuft durch `haltsperre.py`. Vor der Freigabe gehen nur Fragen, 
 ## Grenzen
 
 - Die Überwachung ist aus. Stürzt das Programm ab, hält der Motor weiter: Netzteil aus.
-- Geprüft an der Attrappe (`test/`, 39 Prüfungen), am echten Motor noch nicht gelaufen.
+- Geprüft an der Attrappe (`test/`, 43 Prüfungen). Am echten RS02 lief die erste Fassung, ohne Schritt 5.
+- Das Moment in Schritt 5 meldet der Motor selbst. Unabhängig nachmessen ließe es sich mit einem Hebel auf der Küchenwaage: 1 Nm sind bei 10 cm rund 1 kg.
 - Eine Minute ohne Bus ist keine Stunde. Wie warm ein Motor beim langen Halten wird, zeigt A5.

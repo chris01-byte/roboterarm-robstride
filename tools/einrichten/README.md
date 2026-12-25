@@ -2,7 +2,7 @@
 
 Macht aus neuen RobStride-Motoren die sechs Motoren des Arms: CAN-Nummer, Zählung und Nullpunkt. Das Programm gibt keinen Motor frei und bewegt nichts. Bewegt wird von Hand.
 
-Im Gegensatz zum [Tischtest](../tischtest/README.md) schreibt es in den Motor. Am echten Motor ist es noch nicht gelaufen, siehe [Grenzen](#grenzen).
+Im Gegensatz zum [Tischtest](../tischtest/README.md) schreibt es in den Motor. Am 25.12.2026 hat es den ersten echten Motor eingerichtet, einen RS02 als J2 ([Messung](../../docs/motormessung.md)).
 
 ## Reihenfolge
 
@@ -25,7 +25,7 @@ python3 tools/einrichten nummer J2
 1. Es liest den Motor und legt alle Werte in einer Datei ab.
 2. Es zeigt, was es ändern will, und fragt.
 3. Es schreibt Nummer und Zählung, liest beides zurück und speichert im Motor.
-4. Du drehst den Abtrieb auf etwa −90° und schaltest das Netzteil aus und wieder ein.
+4. Du drehst den Abtrieb auf etwa −90° und schaltest das Netzteil aus und wieder ein. **Ab dem Ausschalten nicht mehr drehen**, sonst meldet es einen Fehler bei der Zählung, obwohl alles stimmt. Dann einfach noch einmal starten.
 5. Es prüft, ob alles geblieben ist.
 
 Danach ein Schild auf den Motor kleben und das Netzteil ausschalten, bevor der nächste drankommt.
@@ -102,7 +102,7 @@ Die Probe mit der Momentgrenze zeigt zweierlei: Der Motor war wirklich stromlos,
 
 ## Grenzen
 
-- **Am echten Motor noch nicht gelaufen**, nur an der Motor-Attrappe.
+- Der Schritt `nummer` ist an einem echten RS02 bestanden, am RS00 noch nicht. **`nullpunkt` lief bisher nur an der Attrappe**, er braucht den zusammengebauten Arm.
 - Woher die Befehle stammen: Die Handbücher waren beim Bau nicht direkt lesbar, nur Auszüge über die Websuche. Bau und Datenbytes der Nachrichten 6, 7 und 22 stimmen mit dem offenen Treiber `motorbridge` 0.6.1 (MIT) überein, der RobStride-Motoren ansteuert. Dass Nummer und Nullpunkt erst nach dem Speichern ohne Strom bleiben, sagen die Auszüge; das Programm verlässt sich nicht darauf, sondern prüft es.
 - RS02 und RS00 unterscheidet es an der Momentgrenze ab Werk, 17 und 14 Nm. Steht dort etwas anderes, fragt es nach dem Typenschild.
 - Zwei Motoren mit derselben Nummer stören sich am Bus. Meist fallen sie auf, sicher ist das nicht. Deshalb immer nur einer am Board.

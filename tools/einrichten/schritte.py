@@ -19,7 +19,8 @@ from sperre import Einrichtsperre
 ABSENDER = 253                              # wie host_id in motoren.yaml: der Treiber
 WERK = {profil.torque: name for name, profil in p.PROFILES.items()}     # Momentgrenze ab Werk -> Motortyp
 GRENZE, ZAEHLUNG = p.PARAM_LIMIT_TORQUE, p.PARAM_ZERO_STA
-MESSWERTE = range(0x7019, 0x701E)           # Winkel, Strom, Drehzahl, Spannung: ändern sich von selbst
+# Ändern sich von selbst: der Winkel beim Einschalten, dann Winkel, Strom, Drehzahl, Spannung und Umdrehungen
+MESSWERTE = (p.PARAM_LOC_REF, *range(0x7019, 0x701E))
 EINSTELLUNGEN = [i for i in (*range(0x2000, 0x2030), *range(0x7005, 0x7030)) if i not in MESSWERTE]
 FEHLER = {p.FAULT_UNDERVOLTAGE: 'Unterspannung', p.FAULT_OVERCURRENT: 'Überstrom', p.FAULT_ENCODER: 'Encoder',
           p.FAULT_OVERTEMPERATURE: 'zu heiß', p.FAULT_STALL: 'blockiert', p.FAULT_UNCALIBRATED: 'nicht kalibriert'}

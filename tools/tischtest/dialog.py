@@ -1,8 +1,16 @@
 """Gespräch mit der Person am Tisch, Messwerte sichern, Ergebnis zeigen. Für den Tischtest und das Einrichtprogramm."""
 import json
+import sys
 import time
 
 MARKE = {'gut': '  ok   ', 'schlecht': ' FEHLER', 'offen': ' offen '}
+
+
+def _vorab_verwerfen():
+    """Eine Antwort gilt erst, wenn die Frage dasteht. Am 25.12.2026 stand das „ja“ schon in der Wartezeit davor da."""
+    if sys.stdin and sys.stdin.isatty():
+        import termios              # nur macOS und Linux, wie diese Programme
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
 
 
 class Dialog:
@@ -10,9 +18,11 @@ class Dialog:
         print(text, flush=True)
 
     def weiter(self, text):
+        _vorab_verwerfen()
         input(f'{text} [Enter] ')
 
     def frage(self, text, antworten):
+        _vorab_verwerfen()
         while (antwort := input(f'{text} ').strip().lower()) not in tuple(antworten):
             print('Bitte ' + ' oder '.join(antworten) + ' eingeben.')
         return antwort

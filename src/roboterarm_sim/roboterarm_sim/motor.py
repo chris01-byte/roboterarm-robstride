@@ -55,6 +55,7 @@ class FakeMotor:
             self._reset_volatile()
             turns = (self.position - self.zero) / math.tau
             self.lost = math.tau * math.floor(turns + (0.5 if self.stored[p.PARAM_ZERO_STA] else 0.0))
+            self.params[p.PARAM_LOC_REF] = self.reported_position       # as the real motor does, seen on 2026-12-25
         if not on:
             self.mode = p.MODE_RESET
             self.command = None
