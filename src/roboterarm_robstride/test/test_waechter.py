@@ -116,7 +116,7 @@ def test_old_temperatures_do_not_count_after_a_release(w):
     w.temperatur[3] = 120.0
     geregelt(w).pruefen()
     assert w.stufe == GEREGELT
-    w.temperatur[3] = 99.9
+    w.temperatur[3] = CFG.hot - 0.1
     w.pruefen()
     assert w.stufe == GEREGELT and list(w.zustand()['zu_warm']) == ['arm_j3']
 
@@ -314,8 +314,9 @@ def test_the_watchdog_runs_on_the_wall_clock_even_in_lockstep():
     try:
         weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
         dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
-        for node in (weg, dienst):
+        for node in (weg, dienst.lauscher, dienst):
             assert node.get_parameter('use_sim_time').value is False, node.get_name()
+        for node in (weg, dienst):
             node.destroy_node()
     finally:
         rclpy.shutdown()
@@ -351,5 +352,59 @@ def test_no_release_while_another_computer_could_reach_the_arm(monkeypatch, erla
             assert freigeben or 'hat nicht bestätigt' in antwort.message, 'hier antwortet kein Motor'
         for node in (weg, dienst):
             node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_a_silent_motor_ends_the_running_trajectories():
+    """Sonst meldet der Bahnregler eine kurze Fahrt als gelungen, obwohl der Arm steht."""
+    rclpy = pytest.importorskip('rclpy')
+    import threading
+    import time
+    from action_msgs.srv import CancelGoal
+    from can_msgs.msg import Frame as CanFrame
+    from rclpy.executors import SingleThreadedExecutor
+    from roboterarm_robstride import waechter_node as wn
+    from roboterarm_robstride.can_topics import to_msg
+    rclpy.init()
+    try:
+        weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
+        dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
+        bus = rclpy.create_node('bus')
+        senden = bus.create_publisher(CanFrame, 'from_can_bus', 50)
+        rufe = []
+        bus.create_service(CancelGoal, 'arm_controller/follow_joint_trajectory/_action/cancel_goal',
+                           lambda _, antwort: rufe.append(time.monotonic()) or antwort)
+        ex = SingleThreadedExecutor()
+        ex.add_node(dienst)
+        ex.add_node(bus)
+
+        def laufen(sekunden, ohne=()):
+            ende = time.monotonic() + sekunden
+            while time.monotonic() < ende:
+                for j in CFG.joints:
+                    if j.can_id not in ohne:
+                        senden.publish(to_msg(p.make_feedback(j.can_id, HOST, j.profile, p.MODE_RUN, 0, 0, 0, 0, 30),
+                                              bus.get_clock().now().to_msg()))
+                bis = time.monotonic() + 0.01
+                while (rest := bis - time.monotonic()) > 0:
+                    ex.spin_once(timeout_sec=rest)
+        laufen(1.0)
+        weg.w.stufe = GEREGELT
+        laufen(1.0)
+        assert not rufe and weg.w.zustand()['stumm'] == []
+        ab = time.monotonic()
+        laufen(1.2, ohne=(4,))
+        assert rufe and 0.4 < rufe[0] - ab < 0.9, [round(r - ab, 2) for r in rufe]
+        assert weg.w.zustand()['stumm'] == ['arm_j4']
+        laufen(0.5)
+        rufe.clear()
+        laufen(0.7)
+        assert not rufe and weg.w.zustand()['stumm'] == [], 'er antwortet wieder, die nächste Fahrt geht'
+        weg.w.stufe = AUS                                   # ausgeschaltet dürfen sie schweigen
+        laufen(1.0, ohne=range(1, 7))
+        assert not rufe and weg.w.zustand()['stumm'] == []
+        for knoten in (dienst, weg, bus):
+            knoten.destroy_node()
     finally:
         rclpy.shutdown()

@@ -26,7 +26,8 @@ watchdog_ticks: 0       # Überwachung im Motor (canTimeout) aus, bleibt so: Rei
                         # seinen letzten Sollwert. Mit einem Wert über null ließe er los, und der Arm fiele.
 absenken: {drehzahl: 0.35, gelenke: [arm_j2, arm_j4, arm_j6]}      # rad/s. So führt der Wächter den Arm nach unten:
                         # diese drei fahren nach 0°, die anderen halten solange (absenken.py)
-temperatur_c: {warnung: 80, absenken: 100}      # laut Handbuch schaltet sich ein RS02 bei 130 bis 135 °C selbst ab
+temperatur_c: {warnung: 75, absenken: 90}       # die Handbücher zum RS02 nennen für seine Selbstabschaltung je nach
+                        # Ausgabe 103 bis 145 °C. Abgesenkt wird mit Abstand unter dem kleinsten Wert
 limit_margin_deg: 3.0   # Der Treiber schaltet erst so weit hinter der Vertragsgrenze ab. J2 hat 6: Seine untere
                         # Grenze ist die Hängestellung, und nach einem Absturz hält die Reibung ihn bis etwa -4°.
 

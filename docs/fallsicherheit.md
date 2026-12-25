@@ -16,9 +16,9 @@ Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf,
 1. **Jeder Motor hält von selbst.** Seine Überwachung (`canTimeout`) ist aus. Hört er nichts mehr, regelt er weiter auf seinen letzten Sollwert, egal ob Kabel, Adapter, Rechner oder ein Programm ausfällt. Bis zum 24.12.2026 stand sie auf 0,2 s: Danach ließ er los.
 2. **Der Wächter lässt keinen Befehl durch, der einem haltenden Motor die Kraft nimmt.** Der Treiber `robstride_ros2` schaltet bei jedem Fehler alle Motoren ab. Der Wächter `arm_waechter` fängt das ab und hält selbst weiter.
 3. **Abschalten heißt absenken.** Ein gehobener Arm geht erst langsam nach unten, dann gehen die Motoren aus. Das kann der Wächter ohne Treiber und ohne Bahnplanung. Kommt der Arm vorher auf dem Tisch zur Ruhe, bleiben die Motoren an und bremsen: Fährt der Roboter weg, sinkt er langsam, statt von der Kante zu fallen.
-4. **Nach einem Fehler geht es ohne Loslassen weiter.** Eine Person gibt neu frei, der Arm bleibt dabei oben. Kurze Aussetzer bis 5 s heilen ganz von selbst.
+4. **Nach einem Fehler geht es ohne Loslassen weiter.** Eine Person gibt neu frei, der Arm bleibt dabei oben. Kurze Aussetzer bis 5 s heilen ganz von selbst. Nur die laufende Fahrt bricht schon nach 0,6 s ab, damit kein Programm glaubt, der Arm sei angekommen, und etwa den Greifer öffnet.
 5. **Abgestürzte Programme kommen wieder.** Wächter und Brücke starten nach einer Sekunde neu. Der Wächter sieht nach, ob die Motoren noch halten, und hält dann weiter.
-6. **Bevor ein Motor zu heiß wird, geht der Arm nach unten.** Ab 80 °C warnt der Wächter, ab 100 °C senkt er ab. Laut Handbuch schaltet sich ein RS02 bei 130 bis 135 °C selbst ab.
+6. **Bevor ein Motor zu heiß wird, geht der Arm nach unten.** Ab 75 °C warnt der Wächter, ab 90 °C senkt er ab. Die Handbücher zum RS02 nennen für seine Selbstabschaltung je nach Ausgabe 103 bis 145 °C (Suchauszüge vom 25.12.2026, das Handbuch zur vorhandenen Firmware ist noch zu prüfen).
 7. **Nach einer Lücke springt nichts.** Folgt ein Gelenk der Bahn nicht auf 7°, bricht der Bahnregler sie ab und hält. Die Brücke führt den Sollwert danach mit höchstens 0,8 rad/s heran.
 
 Einstellungen: `config/motoren.yaml` (`watchdog_ticks`, `absenken`, `temperatur_c`). `joints.py` lehnt eine Einstellung ab, mit der die Motoren wieder loslassen würden.
@@ -30,7 +30,7 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Ursache | Vorher | Jetzt | Gab nach |
 | --- | --- | --- | --- |
 | Bus fällt 0,5 s aus | fiel | hält, geht von selbst weiter | 0,0° |
-| Bus fällt mitten in der Fahrt aus | fiel | bleibt stehen, bricht die Fahrt ab | 0,0° |
+| Bus fällt mitten in der Fahrt aus | fiel | bleibt stehen, die Fahrt bricht nach 0,6 s ab, und das Programm erfährt es | 0,0° |
 | Bus fällt 8 s aus, mit 0,85 kg | fiel | hält, eine Person gibt neu frei | 0,0°, bei der Freigabe 2,2° |
 | Buskabel löst sich mitten im Arm, vor J3 | fiel | alle halten; eine Person senkt J2 langsam ab, J3 bis J6 halten bis das Kabel wieder steckt | 0,0° |
 | USB-Kabel 2 s gezogen | fiel | hält, geht von selbst weiter | 0,0° |
@@ -58,7 +58,7 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 | Ursache | Was man dagegen tun kann |
 | --- | --- |
 | **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
-| **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist oder die Spannung einbricht | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze fängt der Wächter vorher ab. Gegen den Spannungseinbruch hilft nur eine Versorgung mit Reserve, siehe unten |
+| **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist oder die Spannung einbricht | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze fängt der Wächter vorher ab. Der Motor rechnet zusätzlich seine Wicklungstemperatur aus dem Strom mit und schaltet bei Überlast ab. Mehr als sein Dauermoment bekommt bei uns kein Motor (`limit_torque`), das gilt aber nur mit der Kühlung, mit der der Hersteller misst; A5 misst die Erwärmung am Arm. Gegen den Spannungseinbruch hilft nur eine Versorgung mit Reserve, siehe unten |
 | **Zu schwere Last:** Mit 3 kg gibt J4 an seiner Momentgrenze nach | Beim Anheben erst wenige Zentimeter hoch und das Gewicht prüfen (offen, gehört zum Greifablauf). J3 und J4 haben mit 0,85 kg nur 25 % Reserve bis zur Momentgrenze. Ob das reicht, zeigen die gemessenen Haltemomente in A5 |
 
 ## Der Preis
@@ -69,7 +69,7 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 
 ## Noch am echten Motor zu zeigen
 
-Alles oben ist nur in der Simulation geprüft. Es steht und fällt mit einer Annahme: Der echte Motor hält ohne Bus seinen letzten Sollwert. So steht es im Handbuch (`canTimeout` 0 heißt aus, Vorgabe ab Werk) und in der Beschreibung eines anderen freien Treibers für diese Motoren. Gesehen haben wir es noch nicht.
+Alles oben ist nur in der Simulation geprüft. Es steht und fällt mit einer Annahme: Der echte Motor hält ohne Bus seinen letzten Sollwert. So steht es im Handbuch (`canTimeout` 0 heißt aus, Vorgabe ab Werk) und in der Beschreibung eines anderen freien Treibers für diese Motoren. Der RS02 und der RS00 am Tisch meldeten am 24.12.2026 beide den Wert 0, ihre Überwachung ist also aus. Dass sie ohne Bus wirklich weiter halten, haben wir noch nicht gesehen.
 
 Das prüft [`tools/haltetest`](../tools/haltetest/README.md) an einem Motor am Tisch, mit höchstens 1 Nm: Er hält, jemand zieht eine Minute lang das USB-Kabel und dreht von Hand. **Vorher bewegt sich kein Arm.** Derselbe Test fragt, ob der Motor ohne Strom bremst, wenn man ihn schnell dreht. Laut Handbuch tut er das; an J2 mit 5:1 könnte es einen Fall bei Stromausfall merklich abbremsen.
 

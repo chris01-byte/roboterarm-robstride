@@ -44,7 +44,7 @@ Seit dem 24.12.2026 gilt: Kein Aussetzer lässt den Arm fallen. Regel, alle Ursa
 | schickt bei jedem Fehler und beim Beenden dreimal einen Sollwert ohne Lageregelung und Halt an alle (`disable_all`) | lässt beides nicht durch, solange ein Motor hält, und hält selbst: 100-mal je Sekunde den letzten Sollwert jedes Motors |
 | schickt ohne Bahnregler dauernd Sollwerte ohne Lageregelung | hält, bis der Bahnregler wieder läuft |
 | gibt beim Aktivieren alle Motoren neu frei | lässt den Freigabebefehl nicht zu einem Motor, der schon hält; der verlöre kurz seinen Sollwert. Die Rückmeldung „in Betrieb“, auf die der Treiber wartet, kommt von den Sollwerten des Wächters |
-| gibt nach 0,5 s ohne Rückmeldung auf | `feedback_timeout_ms` steht auf 5000, dann heilen kurze Aussetzer von selbst |
+| gibt nach 0,5 s ohne Rückmeldung auf | `feedback_timeout_ms` steht auf 5000, dann heilen kurze Aussetzer von selbst. Damit bis dahin kein Programm eine Fahrt für gelungen hält, bricht der Wächter alle Fahrten ab, sobald ein Motor 0,5 s lang nicht antwortet |
 
 Meldet der Treiber dabei „Motor stop was not confirmed on CAN“, ist das richtig so: Der Wächter hat das Abschalten verhindert.
 

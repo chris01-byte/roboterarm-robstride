@@ -149,6 +149,7 @@ class Waechter:
         self.soll = {}                          # {Motor: letzter Sollwert mit Lageregelung}, das hält der Wächter
         self.lage = {}                          # {Motor: (Zeit, Rückmeldung)}, nur solange er zuhört
         self.temperatur = {}                    # {Motor: °C}
+        self.schweigt = []                      # Motoren, die im geregelten Betrieb nicht mehr antworten
         self.absenkung = None
         self._zuletzt = float('-inf')           # wann der letzte Sollwert durchging
         self._fenster_bis = None
@@ -400,7 +401,8 @@ class Waechter:
         warm = {self.gelenke[m].name: round(t, 1) for m, t in sorted(self.temperatur.items()) if t >= self.cfg.warm}
         return {'zustand': self.stufe, 'grund': self.grund, 'aufgehalten': self.aufgehalten,
                 'ohne_kraft': [self.gelenke[m].name for m, (_, fb) in sorted(frisch.items()) if fb.mode != p.MODE_RUN],
-                'stumm': [j.name for m, j in sorted(self.gelenke.items()) if m not in frisch] if self.hoert_zu else [],
+                'stumm': [j.name for m, j in sorted(self.gelenke.items())
+                          if (m not in frisch if self.hoert_zu else m in self.schweigt)],
                 'zu_warm': warm or None, 'liegt_auf': self.liegt_auf,
                 'fenster_offen': self.fenster_offen, 'durchgelassen': self.durchgelassen,
                 'gesperrt': len(self.sperren), 'letzte_sperre_motor': letzte.motor if letzte else None,

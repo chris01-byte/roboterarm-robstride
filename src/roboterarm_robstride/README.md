@@ -21,7 +21,7 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`. |
 | `roboterarm_robstride/netz.py` | Setzt dieses Profil und findet Programme des Arms, die trotzdem aus dem Heimnetz erreichbar sind. Ohne ROS. |
 | `test/test_protocol.py` | 51 Prüfungen, ohne ROS und ohne Hardware. |
-| `test/test_waechter.py` | 44 Prüfungen des Wächters. Sieben davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
+| `test/test_waechter.py` | 45 Prüfungen des Wächters. Acht davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_netz.py` | 36 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 
 ## Das Lesewerkzeug

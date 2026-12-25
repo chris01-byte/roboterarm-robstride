@@ -71,8 +71,8 @@ class ArmConfig:
     limit_margin: float
     joints: tuple
     lowering_speed: float = 0.35    # so schnell senkt der Wächter den Arm höchstens ab, rad/s am Gelenk
-    warm: float = 80.0              # ab hier warnt der Wächter, °C
-    hot: float = 100.0              # ab hier senkt er den Arm ab, bevor sich ein Motor selbst abschaltet, °C
+    warm: float = 75.0              # ab hier warnt der Wächter, °C
+    hot: float = 90.0               # ab hier senkt er den Arm ab, bevor sich ein Motor selbst abschaltet, °C
 
     def by_can_id(self, can_id):
         for joint in self.joints:

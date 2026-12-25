@@ -296,7 +296,7 @@ def test_a_hot_motor_makes_the_arm_go_down_before_it_switches_off():
     assert a.w.stufe == GEREGELT and list(a.w.zustand()['zu_warm']) == ['arm_j4']
     a.w.temperatur[4] = CFG.hot
     a.laufen(14.0)
-    assert a.w.stufe == AUS and 'arm_j4 ist 100 °C heiß' in a.w.grund
+    assert a.w.stufe == AUS and f'arm_j4 ist {CFG.hot:.0f} °C heiß' in a.w.grund
     assert a.vmax < 0.6 and a.arm.modes() == [p.MODE_RESET] * 6
 
 

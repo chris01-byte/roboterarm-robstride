@@ -25,6 +25,10 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment,
                     momentgrenzen, alter_ms
   /diagnostics      vom Treiber, einmal in der Sekunde: die Temperatur der Motoren
+  arm_controller/follow_joint_trajectory
+                    Antwortet im Betrieb ein Motor 0,5 s lang nicht, bricht der Wächter hier alle laufenden Fahrten ab. Sonst
+                    meldete der Bahnregler eine kurze Fahrt als gelungen, obwohl der Arm steht oder gefallen ist, und ein
+                    Programm öffnete den Greifer zu früh. Kommt der Bus rechtzeitig wieder, geht die nächste Fahrt
 
 Ob der Bahnregler läuft, fragt der Wächter beim controller_manager nach. Seine eigenen Befehle schickt er mit der
 Absendernummer des Treibers, damit die Motoren ihre Antworten weiter an den Treiber richten.
@@ -33,7 +37,8 @@ Läuft der Wächter nicht, erreicht kein Rahmen des Treibers den Bus. Die Motore
 er neu, sieht er nach, ob sie noch halten, und hält dann selbst weiter.
 
 Durch den Wächter gehen alle Sollwerte, 600 Rahmen in der Sekunde. Er reicht sie deshalb in einem eigenen Thread mit
-eigenem Executor weiter. Die Rückmeldungen der Motoren, noch einmal 600 in der Sekunde, liest er im Betrieb nicht mit.
+eigenem Executor weiter. Die Rückmeldungen der Motoren, noch einmal 600 in der Sekunde, liest er im Betrieb nicht mit. Er
+sieht nur zehnmal in der Sekunde nach, ob noch jeder Motor antwortet (Lauscher).
 """
 import json
 import math
@@ -43,6 +48,7 @@ import time
 from contextlib import contextmanager
 
 import rclpy
+from action_msgs.srv import CancelGoal
 from builtin_interfaces.msg import Duration
 from can_msgs.msg import Frame as CanFrame
 from controller_manager_msgs.srv import (ListControllers, ListHardwareComponents, SetHardwareComponentState,
@@ -69,6 +75,7 @@ WANDUHR = [Parameter('use_sim_time', Parameter.Type.BOOL, False)]
 
 TAKT = 0.01             # so oft schickt der Wächter Sollwerte, solange er selbst hält oder absenkt, s
 ABSENKEN_MAX = 40.0     # so lange wartet arm/freigeben mit false auf den Arm, s
+STUMM = 0.5             # antwortet ein Motor im Betrieb so lange nicht, brechen die Fahrten ab, s
 TREIBER = 'robstride_driver/'
 
 
@@ -146,6 +153,27 @@ class Weiterleitung(Node):
                 self.neu.notify_all()
 
 
+class Lauscher(Node):
+    """Welche Motoren antworten noch? Dieser Knoten läuft in keinem Executor: Jede Rückmeldung einzeln abzuholen kostet zu
+    viel Rechenzeit, die letzten paar anzusehen fast keine."""
+
+    def __init__(self, motoren):
+        super().__init__('arm_waechter_lauscher', parameter_overrides=WANDUHR)
+        self.declare_parameter('vom_bus', 'from_can_bus')
+        self.abo = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, lambda _: None, 2 * len(motoren))
+        self.zuletzt = dict.fromkeys(motoren, time.monotonic())
+
+    def schweigt(self):
+        """Motoren, von denen seit STUMM Sekunden nichts kam."""
+        now = time.monotonic()
+        with self.abo.handle:
+            while (neu := self.abo.handle.take_message(self.abo.msg_type, self.abo.raw)) is not None:
+                frame = from_msg(neu[0])
+                if frame is not None and frame.type == p.TYPE_FEEDBACK:
+                    self.zuletzt[frame.area & 0xFF] = now
+        return [m for m in sorted(self.zuletzt) if now - self.zuletzt[m] > STUMM]
+
+
 class WaechterNode(Node):
     """Der langsame Weg: Freigabe durch eine Person und Zustand."""
 
@@ -163,6 +191,7 @@ class WaechterNode(Node):
         self.hoert = False                                   # der Wächter selbst braucht gerade die Rückmeldungen
         self.gemeldet = (w.stufe, None)
         self.einzeln = threading.Lock()                      # eine Freigabe nach der anderen
+        self.lauscher = Lauscher([j.can_id for j in cfg.joints])
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.status = self.create_publisher(String, 'arm/waechter', latched)
         self.bus = self.create_publisher(CanFrame, self.get_parameter('zum_bus').value, 50)
@@ -174,6 +203,9 @@ class WaechterNode(Node):
                                             callback_group=MutuallyExclusiveCallbackGroup())
         self.cm_switch = self.create_client(SwitchController, 'controller_manager/switch_controller',
                                             callback_group=MutuallyExclusiveCallbackGroup())
+        self.fahrten = self.create_client(
+            CancelGoal, f'{self.get_parameter("regler").value}/follow_joint_trajectory/_action/cancel_goal',
+            callback_group=MutuallyExclusiveCallbackGroup())
         self.create_service(SetBool, 'arm/freigeben', self.on_release, callback_group=ReentrantCallbackGroup())
         self.create_subscription(DiagnosticArray, '/diagnostics', self.on_diagnostics, 5,
                                  callback_group=MutuallyExclusiveCallbackGroup())
@@ -184,12 +216,25 @@ class WaechterNode(Node):
         self.get_logger().info('Wächter bereit: Freigabebefehle an die Motoren nur während arm/freigeben, und kein '
                                'Aussetzer lässt den Arm los.')
 
+    def destroy_node(self):
+        self.lauscher.destroy_node()
+        super().destroy_node()
+
     # ---- Zustand und Bahnregler -----------------------------------------------------------------
 
     def on_timer(self):
+        schweigt = self.lauscher.schweigt()
         with self.lock:
             self.w.pruefen()
             hoeren, jetzt = self.w.hoert_zu, (self.w.stufe, self.w.grund)
+            vorher, self.w.schweigt = self.w.schweigt, schweigt if self.w.stufe == GEREGELT else []
+        if self.w.schweigt:
+            self.fahrten_abbrechen()
+        if bool(vorher) != bool(self.w.schweigt):
+            self.changed.set()
+            if self.w.schweigt:
+                namen = ', '.join(self.cfg.by_can_id(m).name for m in self.w.schweigt)
+                self.get_logger().warning(f'Im Betrieb antwortet nicht mehr: {namen}. Laufende Fahrten brechen ab.')
         if hoeren != self.hoert:
             self.hoert = hoeren
             self.weg.hoeren(hoeren)
@@ -202,6 +247,11 @@ class WaechterNode(Node):
         if self.changed.is_set() or time.monotonic() - self.last_publish > 1.0:
             self.changed.clear()
             self.publish()
+
+    def fahrten_abbrechen(self):
+        """Der Bahnregler hält danach die letzte gemeldete Stellung, auch wenn der Bus wieder da ist."""
+        if self.fahrten.service_is_ready():
+            self.fahrten.call_async(CancelGoal.Request())    # ohne Kennung: alle
 
     def sagen(self, stufe, grund):
         """Eine neue Stufe für die Person. Je Art eine eigene Zeile, siehe on_release."""

@@ -22,9 +22,12 @@ import time
 from pathlib import Path
 
 import rclpy
+from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Duration
+from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import SetHardwareComponentState, SwitchController
 from lifecycle_msgs.msg import State
+from rclpy.action import ActionClient
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
@@ -47,6 +50,7 @@ class Halten(Check):
         self.fehler = self.create_publisher(String, 'sim/motorfehler', 1)
         self.temperatur = self.create_publisher(Float64, 'sim/temperatur', 1)
         self.kabel = self.create_publisher(String, 'sim/kabelbruch', 1)
+        self.auftraege = ActionClient(self, FollowJointTrajectory, 'arm_controller/follow_joint_trajectory')
 
     def on_zustand(self, msg):
         if self.messen:
@@ -100,12 +104,26 @@ class Halten(Check):
         self.ok(self.regler(True) and self.bis('geregelt'), f'{was}: Der Bahnregler übernimmt', self.stufe())
         self.gehalten(f'{was}, auch bei der neuen Freigabe', grad)
 
-    def fahren(self, ziel, sekunden=5.0, warten=True):
-        msg = JointTrajectory(joint_names=JOINTS)
-        msg.points.append(JointTrajectoryPoint(
+    def bahn(self, ziel, sekunden):
+        return JointTrajectory(joint_names=JOINTS, points=[JointTrajectoryPoint(
             positions=[math.radians(v) for v in ziel], velocities=[0.0] * 6,
-            time_from_start=Duration(sec=int(sekunden), nanosec=int(sekunden % 1 * 1e9))))
-        self.trajectory.publish(msg)
+            time_from_start=Duration(sec=int(sekunden), nanosec=int(sekunden % 1 * 1e9)))])
+
+    def auftrag(self, ziel, sekunden):
+        """Eine Fahrt als Auftrag, wie MoveIt sie schickt. Liefert den Future mit dem Ergebnis."""
+        gesendet = self.auftraege.send_goal_async(FollowJointTrajectory.Goal(trajectory=self.bahn(ziel, sekunden)))
+        self.erledigt(gesendet, 5.0)
+        return gesendet.result().get_result_async()
+
+    def erledigt(self, future, frist):
+        """So viele Sekunden dauerte es. None, wenn es bis zur Frist nicht fertig war."""
+        beginn = time.monotonic()
+        while not future.done() and time.monotonic() - beginn < frist:
+            self.wait(0.02)
+        return time.monotonic() - beginn if future.done() else None
+
+    def fahren(self, ziel, sekunden=5.0, warten=True):
+        self.trajectory.publish(self.bahn(ziel, sekunden))
         if warten:
             self.wait(sekunden + 1.0)
         return max(abs(a - b) for a, b in zip(self.q_true(), ziel))
@@ -192,6 +210,37 @@ def bus_fahrt(c):
              else f'Bus in der Fahrt {sekunden} s weg, ohne die Brücke', f'höchstens {c.schnellste:.2f} rad/s')
         c.ok(c.stufe() == 'geregelt', 'es geht ohne Person weiter', c.stufe())
     c.ok(c.fahren(HOCH, 4.0) < 1.5, 'die nächste Fahrt kommt an', fmt(c.q_true()))
+
+
+def bus_kurze_fahrt(c):
+    """Der Bus fällt in einer kurzen Fahrt aus. Das Programm erfährt, dass sie nicht ankam, sonst öffnet es den Greifer."""
+    kurz = [BEREIT[0] - 4.0, *BEREIT[1:]]
+    c.heben()
+    ergebnis = c.auftrag(kurz, 2.0)
+    c.ok(c.erledigt(ergebnis, 4.0) is not None and ergebnis.result().status == GoalStatus.STATUS_SUCCEEDED,
+         'mit Bus kommt sie an', fmt(c.q_true()))
+    c.heben()
+    c.fahren(BEREIT, 2.0)
+    ergebnis = c.auftrag(kurz, 2.0)
+    c.wait(1.0)
+    c.dienst('sim/bus', False)
+    dauer = c.erledigt(ergebnis, 3.0)
+    c.ok(dauer is not None and dauer < 0.95 and ergebnis.result().status != GoalStatus.STATUS_SUCCEEDED,
+         'ohne Bus bricht sie ab, bevor sie zu Ende wäre', f'nach {dauer:.2f} s' if dauer else 'gar nicht')
+    c.anfang()
+    c.warten(0.5)
+    c.ok(len(c.waechter.get('stumm') or []) == 6, 'der Wächter nennt die stummen Motoren', str(c.waechter.get('stumm')))
+    c.ok(c.weiteste < RUHIG, 'der Arm steht', f'{c.weiteste:.2f} Grad')
+    ergebnis = c.auftrag(kurz, 1.0)
+    dauer = c.erledigt(ergebnis, 3.0)
+    c.ok(dauer is not None and ergebnis.result().status != GoalStatus.STATUS_SUCCEEDED,
+         'auch eine neue Fahrt bricht ab, solange der Bus fehlt', f'nach {dauer:.2f} s' if dauer else 'gar nicht')
+    c.dienst('sim/bus', True)
+    c.warten(1.0)
+    c.gehalten('Bus wieder da')
+    ergebnis = c.auftrag(kurz, 2.0)
+    c.ok(c.erledigt(ergebnis, 4.0) is not None and ergebnis.result().status == GoalStatus.STATUS_SUCCEEDED,
+         'die nächste Fahrt kommt an, ohne Person', f'{fmt(c.q_true())}, {c.stufe()}')
 
 
 def lange_weg(c, dienst, was):
@@ -438,8 +487,9 @@ def strom(c):
 
 
 MIT_BOARD = [usb, bruecke_haengt, bruecke_tot]
-URSACHEN = [bus, bus_fahrt, bus_lang, kabelbruch, *MIT_BOARD, regler_aus, hardware_aus, treiber_haengt, waechter_haengt,
-            waechter_tot, abschalten, hitze, motor, strom, treiber_tot, grenze]      # nach grenze steht J1 so, dass sich nichts mehr freigeben lässt
+URSACHEN = [bus, bus_fahrt, bus_kurze_fahrt, bus_lang, kabelbruch, *MIT_BOARD, regler_aus, hardware_aus, treiber_haengt,
+            waechter_haengt, waechter_tot, abschalten, hitze, motor, strom, treiber_tot,
+            grenze]                                 # danach steht J1 so, dass sich nichts mehr freigeben lässt
 EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
 
 
