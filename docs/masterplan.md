@@ -13,7 +13,7 @@ Der Plan hat zwei Ziele:
 
 Der Plan folgt sechs Grundsätzen:
 
-- **Die OAK findet, die Gemini greift.** Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini misst dort nach und führt den Griff. Die OAK sieht eine 0,75 m hohe Tischplatte erst 0,79 m hinter der Tischkante. Der Arm reicht 0,40 m weit.
+- **Die OAK findet, die Gemini greift.** Die OAK erkennt die Gegenstände und meldet ihre Lage auf 5 cm. Die Gemini misst dort nach und führt den Griff. Die OAK sieht eine 0,75 m hohe Tischplatte erst 0,79 m hinter der Tischkante. Der Arm greift bis etwa 0,25 m hinter der Kante.
 - **Genauigkeit:** Gemini zu Greifer 3 mm, OAK zu Arm 10 mm.
 - **Erst sehen, dann bewegen, dann greifen.** Jeder Meilenstein läuft in bis zu drei Stufen: gerechnet, ohne Bewegung, beaufsichtigt.
 - **Bewegung nur mit Freigabe.** Kein Motor wird ohne die ausdrückliche Freigabe einer anwesenden Person freigegeben.
@@ -181,13 +181,15 @@ Abschnitt D verbindet die Erkennung der OAK, die Fahrt zum Tisch und den Griff z
 | Nr. | Meilenstein | Fertig, wenn | Stufe | Stand |
 | --- | --- | --- | --- | --- |
 | D1 | **OAK merkt sich Gegenstand und Tisch.** Die Lage kommt aus der ganzen Fläche des Gegenstands statt aus einem Bildpunkt. Mehrere gleiche Gegenstände bleiben getrennt. Die Lage gilt zum Roboter, nicht zur Karte. Dazu Tischkante und Tischhöhe. | Lage auf 5 cm. Gleiche Gegenstände sind unterscheidbar. | Gerechnet, dann ohne Bewegung | Offen |
-| D2 | **Standplatz berechnen.** Aus Gegenstand und Tischkante folgt, wo der Roboter stehen muss und wie hoch der Hub steht. | Nach dem Anfahren liegt der Gegenstand im Greiffeld. Sonst wird die Aufgabe abgelehnt. | Gerechnet | Offen |
-| D3 | **Anfahren in zwei Schritten.** Halt 0,5 m vor dem Tisch, Arm in den ersten Suchblick, dann an die Tischkante. Zurück mit dem Gegenstand in „Tragen am Tisch“, mindestens 0,22 m, erst dann „Tragen“. Der Arm bewegt sich nur bei stehendem Roboter. | In 19 von 20 Anfahrten liegt der Gegenstand im Bild der Gemini. | Beaufsichtigt | Offen |
+| D2 | **Standplatz und Tisch.** Der Roboter steht immer gleich weit vor der Kante, HomeMy mit der Schulter 28 cm davor. Zu prüfen ist, ob der Gegenstand von dort greifbar ist: höchstens 25 cm hinter der Kante, an Tischen unter 0,70 m weniger ([Tabelle](../src/roboterarm_planning/README.md#vom-standplatz-des-homemy)). Kante und Höhe des Tischs übernimmt die Bahnplanung aus der Messung des Roboters, heute stehen sie fest in einer Datei. | Ein zu weit entfernter Gegenstand wird abgelehnt, bevor der Roboter anfährt. Der Arm plant mit dem gemessenen Tisch. | Gerechnet | In Arbeit |
+| D3 | **Anfahren, hinsehen, zurück.** Der Roboter fährt allein an den Tisch. HomeMy hält 0,50 m davor nur, um neu zu messen. Der Arm hängt, bis der Roboter steht, und fährt erst dort in den ersten Suchblick. Zurück geht es gerade, mit dem Gegenstand in „Tragen am Tisch“, bis 0,68 m vor der Kante, erst dann „Tragen“. Der Arm bewegt sich nur bei stehendem Roboter. | In 19 von 20 Anfahrten liegt der Gegenstand im Bild der Gemini. | Beaufsichtigt | Offen |
 | D4 | **Wiederfinden.** Die Gemini ordnet den gemerkten Gegenstand ihrem eigenen Bild zu. | Der richtige Gegenstand wird zugeordnet. Bei Zweifel wird nicht gegriffen. | Beaufsichtigt | Offen |
 | D5 | **Ganze Kette.** Fahren, suchen, greifen und tragen laufen im Verhaltensbaum mit echten Diensten statt Attrappen. | Drei Läufe hintereinander ohne Eingriff. | Beaufsichtigt | Offen |
 | D6 | **Abnahme.** 30 Läufe an drei Tischplätzen. | Mindestens 80 % Erfolg, keine Kollision. | Beaufsichtigt | Offen |
 
-Am Amadeus sind Navigation und OAK-Erkennung schon vorhanden. Am HomeMy sind Fahrbasis und Navigation noch nicht in Betrieb. Tischkante und Tischhöhe misst am HomeMy ein Unitree L2 vorn am Turm beim Heranfahren, auf unter 1 cm (Simulation). Die OAK sieht die Kante am Standplatz nicht. Am Amadeus ist das noch offen.
+Am Amadeus sind Navigation und OAK-Erkennung schon vorhanden. Am HomeMy sind Fahrbasis und Navigation noch nicht in Betrieb. Tischkante und Tischhöhe misst am HomeMy ein Unitree L2 vorn am Turm beim Heranfahren, auf unter 1 cm (Simulation), und meldet beides auf `l2/table_edge`. Die OAK sieht die Kante am Standplatz nicht. Am Amadeus ist das noch offen.
+
+Der Griff nach der Tischanfahrt ist gerechnet (25.12.2026): 40 zufällige Ankünfte des HomeMy aus seiner Fahrsimulation, Tische von 0,72, 0,75 und 0,78 m, je Ankunft Dose, Becher und Schachtel, alles aus der hängenden Ruhe. Bis der Roboter steht, liegt der Gegenstand bis 9 cm neben der gemeldeten Stelle: 7 cm von der OAK, der Rest ist falsch gezählte Fahrstrecke. Trotzdem lag er bei allen 40 Ankünften im Bild der Gemini, und alle 120 Griffe ließen sich bis „Tragen am Tisch“ planen. Auf dem Weg zum Suchblick blieb der Arm mindestens 7 cm vom Gegenstand weg. Drei der schwierigsten ist er mit echtem Kontakt auch gefahren, ohne anzustoßen. Ablauf: `ablauf_ankunft.py`. Offen ist, dass der Arm den gemessenen Tisch übernimmt (D2).
 
 ## Reihenfolge
 

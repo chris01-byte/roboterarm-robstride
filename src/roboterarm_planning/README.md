@@ -18,8 +18,8 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/gewicht.py`, `config/gewicht.yaml` | Wiegt beim Anheben, was im Greifer ist: aus den Momenten der Gelenke, einmal ohne und einmal mit Gegenstand. Ohne ROS. |
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
-| `test/test_planung.py` | 97 Prüfungen, ohne ROS. |
-| `test/test_gewicht.py` | 35 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
+| `test/test_planung.py` | 100 Prüfungen, ohne ROS. |
+| `test/test_gewicht.py` | 37 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
 ## Szene und Körpermodell
@@ -29,6 +29,8 @@ Die Szene besteht aus dem Körper des Roboters, dem Tisch und dem Boden. Den Kö
 Welches Modell gilt: `szene.load(koerper=…)`, sonst die Umgebungsvariable `ROBOTERARM_KOERPER`, sonst das Modell, das `pruefszene.yaml` nennt. Mehrere Prozesse lesen die Szene, deshalb gilt für den Roboter und für Simulationen die Umgebungsvariable, gesetzt für Startdatei und Ablaufskript. Die Parameter `koerpermodell` und `arm` des Knotens `pruefszene` ändern nur die MoveIt-Szene. Fehlt eine angegebene Datei, plant nichts; es gibt keinen stillen Rückfall auf das Beispiel.
 
 Das Beispiel `koerper_beispiel.yaml` gibt genau die Quader der früheren Prüfszene: Sockel, die schlankere Glocke in sechs Stufen, die Säule und das L2-Gehäuse. Die Quader sind überall etwas größer als die echte Rundung. Die Säule steht 85 mm neben der J1-Achse. Der Tisch ist 0,75 m hoch und beginnt 0,25 m vor der Schulter.
+
+Einen anderen Tisch geben `szene.load(tisch=(0.28, 0.72))` oder für alle Prozesse `ROBOTERARM_TISCH="0.28 0.72"`: Kante 0,28 m vor der Schulter, Oberkante 0,72 m über dem Boden. Am Roboter fehlt das noch: Der Tisch steht fest in der Datei, statt aus der Messung des Roboters zu kommen (Masterplan D2).
 
 Ein Körpermodell prüfen:
 
@@ -62,7 +64,7 @@ Seitengriff: Der Greifer kommt waagrecht oder leicht von oben, die Backen schlie
 
 | Schritt | Planer | Ziel |
 | --- | --- | --- |
-| Vorgriff | Pilz PTP, sonst OMPL | 10 cm vor dem Griff |
+| Vorgriff | Pilz PTP, sonst OMPL | 10 cm vor dem Griff. Weniger als 0,45 m vor der Schulter auch 8 cm, wenn für 10 cm der Platz fehlt |
 | Anfahrt | Pilz LIN | Greifpunkt in der Mitte des Gegenstands |
 | Anheben | Pilz LIN | 5 cm nach oben, Gegenstand hängt am Greifer |
 | Rückweg | Pilz PTP, sonst OMPL | Bereit |
@@ -109,3 +111,19 @@ Ergebnis von `roboterarm_bringup/test/ablauf_planung.py` am 21.12.2026, mit den 
 | Abweichungen zwischen MoveIt und der genauen Prüfung | keine |
 
 Die Werte gelten für die Prüfszene und das Armmodell, nicht für den echten Arm.
+
+### Vom Standplatz des HomeMy
+
+HomeMy fährt allein an den Tisch und hält mit der Schulter 28 cm vor der Kante, in der Simulation 28,0 bis 29,5 cm (HomeMy, `contracts/ros/table-approach.md`). Den Gegenstand hat er dann 5 cm außerhalb der Schulter vor sich, mit bis zu 10 cm Fehler nach jeder Seite. Gerechnet am 25.12.2026 mit seinem Körpermodell, Hub ganz oben, Dose 65 mm, Raster 2 cm. So weit hinter der Kante ist überall ein Griff da:
+
+| Tischhöhe | seitlich 15 cm außen bis 5 cm innen | seitlich 25 cm außen bis 15 cm innen |
+| --- | --- | --- |
+| 0,72 bis 0,79 m | bis 29 cm | bis 25 cm |
+| 0,65 m | bis 25 cm | bis 21 cm |
+| 0,60 m | bis 23 cm | bis 19 cm |
+| 0,55 m | bis 19 cm | bis 15 cm |
+
+- **Steht er 30 cm vor der Kante,** sind es 2 cm weniger. Am Tisch von 0,75 m zählt der Abstand von der Schulter nach vorn: bis 57 cm in der Mitte, 55 cm im ganzen Feld.
+- **Näher als 5 cm an der Kante** fehlt manchmal ein Griff. An Tischen ab 0,75 m findet auch die Kamera nicht immer einen Suchblick, wenn die gemeldete Stelle näher als 9 cm an der Kante liegt.
+- **An Tischen ab 0,78 m** gab es in einem Bogen 38 cm vor der Schulter keinen Griff, also etwa 10 cm hinter der Kante: Für den Vorgriff 10 cm davor hätte sich der Ellbogen zu weit beugen müssen. Mit 8 cm geht es, die Lücke ist zu.
+- **Von einer Ankunft bis „Tragen am Tisch“** plant `ablauf_ankunft.py` in [`roboterarm_bringup`](../roboterarm_bringup/README.md).

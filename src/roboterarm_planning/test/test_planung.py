@@ -3,12 +3,13 @@ import dataclasses
 import math
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import xacro
 
-from roboterarm_planning import griff, koerper, szene
+from roboterarm_planning import griff, griffablauf, koerper, szene
 from roboterarm_planning.griffablauf import LIMIT_MARGIN, clear_of_limits
 from roboterarm_planning.pruefung import ArmGeometry, check_path, clearances, held_surface, too_near
 
@@ -120,9 +121,13 @@ def test_box_grasps_lie_flat_on_a_side(center, turned):
         assert abs(g.yaw_deg) <= griff.BOX_TURN_MAX_DEG and g.width + 0.010 < 0.085, 'passt mit 5 mm Luft je Seite hinein'
         assert g.position == pytest.approx((*center, -0.25)) and np.linalg.det(g.rotation) == pytest.approx(1.0)
     assert [g.pitch_deg for g in grasps] == sorted(g.pitch_deg for g in grasps) and grasps[0].pitch_deg == 0
+    short = [math.dist(g.position, g.pre) < griff.PRE_GRASP - 1e-6 for g in grasps]
+    assert any(short) == (math.hypot(*center) < griff.NAH), 'nah an der Schulter dieselben Griffe noch einmal mit kürzerem Weg'
     for pitch in griff.PITCH_STEPS_DEG:
-        same = [s for g, s in zip(grasps, skews) if g.pitch_deg == pitch]
-        assert same == sorted(same) and same[0] == pytest.approx(0.0, abs=1e-3)
+        for way in set(short):
+            same = [s for g, s, k in zip(grasps, skews, short) if g.pitch_deg == pitch and k == way]
+            assert same == sorted(same) and same[0] == pytest.approx(0.0, abs=1e-3)
+    grasps, skews = zip(*[(g, s) for g, s, k in zip(grasps, skews, short) if not k])
     flat = [abs(g.yaw_deg) for g, s in zip(grasps, skews) if s < 1e-3 and g.pitch_deg == 0]
     assert flat == sorted(flat) and flat[0] <= 45.0 + 1e-6
 
@@ -180,7 +185,7 @@ def test_round_objects_leave_the_width_to_the_measurement():
 
 
 def test_grasp_candidates_tilt_down_and_turn():
-    all_ = griff.candidates((0.3, 0.3), -0.25)
+    all_ = griff.candidates((0.4, 0.4), -0.25)
     assert len(all_) == len(griff.YAW_STEPS_DEG) * len(griff.PITCH_STEPS_DEG)
     tilted = next(g for g in all_ if g.pitch_deg == 40 and g.yaw_deg == 0)
     assert tilted.rotation[2, 2] == pytest.approx(-math.sin(math.radians(40)))
@@ -188,6 +193,58 @@ def test_grasp_candidates_tilt_down_and_turn():
         [math.sqrt(0.5), math.sqrt(0.5)])
     for g in all_:
         assert g.rotation[2, 0] > 0, 'Kamera nie unter dem Greifer'
+
+
+def test_close_to_the_shoulder_a_shorter_approach_helps_out():
+    """Dort fehlt manchmal der Platz für 10 cm. Der lange Weg geht vor, aber waagrecht mit kurzem Weg ist besser als geneigt:
+    Sonst hängt der Gegenstand in „Tragen am Tisch“ schief. Weiter weg gibt es nur den langen."""
+    def wie(center):
+        return [(g.pitch_deg, round(math.dist(g.position, g.pre), 3)) for g in griff.candidates(center, -0.25)]
+    turns, tilts = len(griff.YAW_STEPS_DEG), griff.PITCH_STEPS_DEG
+    assert wie((0.40, -0.05)) == [(p, way) for p in tilts for way in (0.10, 0.08) for _ in range(turns)]
+    assert wie((0.46, 0.0)) == [(p, 0.10) for p in tilts for _ in range(turns)]
+
+
+class EngerPlaner:
+    """Statt MoveIt: Jeder Griff ist erreichbar, aber 10 cm davor ist kein Platz."""
+    limits = [-3.0] * 6, [3.0] * 6
+
+    def ik_solution(self, position, quaternion, seed=None, avoid_collisions=True):
+        if avoid_collisions and math.dist(position, self.griff) > 0.09:
+            return None
+        self.griff = self.griff if avoid_collisions else position
+        return [0.5] * 6
+
+    def joints(self, goal, start=None):
+        return SimpleNamespace(ok=True, end=goal), None
+
+    def pose(self, position, quaternion, start=None, linear=False):
+        return SimpleNamespace(ok=True, end=[0.5] * 6)
+
+    def allow(self, *args, **mehr):
+        pass
+    attach = detach = allow
+
+
+def test_the_planner_takes_the_shorter_approach_where_the_long_one_does_not_fit():
+    """Beide Wege enden in derselben Griffstellung. Der kurze galt deshalb zuerst als schon ausprobiert (25.12.2026)."""
+    out = griffablauf.plan_grasp(EngerPlaner(), 'dose', (0.38, -0.01), -0.2, [0.0] * 6)
+    assert out.ok and math.dist(out.grasp.position, out.grasp.pre) == pytest.approx(0.08) and out.grasp.pitch_deg == 0
+    assert not griffablauf.plan_grasp(EngerPlaner(), 'dose', (0.50, -0.01), -0.2, [0.0] * 6).ok
+
+
+def test_another_table_than_the_one_in_the_file(monkeypatch):
+    """So steht der Tisch nach der Anfahrt des HomeMy: für einen Aufruf oder für alle Prozesse."""
+    fest = szene.load()
+    for anders in (szene.load(tisch=(0.28, 0.72)), monkeypatch.setenv(szene.TISCH_ENV, '0.28 0.72') or szene.load()):
+        assert anders.table_front_x == 0.28 and anders.table_top_z == pytest.approx(fest.table_top_z - 0.03)
+        tisch = next(b for b in anders.obstacles if b.name == 'tisch')
+        assert tisch.center[0] - tisch.size[0] / 2 == pytest.approx(0.28)
+        assert tisch.center[2] + tisch.size[2] / 2 == pytest.approx(anders.table_top_z)
+        assert [b for b in anders.obstacles if b.name != 'tisch'] == [b for b in fest.obstacles if b.name != 'tisch']
+    monkeypatch.setenv(szene.TISCH_ENV, '0.28')
+    with pytest.raises(ValueError):
+        szene.load()
 
 
 def test_quaternion_roundtrip():

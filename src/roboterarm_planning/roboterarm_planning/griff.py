@@ -18,6 +18,11 @@ BOX_TURN_MAX_DEG = 60   # so weit darf der Greifer an einer Schachtel seitlich s
 # So gibt es an jedem Platz der Griffserie waagrechte Griffe.
 BOX_SKEW_STEP_DEG = 5
 PRE_GRASP = 0.10        # Abstand vor dem Griff, entlang der Anfahrrichtung
+# Näher als NAH an der Schulter fehlt dafür manchmal der Platz: Der Ellbogen müsste sich weiter beugen, als er kann. An
+# Tischen ab 0,78 m gab es dadurch 7 bis 11 cm hinter der Kante Stellen ohne Griff (25.12.2026). Dort reicht ein kürzerer
+# Weg, bei dem die offenen Finger noch 1 cm vor einer 65 mm dicken Dose stehen.
+PRE_GRASP_NAH = 0.08
+NAH = 0.45
 LIFT = 0.05             # Anheben nach dem Greifen
 GRIP_HEIGHT = 0.06      # so hoch über dem Tisch steht die Mitte der Backen, wenn der Gegenstand hoch genug ist
 GRIP_BELOW_TOP = 0.025  # so weit unter der Oberkante bleibt sie: halbe Backenhöhe 8,5 mm und Reserve
@@ -92,14 +97,16 @@ def _grasps(center, grip_height, turns, lift):
     """Grasps for every pitch and every turn (degrees from the base direction, width, side)."""
     base = math.atan2(center[1], center[0])
     out = []
-    for pitch in PITCH_STEPS_DEG:
-        for dyaw, width, side in turns:
-            yaw, tilt = base + math.radians(dyaw), math.radians(pitch)
-            rot = grasp_rotation(yaw, tilt)
-            pos = np.array([center[0], center[1], grip_height])
-            approach = rot[:, 2]
-            out.append(Grasp(dyaw, pitch, tuple(pos), rot, tuple(pos - PRE_GRASP * approach),
-                             tuple(pos + np.array([0.0, 0.0, lift])), width, side))
+    ways = (PRE_GRASP, PRE_GRASP_NAH) if math.hypot(center[0], center[1]) < NAH else (PRE_GRASP,)
+    for pitch in PITCH_STEPS_DEG:       # erst waagrecht, mit beiden Wegen: Geneigt gegriffen hängt der Gegenstand schief
+        for before in ways:
+            for dyaw, width, side in turns:
+                yaw, tilt = base + math.radians(dyaw), math.radians(pitch)
+                rot = grasp_rotation(yaw, tilt)
+                pos = np.array([center[0], center[1], grip_height])
+                approach = rot[:, 2]
+                out.append(Grasp(dyaw, pitch, tuple(pos), rot, tuple(pos - before * approach),
+                                 tuple(pos + np.array([0.0, 0.0, lift])), width, side))
     return out
 
 

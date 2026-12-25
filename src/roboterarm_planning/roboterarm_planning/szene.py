@@ -6,6 +6,7 @@ arm the robot centre lies at +y. Heights in the scene file are above the floor.
 The robot body comes from a body model in format 1 (contracts/koerpermodell.md):
 the file given to load(), else the one in ROBOTERARM_KOERPER, else the example
 named in the scene file. Table, floor and test objects belong to the scene.
+Another table than the one in the file: load(tisch=...) or ROBOTERARM_TISCH.
 """
 import os
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ import yaml
 from . import koerper as koerpermodell
 
 KOERPER_ENV = 'ROBOTERARM_KOERPER'
+TISCH_ENV = 'ROBOTERARM_TISCH'      # „0.28 0.72“: Kante so weit vor der J1-Achse und Oberkante so hoch über dem Boden, m
 
 
 @dataclass(frozen=True)
@@ -87,9 +89,10 @@ def model_path(scene_path, raw, koerper=None):
     return Path(koerper or os.environ.get(KOERPER_ENV) or Path(scene_path).parent / raw['koerpermodell'])
 
 
-def load(path=None, hub=None, koerper=None, arm=None):
+def load(path=None, hub=None, koerper=None, arm=None, tisch=None):
     """The scene in the frame of the planning arm. hub: how far the lift is lowered, m.
-    koerper: path of a body model. arm: which arm of the body model plans."""
+    koerper: path of a body model. arm: which arm of the body model plans.
+    tisch: (distance of its edge from the J1 axis, height of its top above the floor), m, else ROBOTERARM_TISCH."""
     scene_path = Path(path or default_path())
     raw = yaml.safe_load(scene_path.read_text(encoding='utf-8'))
     model = koerpermodell.load(model_path(scene_path, raw, koerper))
@@ -97,7 +100,9 @@ def load(path=None, hub=None, koerper=None, arm=None):
     hub = raw.get('hub', 0.0) if hub is None else hub
     obstacles = [Box(name, center, size) for name, center, size in model.hindernisse(arm, hub)]
     base = float(model.fuss(arm, hub)[2])           # J1 foot above the floor
-    t = raw['tisch']
+    t, anders = dict(raw['tisch']), tisch or os.environ.get(TISCH_ENV, '').split()
+    if anders:
+        t['vorderkante'], t['hoehe'] = map(float, anders)
     top = t['hoehe'] - base
     width = t['bis_innen'] + t['bis_aussen']
     obstacles.append(Box('tisch', (t['vorderkante'] + t['tiefe'] / 2, (t['bis_innen'] - t['bis_aussen']) / 2,

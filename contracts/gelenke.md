@@ -104,7 +104,8 @@ Regeln am Tisch, entschieden am 20.12.2026:
 
 - Nach dem Anheben fährt der Arm in „Tragen am Tisch“. Der Gegenstand steht aufrecht. Der Greifpunkt liegt 14 cm über der Platte, 0,32 m vor der J1-Achse und 3 cm zur Robotermitte hin. Zur Platte bleiben mindestens 8 cm, zu Rumpf und L2-Gehäuse 3,7 cm.
 - Die Haltung gilt, solange die Tischplatte mindestens 0,26 m unter dem Ursprung von `arm_base_link` liegt. Bei Hub ganz oben sind das Tische bis 0,79 m. An einem Tisch von 0,75 m darf der Hub bis 4 cm unter ganz oben stehen.
-- „Tragen“ legt den Greifer am Tisch 1 cm unter die Platte. Der Arm wechselt erst nach „Tragen“, wenn der Roboter mindestens 0,22 m gerade zurückgefahren ist. Dann steht die J1-Achse 0,47 m vor der Tischkante.
+- „Tragen“ legt den Greifer am Tisch 1 cm unter die Platte. Der Arm wechselt erst nach „Tragen“, wenn der Roboter mindestens 0,22 m gerade zurückgefahren ist. Dann steht die J1-Achse 0,47 m vor der Tischkante. HomeMy fährt weiter, bis auf 0,68 m: Vorher kann er sich mit „Tragen“ nicht nach beiden Seiten drehen (HomeMy, `docs/knowledge/table-approach.md`).
+- Bis der Roboter am Tisch steht, hängt der Arm oder steht in „Kamera vorn“. In „Bereit“ käme die Hand der Platte so nah, dass HomeMy schon 33 cm vor der Kante anhält.
 - Der Arm bewegt sich nur, wenn der Roboter steht. Beim Zurückfahren bleibt er in „Tragen am Tisch“.
 - Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit, so wie MoveIt.
 

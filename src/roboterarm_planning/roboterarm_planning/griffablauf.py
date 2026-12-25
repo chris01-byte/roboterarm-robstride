@@ -65,7 +65,7 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
             if q_grasp is None:
                 out.tries['keine Lösung für den Griff'] = out.tries.get('keine Lösung für den Griff', 0) + 1
                 continue
-            key = (g.yaw_deg, g.pitch_deg, tuple(np.round(np.degrees(q_grasp))))
+            key = (g.yaw_deg, g.pitch_deg, g.pre, tuple(np.round(np.degrees(q_grasp))))
             if key in tried:
                 continue
             tried.add(key)
