@@ -6,8 +6,8 @@ Vorher in einem zweiten Fenster starten, mit echtem Kontakt aus MuJoCo:
     ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
 
 Zuerst die Fehlerfälle: Es steht nichts an der gemeldeten Stelle, der Gegenstand ist nicht erreichbar, er rutscht
-nach dem Anheben heraus, er ist zu schwer. Dazu ein schwerer, den der Arm noch heben darf, auch wenn beim Tragen das
-USB-Kabel des Greifers abgeht. Jedes Ergebnis steht auf arm/griff (contracts/griff.md).
+nach dem Anheben heraus, er ist zu schwer. Dazu ein schwerer, den der Arm noch heben darf, auch wenn beim Tragen
+USB-Kabel und Strom des Greifers ausfallen. Jedes Ergebnis steht auf arm/griff (contracts/griff.md).
 
 Dann Dose, Becher und Schachtel an zehn Plätzen, je dreimal: 90 Griffe. Jeder läuft wie in ablauf_greifen.py von
 Ruhe bis Ruhe: hinsehen, nachmessen, näher heran, noch einmal messen, zustellen, mit Kraftgrenze schließen, 30 mm
@@ -188,7 +188,7 @@ def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
     # 0,80 kg hebt er noch, 1,2 kg stellt er wieder ab, und 4 kg bekommt er gar nicht vom Tisch
     fall('schwer', 'Dose mit 0,80 kg, das darf er noch', 'dose', PLAETZE[6], ort(PLAETZE[6]), None,
          lambda r, e: r is True and not e['gruende'], 0.80)
-    fall('usb', 'Dose mit 0,80 kg, und beim Tragen zieht jemand das USB-Kabel des Greifers', 'dose', PLAETZE[6],
+    fall('usb', 'Dose mit 0,80 kg, und beim Tragen fallen USB-Kabel und Strom des Greifers aus', 'dose', PLAETZE[6],
          ort(PLAETZE[6]), 'usb', lambda r, e: r is True and not e['gruende'], 0.80)
     for kg, platz in ((1.2, 6), (4.0, 3)):
         fall('zu_schwer', f'Dose mit {kg} kg', 'dose', PLAETZE[platz], ort(PLAETZE[platz]), None,

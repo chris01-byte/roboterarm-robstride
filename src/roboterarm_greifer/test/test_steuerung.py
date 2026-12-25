@@ -26,7 +26,7 @@ UNTEN, OBEN = side_grasp(0.40, 0.0, TABLE + 0.06), side_grasp(0.40, 0.0, TABLE +
 class Aufbau:
     """Steuerung, Servo-Attrappe und eine Dose vor den Fingern. takten() ist der Zeitgeber des Knotens."""
 
-    def __init__(self, link, kabel=True, dose=True):
+    def __init__(self, link, kabel=True, dose=True, datei=None):
         self.cfg = copy.deepcopy(CFG)
         self.cfg['attrappe']['start_oeffnung_m'] = 0.088        # fast am Anschlag: kurze Referenzfahrt
         self.greifer = attrappe.Greifer(self.cfg, close_dir=self.cfg['servo']['richtung'])
@@ -37,10 +37,14 @@ class Aufbau:
         self.fake.kabel = kabel
         while (self.fake.master is not None) != kabel:
             time.sleep(0.01)
+        self.link, self.datei, self.meldungen = str(link), datei, []
+        self.starten()
+
+    def starten(self):
+        """Das Programm des Greifers beginnt neu, der Greifer davor bleibt derselbe."""
         schnell = dataclasses.replace(anbindung.gripper_config(self.cfg), homing_velocity_rpm=90.0, approach_velocity_rpm=100.0)
-        self.meldungen = []
-        self.s = st.Steuerung(anbindung.oeffner(self.cfg, str(link)), schnell, weiter_s=WEITER_S,
-                              melden=lambda text, gut: self.meldungen.append((text, gut)))
+        self.s = st.Steuerung(anbindung.oeffner(self.cfg, self.link), schnell, weiter_s=WEITER_S,
+                              melden=lambda text, gut: self.meldungen.append((text, gut)), datei=self.datei)
 
     @property
     def servo(self):
@@ -79,6 +83,17 @@ class Aufbau:
         self.fake.kabel = True
         assert self.takten(2.0, lambda: self.s.servo is not None), self.s.fehler
         self.takten(0.3)
+
+    def strom_weg(self, dazwischen=lambda servo: None):
+        """Dem Servo die 5 V nehmen, bis es auffällt, und wieder geben. dazwischen(servo): was solange geschieht."""
+        with self.fake.lock:
+            self.servo.power_off()
+        assert self.takten(2.0, lambda: self.s.servo is None), 'der Adapter steckt, aber der Servo schweigt'
+        with self.fake.lock:
+            dazwischen(self.servo)
+            self.servo.power_on()
+        assert self.takten(2.0, lambda: self.s.servo is not None)
+        self.takten(0.2)
 
     def einschaltungen(self):
         return self.servo.writes.count((x.TORQUE_ENABLE[0], 1))
@@ -132,20 +147,6 @@ def test_after_a_long_outage_a_person_releases_again_and_the_reference_still_hol
     z = a.s.zustand()
     assert z['haelt'] is True and z['fehler'] == '' and z['referenziert'], z
     assert a.welt.lose() and a.takten(3.0, lambda: a.s.zustand()['verloren']), 'auch danach fällt ein Verlust auf'
-
-
-def test_a_servo_without_power_needs_release_and_reference(aufbau):
-    a = aufbau().haelt()
-    with a.fake.lock:
-        a.servo.power_off()
-    assert a.takten(2.0, lambda: a.s.servo is None), 'der Adapter steckt, aber der Servo schweigt'
-    with a.fake.lock:
-        a.servo.power_on()
-    assert a.takten(2.0, lambda: a.s.servo is not None)
-    z = a.s.zustand()
-    assert z['freigegeben'] is False and z['referenziert'] is False and 'ohne Strom' in z['fehler'], z
-    assert a.welt.held == 'd' and not a.servo.torque
-    assert 'Referenzfahrt' in a.s.freigeben(True)
 
 
 @pytest.mark.parametrize('befehl, gegriffen', [((65.0, 20.0), False), ((80.0, 0.0), True)],

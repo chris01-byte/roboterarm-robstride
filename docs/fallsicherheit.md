@@ -49,13 +49,13 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
 | **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
 
-Dasselbe für den Greifer (`ablauf_greifen.py` und `test_steuerung.py`). Fallen gelassen hat er auch vorher nichts, die Spindel hält ohne Strom. Er ließ sich nur nicht mehr öffnen:
+Dasselbe für den Greifer (`ablauf_greifen.py`, `test_steuerung.py`, `test_gedaechtnis.py`). Fallen gelassen hat er auch vorher nichts, die Spindel hält ohne Strom. Er ließ sich nur nicht mehr öffnen:
 
 | Ursache | Vorher | Jetzt |
 | --- | --- | --- |
 | USB-Kabel des Greifers 2 s gezogen | sein Programm stürzte ab oder blieb blockiert, bis es jemand neu startete | hält und macht von selbst weiter |
 | USB-Kabel des Greifers länger als 5 s gezogen | ebenso | hält, eine Person gibt neu frei |
-| Servo des Greifers kurz ohne Strom | meldete den Gegenstand fälschlich als verloren und öffnete nicht mehr | hält und sagt, was war. Eine Person gibt neu frei und macht die Referenzfahrt |
+| Servo des Greifers ohne Strom, auch über einen Neustart | meldete den Gegenstand fälschlich als verloren und öffnete nicht mehr | hält und weiß noch, wo er steht. Eine Person gibt neu frei, dann kann er absetzen |
 | Kabel mitten im Schließen oder Öffnen gezogen | ebenso | bleibt stehen, der Befehl lässt sich wiederholen |
 | Rechner hängt 0,5 bis 5 s | steht, eine Person gibt neu frei | hält und macht von selbst weiter |
 

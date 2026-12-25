@@ -36,6 +36,7 @@ def generate_launch_description():
         # Greifer-Treiber und Greifer-Attrappe rechnen intern nach der Wanduhr, auch im Gleichtakt.
         Node(package='roboterarm_greifer', executable='greifer_attrappe', output='screen',
              parameters=[{'geraet': device, 'use_sim_time': False}], condition=LaunchConfigurationEquals('physik', 'attrappe')),
+        # Jede Simulation beginnt mit einem neuen Greifer, deshalb merkt er sich seine Stellung nur im Speicher.
         Node(package='roboterarm_greifer', executable='greifer', output='screen',
-             parameters=[{'geraet': device, 'use_sim_time': False}]),
+             parameters=[{'geraet': device, 'use_sim_time': False, 'stellung_datei': ''}]),
     ])

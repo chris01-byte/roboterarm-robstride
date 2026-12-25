@@ -38,6 +38,7 @@ from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
 
 from .anbindung import config, gripper_config, oeffner
+from .gedaechtnis import standarddatei
 from .steuerung import Steuerung
 
 
@@ -57,11 +58,15 @@ class GreiferNode(Node):
         self.declare_parameter('config_file', '')
         self.declare_parameter('geraet', '')
         self.declare_parameter('kalibrierung', str(DEFAULT_CALIBRATION))
+        self.declare_parameter('stellung_datei', 'auto')        # wo er sich merkt, wie er steht. Leer: nur im Speicher
         cfg = config(self.get_parameter('config_file').value)
+        geraet = self.get_parameter('geraet').value or cfg['servo']['geraet']
+        datei = self.get_parameter('stellung_datei').value
         log = self.get_logger()
-        self.steuerung = Steuerung(oeffner(cfg, self.get_parameter('geraet').value), gripper_config(cfg),
+        self.steuerung = Steuerung(oeffner(cfg, geraet), gripper_config(cfg),
                                    estimator(self.get_parameter('kalibrierung').value, log), cfg['greifen']['kraft_max_n'],
-                                   cfg['servo']['weiter_s'], lambda text, gut: log.info(text) if gut else log.error(text))
+                                   cfg['servo']['weiter_s'], lambda text, gut: log.info(text) if gut else log.error(text),
+                                   standarddatei(geraet) if datei == 'auto' else datei or None)
         group = ReentrantCallbackGroup()
         self.create_service(SetBool, 'greifer/freigeben', self.on_release, callback_group=group)
         self.create_service(Trigger, 'greifer/referenzfahrt', self.on_reference, callback_group=group)

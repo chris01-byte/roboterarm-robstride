@@ -14,7 +14,10 @@ from pathlib import Path
 import yaml
 from homemy_gripper.backend import ADDR_TORQUE_ENABLE, DynamixelBackend, DynamixelError
 from homemy_gripper.gripper import Gripper, GripperConfig, GripState
+from homemy_gripper.kinematics import EncoderMap
 from roboterarm_robstride import anschluss
+
+from .gedaechtnis import Zettel
 
 ADDR_MODEL_NUMBER = 0
 ADDR_BUS_WATCHDOG = 98
@@ -87,6 +90,7 @@ class ArmServo(DynamixelBackend):
         super().__init__(port, dxl_id, baudrate)
         self.eindeutig = True                       # False: Es könnte auch der Greifer des anderen Arms sein
         self.gehoert = time.monotonic()             # wann der Servo zuletzt geantwortet hat
+        self.zuletzt = None                         # der letzte ServoState
         self._packet = _Geduldig(self._packet, self._sdk, lambda: setattr(self, 'gehoert', time.monotonic()))
         if not 0 < watchdog_s <= 127 * WATCHDOG_UNIT_S:
             self.close()
@@ -106,6 +110,10 @@ class ArmServo(DynamixelBackend):
         if result != self._sdk.COMM_SUCCESS:
             raise LeitungWeg(f'{what}: {self._packet.getTxRxResult(result)}')
         super()._check(result, error, what)
+
+    def read_state(self):
+        self.zuletzt = super().read_state()
+        return self.zuletzt
 
     def configure(self, current_limit_ma):
         """Wie homemy_gripper, dazu den Bus-Watchdog zurücksetzen und scharf schalten. Moment bleibt aus."""
@@ -149,7 +157,29 @@ def oeffner(cfg, geraet=''):
 
 
 class ArmGreifer(Gripper):
-    """Gripper, der nach einem Aussetzer der Verbindung dort weitermacht, wo er war."""
+    """Gripper, der nach einem Aussetzer der Verbindung oder des Stroms dort weitermacht, wo er war."""
+
+    IN_RUHE = (GripState.IDLE, GripState.EMPTY, GripState.GRASPED, GripState.LOST)     # nach einem Fehler gilt nichts
+
+    def zettel(self):
+        """Was für später zu merken ist. None: Er bewegt sich, hat keine Referenz oder einen Fehler."""
+        st = self.servo.zuletzt
+        if self.encoder is None or self.state not in self.IN_RUHE or st.moving or abs(st.velocity_rpm) > self.config.still_rpm:
+            return None
+        griff = (self._grip_opening, self._grip_force, self._grip_current) if self.state == GripState.GRASPED else ()
+        return Zettel(self.encoder.close_sign, self.encoder.stop_position, st.position, self.state.value, *griff)
+
+    def erinnern(self, zettel, neu_eingeschaltet):
+        """Die Referenz und den Zustand vom Zettel übernehmen, wenn der Servo noch dort steht. Sonst False."""
+        if zettel is None or zettel.richtung != self.config.close_sign:
+            return False
+        auf = zettel.auf_jetzt(self.servo.read_state().position, neu_eingeschaltet)
+        if auf is None:
+            return False
+        self.encoder, self.state = EncoderMap(auf, zettel.richtung), GripState(zettel.zustand)
+        self._grip_opening, self._grip_force, self._grip_current = zettel.oeffnung_mm, zettel.kraft_n, zettel.strom_ma
+        self._detail = 'Stellung gemerkt'
+        return True
 
     def _haelt(self):
         """Weiter zudrücken wie nach dem Griff: Nur so schließen die Finger weiter, wenn der Gegenstand herausrutscht."""

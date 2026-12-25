@@ -103,7 +103,8 @@ Treiber, Griffprüfung und Kraftschätzung kommen aus `homemy_gripper` (Entschei
 | jeder | Nicht erreichbar | USB-Kabel, Adapter oder die 5 V des Servos fallen aus |
 | Nicht erreichbar | der Zustand davor | höchstens 5 s weg und der Servo hatte die ganze Zeit Strom: Es geht von selbst weiter |
 | Nicht erreichbar | Nicht freigegeben | länger als 5 s weg. Eine anwesende Person gibt neu frei, die Referenz gilt noch |
-| Nicht erreichbar | Nicht freigegeben, ohne Referenz | der Servo war ohne Strom: Freigabe und Referenzfahrt durch eine Person |
+| Nicht erreichbar | Nicht freigegeben | der Servo war ohne Strom und steht noch, wo er stand. Eine anwesende Person gibt neu frei, die Referenz gilt weiter |
+| Nicht erreichbar | Nicht freigegeben, ohne Referenz | der Servo war ohne Strom und steht anders als gemerkt, oder der Strom fiel mitten in einer Fahrt aus: Freigabe und Referenzfahrt durch eine Person |
 | jeder | Fehler | Hardwarefehler, Überhitzung, es klemmt |
 | Fehler | Nicht freigegeben | eine anwesende Person gibt neu frei |
 | Hält | Verloren | der Greifer schließt beim Halten um mehr als 3 mm weiter |
@@ -111,7 +112,9 @@ Treiber, Griffprüfung und Kraftschätzung kommen aus `homemy_gripper` (Entschei
 Regeln:
 
 - Der Start schaltet das Moment ab. Kein Programm gibt den Greifer von selbst frei.
-- Nach jedem Einschalten des Servos kommt die Referenzfahrt. Der Servo vergisst beim Abschalten seine Umdrehungen. Der Knoten erkennt das am Bus-Watchdog im RAM des Servos, der dann wieder 0 ist. Nur dann verlangt eine neue Freigabe eine neue Referenzfahrt; sonst gilt die alte, und ein gehaltener Gegenstand bleibt im Greifer.
+- **Nach einem Stromausfall oder Neustart weiß der Greifer noch, wo er steht (25.12.2026).** Der Servo vergisst dabei die Zahl seiner Umdrehungen, aber die Spindel bewegt sich ohne Strom nicht. Der Knoten merkt sich die Stellung in jeder Ruhelage, im Speicher und in einer Datei. Passt der Winkel innerhalb einer Umdrehung auf 40 Pulse, gilt die Referenz weiter, und ein gehaltener Gegenstand lässt sich absetzen, ohne dass der Greifer vorher ganz öffnet. Freigeben muss ihn in jedem Fall eine Person.
+- Die Referenzfahrt kommt beim ersten Mal, wenn die Stellung nicht mehr passt, wenn der Strom mitten in einer Fahrt ausfiel und nach einem Fehler. Ob der Servo neu gestartet hat, erkennt der Knoten am Bus-Watchdog in dessen RAM, der dann wieder 0 ist.
+- Wer die Spindel im stromlosen Zustand von Hand dreht, macht danach die Referenzfahrt. Bleibt sie zufällig im selben Winkel stehen (2 von 100 Stellungen), merkt es der Knoten nicht.
 - Nach der Referenzfahrt prüft eine Person, dass der Greifer weit offen steht. Eine falsche Richtung kann die Software nicht erkennen.
 - Die Schließrichtung (`servo.richtung`) bestimmt eine Person in G2.
 - Die Stromgrenze steht im Servo selbst, Vorgabe 1,0 A. Der Knoten gibt höchstens 28 N je Finger weiter. Nach dem Modell von `homemy_gripper` gehören dazu 836 mA; die Kraft gilt erst nach der Eichung in G4 als gemessen.
@@ -120,7 +123,7 @@ Regeln:
 - Schweigt der Rechner länger als 0,5 s, hält der Bus-Watchdog den Servo an. Der Knoten liest mit 5 Hz und hält ihn so wach.
 - **Ein Aussetzer der Verbindung lässt nichts fallen (25.12.2026).** Die Spindel hält, und der Knoten sucht den Servo jede halbe Sekunde neu. War er höchstens 5 s weg (`servo.weiter_s`), macht er dort weiter, wo er war. Kein Programm schaltet dafür ein Moment ein, es war nie aus. Dasselbe gilt, wenn der Rechner so lange hing.
 - Reißt die Verbindung mitten in einer Fahrt ab, endet die Aktion abgebrochen, und der Greifer bleibt stehen. Ob er etwas hält, ist dann offen (`haelt` null). Der nächste Befehl gilt wieder, ohne neue Freigabe.
-- Ist `verbunden` false, sind `freigegeben` und `haelt` null. Alles andere ist der letzte bekannte Stand. Ein Programm wartet dann mit dem Absetzen, bis `verbunden` wieder true ist.
+- Ist `verbunden` false, sind `freigegeben` und `haelt` null. Ohne Freigabe ist `haelt` ebenfalls null: Nur mit Moment drückt er zu und merkt, wenn nichts mehr dazwischen ist. Alles andere ist der letzte bekannte Stand. Ein Programm wartet dann mit dem Absetzen, bis `verbunden` wieder true ist.
 - Ein „Aus“ während des Aussetzers gilt, sobald der Servo wieder da ist.
 - Mit zwei Armen gehört in `greifer.yaml` der feste Name des Adapters unter `/dev/serial/by-id`. Mit einem Namen wie `/dev/ttyACM0` könnte nach dem Stecken der Greifer des anderen Arms antworten. Der Knoten macht dann nie von selbst weiter und verlangt Freigabe und Referenzfahrt.
 - Ab 65 °C oder bei einem Hardwarefehler schaltet der Treiber das Moment ab.

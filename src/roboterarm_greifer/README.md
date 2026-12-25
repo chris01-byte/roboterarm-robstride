@@ -15,20 +15,22 @@ Konstruktion des Greifers: HomeMy-Repo, `hardware/gripper/85mm-xl330`. Die Kinem
 | `config/greifer.yaml` | Servo, Ströme, Kraftgrenze, Annahmen der Attrappe |
 | `roboterarm_greifer/anbindung.py` | `homemy_gripper` mit den Regeln dieses Repos: Modellprüfung, Bus-Watchdog, Geduld bei verlorenen Antworten, Suche nach dem Adapter, Einstellungen, ohne ROS |
 | `roboterarm_greifer/steuerung.py` | was der Knoten tut, ohne ROS: verbinden, freigeben, fahren, greifen, überwachen und Aussetzer überstehen |
+| `roboterarm_greifer/gedaechtnis.py` | merkt sich über Stromausfall und Neustart, wo der Greifer steht, ohne ROS |
 | `roboterarm_greifer/greifer_node.py` | Knoten `greifer`: Dienste, Aktion, Zustand |
 | `roboterarm_greifer/kinematik.py` | Öffnung, Spindel und Servo-Umdrehungen, Wandern der Pads, Kraft aus dem Motorstrom; für die Attrappe |
 | `roboterarm_greifer/xl330.py` | Steuertabelle des Servos, Protocol 2.0 für die Attrappe |
 | `roboterarm_greifer/attrappe.py` | Servo am Pseudo-Terminal, Mechanik, Gegenstände, ohne ROS |
 | `roboterarm_greifer/attrappe_node.py` | Knoten `greifer_attrappe` für die Simulation |
 | `test/test_greifer.py` | 23 Prüfungen: Kinematik, Protokoll, Attrappe und `homemy_gripper` an der Attrappe über `dynamixel_sdk` |
-| `test/test_steuerung.py` | 19 Prüfungen: USB-Kabel, Strom des Servos, hängender Rechner, Wackelkontakt, zwei Adapter |
+| `test/test_steuerung.py` | 18 Prüfungen: USB-Kabel, hängender Rechner, Wackelkontakt, zwei Adapter |
+| `test/test_gedaechtnis.py` | 34 Prüfungen: Stromausfall, Neustart, gedrehte Spindel, beschädigte Datei |
 
 Schnittstellen und Regeln stehen im Vertrag [`contracts/zustaende.md`](../../contracts/zustaende.md), Abschnitt Greifer.
 
 ## Wie der Greifer arbeitet
 
 1. **Verbinden:** Anschluss öffnen, Modell 1190 prüfen, Moment aus. Die Spindel hält, was der Greifer hat.
-2. **Freigeben, nur durch eine Person:** Betriebsart „Lage mit Stromgrenze“, Stromgrenze 1,0 A ins EEPROM, Bus-Watchdog 0,5 s, Moment an. War der Servo stromlos, gilt die alte Referenz nicht mehr.
+2. **Freigeben, nur durch eine Person:** Betriebsart „Lage mit Stromgrenze“, Stromgrenze 1,0 A ins EEPROM, Bus-Watchdog 0,5 s, Moment an. War der Servo stromlos, gilt die Referenz weiter, wenn er noch dort steht, wo er stand.
 3. **Referenzfahrt:** Mit 250 mA Richtung AUF, bis der Servo am Anschlag mit vollem Strom steht. Dort beginnt die Zählung, danach öffnet er auf 85 mm. Eine Person prüft, dass er weit offen steht.
 4. **Öffnen:** auf die verlangte Öffnung, mit 300 mA.
 5. **Greifen:** Ziel ist ganz zu. Den Strom rechnet `homemy_gripper` aus der verlangten Kraft je Finger. Bleiben die Finger vor dem Zusammentreffen stehen und liegt der Strom bei mindestens 60 % des Sollstroms, ist gegriffen. Bei 1,5 mm oder enger war nichts da. Danach sinkt der Strom auf 150 mA, die Spindel hält die Kraft.
@@ -43,7 +45,8 @@ Bis zum 25.12.2026 brauchte der Greifer nach einem einzigen Aussetzer einen Neus
 | Eine einzelne Antwort fehlt oder ist verstümmelt | fragt bis zu dreimal, niemand merkt etwas |
 | Bis 5 s nicht erreichbar | hält weiter und macht von selbst weiter |
 | Länger als 5 s | hält weiter. Eine Person gibt neu frei, dann kann er absetzen, ohne neue Referenzfahrt |
-| Servo ohne Strom | hält weiter. Freigabe und Referenzfahrt durch eine Person; dabei öffnet er ganz, also den Gegenstand vorher abstützen |
+| Servo ohne Strom | hält weiter und weiß danach noch, wo er steht. Eine Person gibt neu frei, dann kann er absetzen |
+| Servo ohne Strom, und die Spindel wurde gedreht oder war gerade in Bewegung | sagt, dass er nicht mehr weiß, wo er steht. Freigabe und Referenzfahrt durch eine Person; dabei öffnet er ganz, also den Gegenstand vorher abstützen |
 | Mitten im Schließen oder Öffnen | bleibt spätestens nach 0,5 s stehen, die Aktion endet abgebrochen, der Befehl lässt sich wiederholen |
 | Der Rechner hängt | wie bei gezogenem Kabel |
 
@@ -54,6 +57,15 @@ Nach dem Stecken gibt Linux dem Adapter manchmal eine andere Nummer, etwa `ttyAC
 ```bash
 ls /dev/serial/by-id
 ```
+
+## Nach einem Stromausfall
+
+Die Spindel hemmt selbst, der Greifer steht also noch, wo er stand. Der Servo kennt nach dem Einschalten aber nur noch seinen Winkel innerhalb einer Umdrehung ([Handbuch des XL330-M288](https://emanual.robotis.com/docs/en/dxl/x/xl330-m288/), gleiche Baureihe, Suchauszug vom 25.12.2026), nicht die wievielte es war. Deshalb schreibt der Knoten in jeder Ruhelage auf, wo er steht, und vergleicht danach den Winkel. Passt er auf 40 Pulse (3,5° am Servo), rechnet er die fehlenden Umdrehungen dazu.
+
+- **Vor jeder Fahrt** wirft er den Zettel weg. Fällt der Strom dann aus, verlangt er die Referenzfahrt.
+- **Die Datei** liegt in `~/.local/state/roboterarm/`, je Anschluss eine eigene. Mit `stellung_datei:=''` merkt er sich nichts über einen Neustart hinweg, so macht es die Simulation.
+- **Nach Arbeiten am Greifer**, etwa mit gedrehter Spindel, neuem Servo oder der Befehlszeile von `homemy_gripper`: Referenzfahrt.
+- **Meldet er nach einem Stromausfall „steht nicht mehr, wo er war“** und niemand hat ihn angefasst, ist die Spindel gekrochen. Dann hemmt sie nicht genug, und das gehört geklärt, bevor er wieder etwas trägt.
 
 ## Die Kraft
 
@@ -115,7 +127,7 @@ Die Stufen G0 bis G5 aus dem Vertrag von `homemy_gripper`, mit dessen Befehlszei
 - Die Drehrichtung aus G2 kommt als `servo.richtung` nach `greifer.yaml`.
 - Die Eichung aus G4 bleibt auf dem Roboter (`~/.config/homemy/greifer_kalibrierung.json`). Der Knoten liest sie, wenn sie da ist.
 - Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5. Ab 65 °C geht das Moment aus.
-- Nach G3: einen Gegenstand greifen, dem Servo die 5 V nehmen und am Greifer rütteln, wie es beim Fahren vorkommt. Die Spindel darf nicht nachgeben.
+- Nach G3: einen Gegenstand greifen, dem Servo die 5 V nehmen und am Greifer rütteln, wie es beim Fahren vorkommt. Die Spindel darf nicht nachgeben: Nach dem Einschalten muss der Knoten „steht noch, wo er war“ melden. Dasselbe fünfmal bei verschiedenen Öffnungen; die Abweichung zeigt, ob 40 Pulse passen (`TOLERANZ` in `gedaechtnis.py`).
 - Nach G3, mit einer Person am Greifer: beim Halten das USB-Kabel zwei Sekunden ziehen. Laut [Handbuch](https://emanual.robotis.com/docs/en/dxl/x/xl330-m077/) (Suchauszug vom 25.12.2026) steht der Servo dann, `Bus Watchdog` ist −1, die Sollwerte sind gesperrt, und eine 0 löst das. So macht es auch die Attrappe. Ob das Moment dabei an bleibt, sagt das Handbuch nicht. Schaltet er es ab, geht es nicht von selbst weiter, sondern der Knoten verlangt eine Person.
 
 ## Grenzen

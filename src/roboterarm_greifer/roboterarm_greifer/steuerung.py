@@ -5,7 +5,8 @@ Servo still (Bus-Watchdog), sein Moment bleibt an. Die Steuerung sucht ihn weite
 
   höchstens weiter_s weg    Es geht von selbst weiter. Dafür schaltet niemand ein Moment ein, es war nie aus.
   länger weg                Moment aus. Eine Person gibt neu frei, die Referenz gilt noch.
-  Servo war ohne Strom      Er hat seine Umdrehungen vergessen: Freigabe und Referenzfahrt durch eine Person.
+  Servo war ohne Strom      Eine Person gibt neu frei. Steht er noch, wo er stand, gilt die Referenz weiter
+                            (gedaechtnis.py), sonst kommt danach die Referenzfahrt.
   mitten in einer Fahrt     Die Fahrt ist abgebrochen, er bleibt stehen und nimmt den nächsten Befehl an.
 
 Dasselbe gilt, wenn nicht das Kabel, sondern der Rechner so lange hing.
@@ -18,8 +19,10 @@ from homemy_gripper.backend import DynamixelError, describe_hardware_error
 from homemy_gripper.gripper import GripperError, GripState
 
 from .anbindung import LEITUNG, ArmGreifer
+from .gedaechtnis import Gedaechtnis
 
 NEU_SUCHEN = 0.5            # Abstand zwischen zwei Versuchen, den Servo zu erreichen, s
+MERKSCHRITT = 10            # erst ab so vielen Pulsen Unterschied neu aufschreiben, das schont den Speicher
 FEHLER = (DynamixelError, GripperError, OSError, ValueError)
 PERSON = 'Eine Person gibt ihn neu frei.'
 
@@ -32,11 +35,13 @@ def _kurz(grund):
 class Steuerung:
     """Threadsicher: Dienste und Aktion rufen freigeben, referenz und befehl, ein Zeitgeber fünfmal je Sekunde takt."""
 
-    def __init__(self, oeffnen, einstellungen, schaetzer=None, kraft_max_n=28.0, weiter_s=5.0, melden=None):
-        """oeffnen: liefert einen verbundenen ArmServo oder wirft. melden(text, gut): für die Person."""
+    def __init__(self, oeffnen, einstellungen, schaetzer=None, kraft_max_n=28.0, weiter_s=5.0, melden=None, datei=None):
+        """oeffnen: liefert einen verbundenen ArmServo oder wirft. melden(text, gut): für die Person. datei: wo die
+        Stellung einen Neustart übersteht, None: nur im Speicher."""
         self.oeffnen, self.einstellungen, self.schaetzer = oeffnen, einstellungen, schaetzer
         self.kraft_max_n, self.weiter_s = kraft_max_n, weiter_s
         self.melden = melden or (lambda text, gut: None)
+        self.gedaechtnis = Gedaechtnis(datei, self.melden)
         self.bus = threading.RLock()
         self.servo = None                   # None: keine Verbindung
         self.greifer = None                 # None: noch nie verbunden, seit dieses Programm läuft
@@ -87,8 +92,14 @@ class Steuerung:
         try:
             if self.greifer is None:
                 servo.set_torque(False)                     # der Start schaltet das Moment ab, die Spindel hält
-                self.greifer, self.fehler = self._neuer_greifer(), ''
-                self.melden('Greifer verbunden, Moment aus. Freigabe nur durch eine Person.', True)
+                neu = self._neuer_greifer()
+                gilt = servo.eindeutig and neu.erinnern(self.gedaechtnis.lesen(), servo.watchdog_value() == 0)
+                if not gilt:
+                    self.gedaechtnis.vergessen()
+                self._kennzeichnen()
+                self.greifer, self.fehler = neu, ''
+                self.melden('Greifer verbunden, Moment aus. Freigabe nur durch eine Person'
+                            + (', er steht noch, wo er war.' if gilt else ', danach die Referenzfahrt.'), True)
             else:
                 self.greifer.servo = servo
                 self._wieder_da(time.monotonic() - self.weg_seit)
@@ -101,19 +112,50 @@ class Steuerung:
     def _neuer_greifer(self):
         return ArmGreifer(self.servo, self.einstellungen, self.schaetzer)
 
+    def _kennzeichnen(self):
+        """Schärft den Bus-Watchdog. Er wirkt nur mit Moment, zeigt aber immer, ob der Servo seitdem durchgehend Strom hatte:
+        Nach dem Einschalten steht dort 0."""
+        self.servo.watchdog_loesen()
+        self.servo.watchdog_schaerfen()
+
+    def _war_stromlos(self):
+        """Nach dem Einschalten steht der Watchdog auf 0, und das Moment ist aus. Nur 0 reicht nicht: So bleibt er auch, wenn
+        die Verbindung zwischen Lösen und Schärfen abreißt."""
+        return self.servo.watchdog_value() == 0 and not self.servo.torque_enabled()
+
+    def _ohne_strom(self):
+        """Der Servo hat neu gestartet. Sein Moment ist aus, und er zählt wieder ab null, aber die Spindel steht.
+
+        Gekennzeichnet wird er zuletzt: Reißt vorher die Verbindung ab, geht es beim nächsten Mal noch einmal genauso."""
+        hatte, war_frei, zettel = self.greifer.encoder is not None, self.freigegeben, self.gedaechtnis.zettel
+        neu = self._neuer_greifer()
+        gilt = neu.erinnern(zettel, True)
+        self.greifer, self.freigegeben = neu, False
+        if gilt and war_frei:
+            self._stoerung('Der Servo des Greifers war ohne Strom. Er hält, was er hat, und steht noch, wo er war. ' + PERSON)
+        elif gilt or not hatte and not war_frei:
+            self.melden('Der Servo des Greifers war ohne Strom und ist wieder da.', True)
+        else:
+            self.gedaechtnis.vergessen()
+            self._stoerung('Der Servo des Greifers war ohne Strom' + (
+                ' und steht nicht mehr, wo er war. Bitte nachsehen, was er hält.' if zettel else
+                '. Wo er jetzt steht, ist unklar, bitte nachsehen.' if hatte else '.')
+                + f' {PERSON} Danach die Referenzfahrt, dabei öffnet er ganz.')
+        self._kennzeichnen()
+
     def _wieder_da(self, dauer):
         """Der Servo antwortet nach dauer Sekunden wieder. Darf es von selbst weitergehen?"""
         servo, moment = self.servo, self.servo.torque_enabled()
         lange = f'{dauer:.1f} s'.replace('.', ',')
         if not servo.eindeutig:                     # vielleicht der Greifer des anderen Arms: nichts schreiben, nichts glauben
             self.greifer, self.freigegeben = self._neuer_greifer(), False
+            self.gedaechtnis.vergessen()
             self._stoerung('Zwei Greifer-Adapter stecken, und nach dem Aussetzer ist nicht sicher, welcher dieser ist. '
                            f'{PERSON} Danach die Referenzfahrt, sie zeigt, welcher sich bewegt. In greifer.yaml gehört der '
                            'feste Name unter /dev/serial/by-id.')
-        elif not moment and servo.watchdog_value() == 0 and self.greifer.encoder is not None:     # sein RAM ist leer
-            self.greifer, self.freigegeben = self._neuer_greifer(), False
-            self._stoerung('Der Servo des Greifers war ohne Strom und kennt seine Stellung nicht mehr. Er hält, was er hat. '
-                           f'{PERSON} Danach die Referenzfahrt, dabei öffnet er ganz.')
+        elif self._war_stromlos():
+            self.fehler = self.fehler_davor
+            self._ohne_strom()
         elif self.freigegeben and not moment:
             self.freigegeben, hart = False, servo.read_state().hardware_error
             self._stoerung('Der Servo des Greifers hat sein Moment abgeschaltet' + (
@@ -154,7 +196,9 @@ class Steuerung:
     def _ueberwachen(self):
         try:
             gehoert = self.servo.gehoert
-            if self.freigegeben and self.servo.watchdog_tripped():      # der Rechner hing, nicht das Kabel
+            if self._war_stromlos():                                    # so kurz, dass keine Frage offen blieb
+                self._ohne_strom()
+            elif self.freigegeben and self.servo.watchdog_tripped():    # der Rechner hing, nicht das Kabel
                 self.fehler_davor = self.fehler
                 self._wieder_da(time.monotonic() - gehoert)
             vorher = self.greifer.state
@@ -165,10 +209,19 @@ class Steuerung:
                 self._stoerung(self.stand.detail)
                 if not self.servo.torque_enabled():
                     self.freigegeben = False                            # zu heiß oder Hardwarefehler: Moment ist aus
+            self._merken()
         except LEITUNG as grund:
             self._abgerissen(grund)
         except FEHLER as grund:
             self._stoerung(str(grund))
+
+    def _merken(self):
+        """In Ruhe aufschreiben, wo er steht. Bewegt er sich oder ist etwas unklar, gilt nichts mehr."""
+        neu, alt = self.greifer.zettel(), self.gedaechtnis.zettel
+        if neu is None:
+            self.gedaechtnis.vergessen()
+        elif alt is None or alt.zustand != neu.zustand or alt.auf != neu.auf or abs(alt.stellung - neu.stellung) > MERKSCHRITT:
+            self.gedaechtnis.merken(neu)
 
     # ---- Befehle ---------------------------------------------------------------------------------------------------
 
@@ -211,21 +264,22 @@ class Steuerung:
                 self.freigegeben = False
                 self.stand = self.greifer.status()
                 return 'Moment aus. Die Spindel hält.'
-            # Nach dem Einschalten steht der Watchdog im RAM des Servos wieder auf 0, und die Zahl der Umdrehungen ist
-            # vergessen: dann gilt die alte Referenz nicht mehr.
-            if self.servo.watchdog_value() == 0:
-                self.greifer = self._neuer_greifer()
+            if self._war_stromlos():                                    # seit dem letzten Takt
+                self._ohne_strom()
             self.greifer.start()
             self.freigegeben, self.fehler = True, ''
             self.stand = self.greifer.status()
-            return 'Greifer freigegeben. Vor dem Fahren die Referenzfahrt.' if self.greifer.encoder is None else \
-                'Greifer freigegeben, Referenz gilt.'
+            if self.greifer.encoder is None:
+                return 'Greifer freigegeben. Vor dem Fahren die Referenzfahrt.'
+            return 'Greifer freigegeben, Referenz gilt.' + (
+                ' Er drückt wieder zu.' if self.greifer.state == GripState.GRASPED else '')
 
     def referenz(self):
         """Gegen den Anschlag AUF, danach 85 mm offen. Der Text für die Person, sonst GripperError."""
         with self._am_servo(fahrt=True):
             if not self.freigegeben:
                 raise GripperError('nicht freigegeben')
+            self.gedaechtnis.vergessen()
             self.stand = self.greifer.reference()
             if self.stand.state != GripState.IDLE:
                 raise GripperError(self.stand.detail)
@@ -240,7 +294,9 @@ class Steuerung:
                 raise GripperError('erst freigeben und Referenzfahrt')
             if self.greifer.state == GripState.ERROR:
                 raise GripperError(f'Fehler: {self.greifer.status().detail}. Erst öffnen oder neu referenzieren.')
-            if kraft_n > 0 and ziel_mm < self.greifer.status().opening_mm - 1.0:
+            enger = ziel_mm < self.greifer.status().opening_mm - 1.0
+            self.gedaechtnis.vergessen()                                # ab hier bewegt er sich
+            if kraft_n > 0 and enger:
                 self.stand = self.greifer.grasp(force_n=min(kraft_n, self.kraft_max_n))
                 gelungen = self.stand.state == GripState.GRASPED
             else:
@@ -261,13 +317,14 @@ class Steuerung:
     # ---- für die anderen Programme -----------------------------------------------------------------------------------
 
     def zustand(self):
-        """Der Inhalt von greifer/status. Ohne Verbindung sind freigegeben und haelt None, der Rest der letzte Stand."""
+        """Der Inhalt von greifer/status. Ohne Verbindung sind freigegeben und haelt None, der Rest der letzte Stand. Ob er
+        etwas hält, weiß er nur mit Moment: Dann drückt er zu und merkt, wenn nichts mehr dazwischen ist."""
         st, da = self.stand, self.servo is not None
         state = st.state if st else GripState.UNREFERENCED
         return dict(verbunden=da, freigegeben=self.freigegeben if da or self.greifer is None else None,
                     referenziert=bool(self.greifer and self.greifer.encoder is not None),
                     zustand=state.value, gegriffen=state == GripState.GRASPED,
-                    haelt={GripState.GRASPED: True, GripState.LOST: False}.get(state) if da else None,
+                    haelt={GripState.GRASPED: self.freigegeben or None, GripState.LOST: False}.get(state) if da else None,
                     verloren=state == GripState.LOST, fehler=self.fehler,
                     oeffnung_m=round(st.opening_mm / 1000, 5) if st and st.opening_mm is not None else None,
                     kraft_n=round(st.force_n, 2) if st and st.force_n is not None else 0.0,
