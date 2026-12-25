@@ -9,7 +9,7 @@ Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf,
 | | Greifer | Gelenke | Dauer |
 | --- | --- | --- | --- |
 | Freier Fall | 3,2 bis 5,9 m/s | bis 12 rad/s | 0,6 bis 0,75 s für 90 % des Wegs |
-| Vom Wächter abgesenkt | 0,18 bis 0,33 m/s | bis 0,6 rad/s | 8 bis 10 s |
+| Vom Wächter abgesenkt | 0,18 bis 0,33 m/s | bis 0,6 rad/s | 8 bis 11 s |
 
 ## Was dafür sorgt
 
@@ -79,7 +79,7 @@ Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu än
 
 1. **Sofort trennen nur im Notfall:** Not-Halt, Kurzschluss, gefährliche Spannung.
 2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an.** Der Arm hält von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten.
-3. **Vor jedem geplanten Abschalten senkt der Roboter den Arm ab** und wartet auf die Antwort von `arm/freigeben` (bis zu 40 s, gewöhnlich 10 s).
+3. **Vor jedem geplanten Abschalten senkt der Roboter den Arm ab** und wartet auf die Antwort von `arm/freigeben` (bis zu 40 s, gewöhnlich 10 s). Mindestens 20 s einplanen: Aus den höchsten Stellungen dauert es in der Simulation 11,0 s.
 4. **Rechtzeitig vor leerem Akku** ebenso.
 5. **Die Spannung bricht unter Last nicht ein.** Sonst schalten sich Motoren mit dem Fehler „Unterspannung“ ab, und ihr Gelenk fällt. Am Labornetzteil gilt das auch für die Strombegrenzung: Greift sie, während der Arm oben ist, sinkt die Spannung.
 
