@@ -105,7 +105,7 @@ Ergebnis vom 19.12.2026 unter ROS 2 Jazzy mit `robstride_ros2` 0.3.0, MoveIt 2.1
 
 Am 21.12.2026 im Gleichtakt, auf einem Rechner mit 4 Kernen: alle sechs ohne Fehler, Greifen 10 von 10. Vier davon liefen dabei in zwei Simulationen nebeneinander, das Greifen zuletzt noch neben `colcon test`.
 - **Dauer:** `ablauf_sim.py` und `ablauf_planung.py` allein 2 und 4 min; nebeneinander `ablauf_kalibrierung.py` 5, `ablauf_nachmessen.py` 8, `ablauf_greifen.py` 17 und `ablauf_lesen.py` unter 1 min.
-- **Mit `board:=true` einen Ablauf allein laufen lassen.** Neben drei anderen Läufen antworteten die nachgebildeten Motoren zu spät, und das Board zerstörte 39 statt der erlaubten 5 Nachrichten; allein waren es 3 (25.12.2026).
+- **Mit `board:=true` einen Ablauf allein laufen lassen.** Neben einem zweiten Ablauf antworteten die nachgebildeten Motoren zu spät, und das Board zerstörte 39 statt der erlaubten 5 Nachrichten; allein waren es 3 (25.12.2026).
 - **Vorher:** Ohne Gleichtakt schaffte derselbe Rechner beim Greifen am selben Tag nur 8 von 10, weil die Sollwerte unter Last zu spät kamen.
 - **Greifen im Gleichtakt:** Lage nach dem Nachmessen im Mittel 0,23 mm daneben, die Dose nach dem Absetzen höchstens 1,15 mm vom Platz davor.
 
