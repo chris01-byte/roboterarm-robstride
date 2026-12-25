@@ -207,10 +207,11 @@ def _surfaces(geometry, joint_names, q, attached):
 def clearances(geometry, scene, joint_names, q, up_to, extra=(), skip=(), attached=()):
     """Distance of every link to every body that is nearer than up_to: {(link, body name): m}, 0 inside."""
     out = {}
+    bodies = [(body, *_bounds(body)) for body in list(scene.obstacles) + list(extra)]
     for link, pts in _surfaces(geometry, joint_names, q, attached).items():
-        for body in list(scene.obstacles) + list(extra):
-            lo, hi = _bounds(body)
-            if (link, body.name) in skip or np.any(pts.max(0) < lo - up_to) or np.any(pts.min(0) > hi + up_to):
+        low, high = pts.min(0), pts.max(0)          # once per link: a body model has 40 boxes
+        for body, lo, hi in bodies:
+            if (link, body.name) in skip or np.any(high < lo - up_to) or np.any(low > hi + up_to):
                 continue
             near = pts[np.all((pts >= lo - up_to) & (pts <= hi + up_to), axis=1)]
             if len(near):
