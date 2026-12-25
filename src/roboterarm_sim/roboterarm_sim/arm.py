@@ -79,6 +79,7 @@ class FakeArm:
         # zero error of every joint: the motor reports the real angle minus this, rad
         self.zero_error = np.radians(sim.get('nullpunktfehler_deg', [0.0] * len(self.joints)))
         self.bus_connected = True
+        self.cut_off = set()        # motors behind a loose bus cable inside the arm. They still have power
         self.time = 0.0
         self._steps = 0
         self._load = None
@@ -99,6 +100,11 @@ class FakeArm:
         for motor in self.motors:
             motor.stored[p.PARAM_ZERO_STA] = 0 if on else 1
 
+    def loosen_bus_cable(self, joint_name):
+        """The bus cable comes loose in front of this joint: from here on nothing reaches the motors. '': plugged in."""
+        names = [j.name for j in self.joints]
+        self.cut_off = {j.can_id for j in self.joints[names.index(joint_name):]} if joint_name else set()
+
     def set_fault(self, joint_name, bits):
         self.motors[[j.name for j in self.joints].index(joint_name)].set_fault(bits)
 
@@ -117,8 +123,9 @@ class FakeArm:
         if not self.bus_connected:
             return []
         out = []
-        for motor in self.motors:
-            out += motor.handle(frame, self.time)
+        for joint, motor in zip(self.joints, self.motors):
+            if joint.can_id not in self.cut_off:
+                out += motor.handle(frame, self.time)
         return out
 
     # ---- motion ------------------------------------------------------------------------

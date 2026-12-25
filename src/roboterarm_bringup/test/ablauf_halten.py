@@ -46,6 +46,7 @@ class Halten(Check):
         self.create_subscription(String, 'sim/zustand', self.on_zustand, 10)
         self.fehler = self.create_publisher(String, 'sim/motorfehler', 1)
         self.temperatur = self.create_publisher(Float64, 'sim/temperatur', 1)
+        self.kabel = self.create_publisher(String, 'sim/kabelbruch', 1)
 
     def on_zustand(self, msg):
         if self.messen:
@@ -128,11 +129,13 @@ class Halten(Check):
         self.anfang()
         return fehler < 1.5
 
-    def abgesenkt(self, was, antwort=None):
+    def abgesenkt(self, was, antwort=None, j4=8.0):
+        """j4: so nahe an null muss er stehen, Grad. Nur gebremst statt geführt bleibt er durch die Reibung etwas höher."""
         self.warten(0.6)                            # bis zur nächsten Meldung der Attrappe
         q = self.q_true()
-        self.ok((antwort is None or antwort.success) and self.modes() == [0] * 6 and abs(q[1]) < 12 and abs(q[3]) < 8,
-                f'{was}: Der Arm hängt, die Motoren sind aus', antwort.message if antwort else self.stufe())
+        self.ok((antwort is None or antwort.success) and self.modes() == [0] * 6 and abs(q[1]) < 12 and abs(q[3]) < j4,
+                f'{was}: Der Arm hängt, die Motoren sind aus',
+                f'{antwort.message if antwort else self.stufe()} {fmt(q)} {self.modes()}')
         self.ok(self.schnellste < LANGSAM, f'{was}: Er sank langsam', f'höchstens {self.schnellste:.2f} rad/s')
         self.messen = False
 
@@ -258,6 +261,61 @@ def treiber_haengt(c):
     c.ok(c.stufe() == 'geregelt', 'es geht ohne Person weiter', c.stufe())
 
 
+def steht(c, name, was):
+    """Das Programm steht 2 s, einmal in Ruhe und einmal mitten in einer Fahrt. Solange kommt nichts zu den Motoren."""
+    pid = prozess(name)[0]
+    for fahrt in (False, True):
+        c.heben()
+        wann = f'{was} steht 2 s{" mitten in der Fahrt" if fahrt else ""}'
+        if fahrt:
+            c.fahren(HOCH, 3.0, warten=False)
+            c.wait(1.5)
+        os.kill(pid, signal.SIGSTOP)
+        try:
+            c.wait(0.2)
+            c.anfang()
+            c.warten(1.4)
+        finally:
+            os.kill(pid, signal.SIGCONT)
+        c.ok(c.weiteste < RUHIG, f'{wann}: Der Arm bleibt oben', f'gab höchstens {c.weiteste:.2f} Grad nach')
+        c.wait(2.5)
+        c.ok(c.schnellste < (1.5 if c.bruecke else 4.0), f'{wann}: Danach springt nichts',
+             f'höchstens {c.schnellste:.2f} rad/s')
+        c.ok(c.bis('geregelt', 8.0) and c.hardware_state() == 'active', 'es geht ohne Person weiter', c.stufe())
+    c.ok(c.fahren(HOCH, 4.0) < 1.5, 'die nächste Fahrt kommt an', fmt(c.q_true()))
+
+
+def waechter_haengt(c):
+    """Der Wächter steht 2 s."""
+    steht(c, 'waechter', 'Der Wächter')
+
+
+def bruecke_haengt(c):
+    """Die Brücke zum USB-Board steht 2 s."""
+    steht(c, 'usb_bruecke', 'Die Brücke')
+
+
+def kabelbruch(c):
+    """Im Arm löst sich das Buskabel vor J3. J3 bis J6 hören nichts mehr, Strom haben sie noch."""
+    c.heben()
+    c.kabel.publish(String(data='arm_j3'))
+    c.warten(8.0)
+    c.gehalten('Buskabel im Arm lose')
+    c.ok(c.bis('haelt') and c.waechter.get('stumm') == ['arm_j3', 'arm_j4', 'arm_j5', 'arm_j6'],
+         'der Wächter hält und nennt die stummen Motoren', f"{c.stufe()}, {c.waechter.get('stumm')}")
+    c.anfang()
+    antwort = c.dienst('arm/freigeben', False)
+    c.ok(not antwort.success and 'arm_j3' in antwort.message, 'eine Person senkt ab, die Motoren bleiben an',
+         antwort.message)
+    c.warten(0.6)
+    q = c.q_true()
+    c.ok(abs(q[1]) < 15.0 and abs(q[3] - c.q0[3]) < 2.0 and c.modes() == [2] * 6,
+         'J2 ist langsam unten, J4 hält noch seinen Winkel', f'{fmt(q)}, höchstens {c.schnellste:.2f} rad/s')
+    c.kabel.publish(String(data=''))
+    c.ok(c.bis('aus', 25.0), 'wieder eingesteckt sinkt auch der Rest, dann gehen die Motoren aus', c.stufe())
+    c.abgesenkt('Buskabel im Arm lose', j4=15.0)
+
+
 def treiber_tot(c):
     """Der Treiber stürzt ab. Eine Person lässt den Arm absenken, dann startet die Steuerung neu."""
     c.heben()
@@ -291,8 +349,7 @@ def waechter_tot(c):
     alte = abschiessen(c, 'waechter')
     c.waechter = None
     kommt_wieder(c, 'waechter', alte)
-    # Mit Board sieht die Brücke noch bis zu 20 s zwei Wächter und lässt nichts durch, bis DDS den alten vergisst.
-    c.ok(c.bis('haelt', 40.0 if c.bruecke else 15.0), 'er merkt, dass der Arm noch hält', c.stufe())
+    c.ok(c.bis('haelt', 15.0), 'er merkt, dass der Arm noch hält', c.stufe())
     c.gehalten('Wächter abgestürzt')
     c.weiter('Wächter neu gestartet', 2.5)
 
@@ -380,9 +437,9 @@ def strom(c):
          f'höchstens {c.weiteste:.2f} Grad, bis {c.schnellste:.2f} rad/s')
 
 
-MIT_BOARD = [usb, bruecke_tot]
-URSACHEN = [bus, bus_fahrt, bus_lang, *MIT_BOARD, regler_aus, hardware_aus, treiber_haengt, waechter_tot, abschalten, hitze,
-            motor, strom, treiber_tot, grenze]      # nach grenze steht J1 so, dass sich nichts mehr freigeben lässt
+MIT_BOARD = [usb, bruecke_haengt, bruecke_tot]
+URSACHEN = [bus, bus_fahrt, bus_lang, kabelbruch, *MIT_BOARD, regler_aus, hardware_aus, treiber_haengt, waechter_haengt,
+            waechter_tot, abschalten, hitze, motor, strom, treiber_tot, grenze]      # nach grenze steht J1 so, dass sich nichts mehr freigeben lässt
 EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
 
 

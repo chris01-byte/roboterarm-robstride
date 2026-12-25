@@ -141,6 +141,39 @@ def test_a_program_of_another_user_is_not_overlooked(proc, monkeypatch):
     assert netz.erreichbare(DOMAENE, ordner) == ['waechter (Prozess 10)']
 
 
+@pytest.mark.parametrize('befehl, umgebung, zaehlt', [
+    (['/usr/bin/python3', '/ws/install/roboterarm_robstride/lib/roboterarm_robstride/waechter', '--ros-args'],
+     'ROS_DOMAIN_ID=7', True),
+    (['python3', '-m', 'roboterarm_robstride.waechter_node'], 'ROS_DOMAIN_ID=7', True),
+    (['python3', '-m', 'roboterarm_robstride.waechter_node'], 'ROS_DOMAIN_ID=8', False),    # eine andere Simulation
+    (['python3', '-m', 'roboterarm_robstride.waechter_node'], 'HOME=/x', False),            # Domäne 0
+    (['ros2', 'run', 'roboterarm_robstride', 'waechter'], 'ROS_DOMAIN_ID=7', False),        # startet ihn nur
+    (['/ws/install/roboterarm_robstride/lib/roboterarm_robstride/usb_bruecke'], 'ROS_DOMAIN_ID=7', False),
+    (['python3', '-m', 'roboterarm_robstride.mein_waechter'], 'ROS_DOMAIN_ID=7', False),
+])
+def test_how_many_guards_run_here(tmp_path, befehl, umgebung, zaehlt):
+    for pid in (10, 11):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / 'cmdline').write_bytes('\0'.join(befehl).encode() + b'\0')
+        (tmp_path / str(pid) / 'environ').write_bytes(f'PATH=/bin\0{umgebung}\0'.encode())
+    (tmp_path / '12').mkdir()                               # gerade beendet
+    assert netz.laufen('waechter', DOMAENE, tmp_path) == (2 if zaehlt else 0)
+
+
+def test_a_guard_of_another_user_counts_too(tmp_path, monkeypatch):
+    (tmp_path / '10').mkdir()
+    (tmp_path / '10' / 'cmdline').write_bytes(b'python3\0-m\0roboterarm_robstride.waechter_node\0')
+    (tmp_path / '10' / 'environ').write_bytes(b'')
+    lesen = Path.read_bytes
+
+    def verboten(self):
+        if self.name == 'environ':
+            raise PermissionError(self)
+        return lesen(self)
+    monkeypatch.setattr(Path, 'read_bytes', verboten)
+    assert netz.laufen('waechter', DOMAENE, tmp_path) == 1
+
+
 def test_without_the_kernel_table_it_does_not_claim_to_be_safe(tmp_path):
     with pytest.raises(OSError):
         netz.erreichbare(DOMAENE, tmp_path)

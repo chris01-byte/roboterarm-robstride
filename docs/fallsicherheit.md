@@ -1,6 +1,6 @@
 # Der Arm fällt nur im absoluten Notfall
 
-Stand: 24.12.2026. Oberste Regel, Entscheidung des Besitzers vom selben Tag. Sie löst die vom 21.12.2026 ab, nach der der Arm bei jedem Strom- oder Busausfall fallen sollte.
+Stand: 25.12.2026. Oberste Regel, Entscheidung des Besitzers vom 24.12.2026. Sie löst die vom 21.12.2026 ab, nach der der Arm bei jedem Strom- oder Busausfall fallen sollte.
 
 > Der Arm fällt nicht wegen Aussetzern von Bus oder Ansteuerung. Er hält seine Stellung oder senkt sich langsam ab. Fallen darf er nur, wenn im Notfall der Strom weg ist.
 
@@ -32,13 +32,16 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Bus fällt 0,5 s aus | fiel | hält, geht von selbst weiter | 0,0° |
 | Bus fällt mitten in der Fahrt aus | fiel | bleibt stehen, bricht die Fahrt ab | 0,0° |
 | Bus fällt 8 s aus, mit 0,85 kg | fiel | hält, eine Person gibt neu frei | 0,0°, bei der Freigabe 2,2° |
+| Buskabel löst sich mitten im Arm, vor J3 | fiel | alle halten; eine Person senkt J2 langsam ab, J3 bis J6 halten bis das Kabel wieder steckt | 0,0° |
 | USB-Kabel 2 s gezogen | fiel | hält, geht von selbst weiter | 0,0° |
 | USB-Kabel 8 s gezogen | fiel | hält, eine Person gibt neu frei | 0,0° |
+| Brücke zum USB-Board steht 2 s, in Ruhe und in der Fahrt | fiel | hält, geht von selbst weiter | 0,0° |
 | Brücke zum USB-Board stürzt ab | fiel | hält, startet neu | 0,0° |
 | Bahnregler wird abgeschaltet | fiel | hält, bis er wieder läuft | 0,0° |
 | Hardware wird abgeschaltet | fiel | hält, eine Person gibt neu frei | 0,0° |
 | Treiber steht 2 s, Rechner überlastet | fiel | hält, geht von selbst weiter | 0,0° |
 | Treiber stürzt ab | fiel | hält, Steuerung neu starten, neu freigeben | 0,0° |
+| Wächter steht 2 s, in Ruhe und in der Fahrt | fiel | Motoren halten, geht von selbst weiter | 0,0° |
 | Wächter stürzt ab | fiel | Motoren halten, er startet neu und hält weiter | 0,0° |
 | Sollwert hinter der Grenze | fiel | hält, eine Person senkt ab | 0,0° |
 | Ein Motor schaltet sich ab | alle ließen los | die anderen fünf halten | 0,1° |
@@ -48,14 +51,14 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 
 Die 2,2° bei der neuen Freigabe sind so viel, wie die Last den Arm ohnehin durchdrückt: Der Bahnregler hält ab dann die gemessene Stellung.
 
-Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, und bei jeder sackt der Arm um rund 150° durch, schon bei 0,5 s Busausfall. Und von 28 absichtlich eingebauten Fehlern in Wächter, Brücke, Absenken, Einrichtprogramm und Haltetest findet jeden eine Prüfung.
+Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, und bei jeder sackt der Arm um rund 150° durch, schon bei 0,5 s Busausfall. Bei den übrigen folgt „fiel“ aus derselben Überwachung von 0,2 s. Und von 28 absichtlich eingebauten Fehlern in Wächter, Brücke, Absenken, Einrichtprogramm und Haltetest findet jeden eine Prüfung.
 
 ## Wobei er noch fällt
 
 | Ursache | Was man dagegen tun kann |
 | --- | --- |
 | **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
-| **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze als häufigsten Grund fängt der Wächter vorher ab |
+| **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist oder die Spannung einbricht | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze fängt der Wächter vorher ab. Gegen den Spannungseinbruch hilft nur eine Versorgung mit Reserve, siehe unten |
 | **Zu schwere Last:** Mit 3 kg gibt J4 an seiner Momentgrenze nach | Beim Anheben erst wenige Zentimeter hoch und das Gewicht prüfen (offen, gehört zum Greifablauf). J3 und J4 haben mit 0,85 kg nur 25 % Reserve bis zur Momentgrenze. Ob das reicht, zeigen die gemessenen Haltemomente in A5 |
 
 ## Der Preis
@@ -78,6 +81,7 @@ Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu än
 2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an.** Der Arm hält von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten.
 3. **Vor jedem geplanten Abschalten senkt der Roboter den Arm ab** und wartet auf die Antwort von `arm/freigeben` (bis zu 40 s, gewöhnlich 10 s).
 4. **Rechtzeitig vor leerem Akku** ebenso.
+5. **Die Spannung bricht unter Last nicht ein.** Sonst schalten sich Motoren mit dem Fehler „Unterspannung“ ab, und ihr Gelenk fällt. Am Labornetzteil gilt das auch für die Strombegrenzung: Greift sie, während der Arm oben ist, sinkt die Spannung.
 
 ## Der neue CAN-Adapter
 

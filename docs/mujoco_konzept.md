@@ -71,7 +71,7 @@ Diese Regeln gehen allem anderen vor. Kannst du eine nicht einhalten, hörst du 
 - **Greifer:** 85 mm mit DYNAMIXEL XL330-M077-T. Der Servo treibt eine selbsthemmende Spindel Tr8×2 und ein Parallelgestänge.
 - **Handkamera:** Orbbec Gemini 305.
 - **Einsatz:** Beide Roboter, HomeMy und Amadeus, tragen denselben Arm.
-- **Keine Bremse:** Der Arm hat keine Bremse und keine Dämpfung. Ohne Strom fällt er in die Hängestellung. Das ist gewollt.
+- **Keine Bremse:** Der Arm hat keine Bremse und keine Dämpfung. Ohne Strom fällt er in die Hängestellung. Nur dann, siehe [`fallsicherheit.md`](fallsicherheit.md).
 
 ### Die Simulation heute
 

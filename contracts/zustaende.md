@@ -15,7 +15,7 @@ Dieser Vertrag gilt für Treiber, Startdateien, Bahnplanung und die Roboter-Repo
 | Geregelt | in Run | `zustand` „geregelt“, Hardware und Bahnregler `active` | hält und fährt |
 | Pause | in Run | `zustand` „pause“ | hält, bis wieder Sollwerte kommen |
 | Hält | in Run | `zustand` „haelt“, der Grund steht in `grund` | hält, bis eine Person entscheidet |
-| Senkt | in Run | `zustand` „senkt“ | geht langsam nach unten, danach gehen die Motoren aus. Liegt er vorher auf (`liegt_auf`), bleiben sie an und bremsen nur |
+| Senkt | in Run | `zustand` „senkt“ | geht langsam nach unten, danach gehen die Motoren aus. Liegt er vorher auf (`liegt_auf`) oder schweigt J2 oder J4, bleiben sie an und bremsen nur |
 
 Nach dem Start des Wächters steht `zustand` kurz auf „unklar“, bis er weiß, ob die Motoren noch von vorher halten. Antwortet kein Motor, bleibt es dabei.
 

@@ -24,6 +24,14 @@ ros2 control switch_controllers --activate arm_controller
 
 Nach dem ersten Befehl hat jeder Motor seine Momentgrenze bestätigt und ist in Run, hält aber noch nicht. Nach dem zweiten hält der Bahnregler die aktuelle Stellung und nimmt Bahnen an.
 
+Zum Aufhören zuerst den Arm absenken, dann die Programme beenden:
+
+```bash
+ros2 service call /arm/freigeben std_srvs/srv/SetBool "{data: false}"
+```
+
+Der Wächter führt den Arm langsam nach unten und schaltet die Motoren erst dort ab. Wer stattdessen gleich Strg+C drückt, hat einen gehobenen Arm, der ohne Steuerung weiter hält: Kein Ende und kein Absturz eines Programms lässt ihn fallen. Regel, Ursachen und Preis: [`docs/fallsicherheit.md`](../../docs/fallsicherheit.md).
+
 ## Bahnplanung in der Simulation
 
 ```bash
@@ -84,7 +92,8 @@ Diese Skripte prüfen das Zusammenspiel in der laufenden Simulation. Sie stehen 
 
 | Skript | Prüft |
 | --- | --- |
-| `ablauf_sim.py` | Start ohne Freigabe und ohne gemeinsamen Speicher, Freigabe am Wächter vorbei scheitert, ebenso solange ein Programm des Arms aus dem Heimnetz erreichbar ist, Freigabe über den Wächter mit bestätigten Momentgrenzen, Fahrt nach „Bereit“, 0,85 kg Last unter den Momentgrenzen, kurzer Busaussetzer und kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe, alle halten; die neue Freigabe lässt den Arm hängen statt zum alten Sollwinkel zu springen, und die Gelenkwinkel werden wieder gemeldet), Busausfall, Stromausfall bei gehobenem Arm (A4: J2 zählt danach in der falschen Motorumdrehung, der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm neu eingeschaltet ist), Sollwert hinter der Grenze, zu schwere Last (3 kg: J4 gibt an seiner Momentgrenze nach), danach keine neue Freigabe bis zum Neustart der Steuerung; Verzug durch den Wächter. Mit `board:=true` dasselbe über das nachgebildete USB-Board, dazu das im Betrieb gezogene USB-Kabel |
+| `ablauf_sim.py` | Start ohne Freigabe und ohne gemeinsamen Speicher, Freigabe am Wächter vorbei scheitert, ebenso solange ein Programm des Arms aus dem Heimnetz erreichbar ist, Freigabe über den Wächter mit bestätigten Momentgrenzen, Fahrt nach „Bereit“, 0,85 kg Last unter den Momentgrenzen, kurzer Busaussetzer im Betrieb (der Arm hält, es geht von selbst weiter), kurzer Stromausfall im Betrieb (A4: keine Wiederfreigabe; die neue Freigabe lässt den Arm hängen statt zum alten Sollwinkel zu springen, und die Gelenkwinkel werden wieder gemeldet), langer Busausfall (der Arm hält, auch während eine Person neu freigibt), Stromausfall bei gehobenem Arm (A4: J2 zählt danach in der falschen Motorumdrehung, der Wächter verweigert die Freigabe, bis der Strom am hängenden Arm neu eingeschaltet ist), zu schwere Last (3 kg: J4 gibt an seiner Momentgrenze nach) und danach Absenken, Sollwert hinter der Grenze (der Arm hält), danach keine neue Freigabe bis zum Neustart der Steuerung; Verzug durch den Wächter. Mit `board:=true` dasselbe über das nachgebildete USB-Board, dazu das im Betrieb gezogene USB-Kabel |
+| `ablauf_halten.py` | Oberste Regel: löst bei gehobenem Arm jede Ausfallursache einzeln aus und misst, wie weit und wie schnell er nachgibt. Bus, Bahnregler, Hardware, eingefrorene und abgeschossene Programme, ein ausgefallener Motor, Hitze, Abschalten, Stromausfall; mit `board:=true` dazu USB-Kabel und Brücke. Startet mit `sim.launch.py gleichtakt:=false`, dauert 6, mit Board 8 Minuten. Einzelne Ursachen gehen als Argumente |
 | `ablauf_lesen.py` | Das Lesewerkzeug zeigt die Winkel, die Motoren bekommen nur Lesefragen |
 | `ablauf_kalibrierung.py` | 24 Lagen am Wandbrett anfahren und aufnehmen, rechnen, eingebaute Fehler wiederfinden, Kalibrierdatei schreiben, Fingerspitze vor vier Brettecken. Startet mit `kalibrierung_sim.launch.py`, dauert etwa 8 Minuten. |
 | `ablauf_nachmessen.py` | An 8 Stellen, jede aus Ruhe: Gegenstand 1 bis 5 cm neben der gemeldeten Stelle, Suchblick anfahren, messen, näher heranfahren, noch einmal messen, Griff planen, Vorgriff anfahren, nachstellen, Greifpunkt gegen die wahre Lage, zurück nach Ruhe. Startet mit `nachmessen_sim.launch.py`, dauert etwa 7 Minuten. |
@@ -108,11 +117,11 @@ Am 24.12.2026 `ablauf_serie.py` mit `physik:=mujoco`: 90 von 90 Griffen, auf den
 | Haltemoment in „Bereit“, J2 und J4 | 4,8 Nm und 1,5 Nm |
 | Größte Abweichung mit 0,85 kg | 1,7° |
 | Haltemoment mit 0,85 kg, J2, J4, J6 | 7,4 Nm, 4,1 Nm, 1,8 Nm |
-| Zeit bis zur Fehlermeldung nach Busausfall | 0,5 s |
+| Busausfall | nach 0,5 s hält der Wächter selbst, nach 5 s gibt der Treiber auf |
 | Alter der Sollwerte bei der Attrappe, durch den Wächter, 20.12.2026 | Median 1,8 ms, 99 % unter 12,5 ms, höchstens 27 ms |
 | Im Gleichtakt, 21.12.2026, zwei Läufe: Antwort des Treibers je Takt in Wanduhr | Median 2,6 und 3,0 ms, 99 % unter 5 ms, 0 von 2800 und 1 von 2900 Takten ohne alle Sollwerte, 1,0-fache Echtzeit |
-| Längste Lücke zwischen zwei Sollwerten für einen Motor in Run | 15 und 113 ms Wanduhr; der Treiber hält nach 500 ms an |
-| Gesperrte Freigabebefehle: am Wächter vorbei, Busaussetzer, Stromausfall | 18, 6, 6 |
+| Längste Lücke zwischen zwei Sollwerten für einen Motor in Run | 15 und 113 ms Wanduhr; der Wächter hält nach 500 ms selbst |
+| Gesperrte Freigabebefehle: am Wächter vorbei, Stromausfall | 18, 6 |
 
 | Messwert aus `ablauf_planung.py` | Wert |
 | --- | --- |

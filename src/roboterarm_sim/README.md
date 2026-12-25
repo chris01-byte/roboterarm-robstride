@@ -73,6 +73,7 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 | `sim/nutzlast` | Thema | Masse am Greifpunkt in kg |
 | `sim/temperatur` | Thema | so warm melden sich alle Motoren, in °C |
 | `sim/motorfehler` | Thema | dieses Gelenk schaltet seinen Motor wegen eines Fehlers ab; leer löscht alle Fehler |
+| `sim/kabelbruch` | Thema | vor diesem Gelenk löst sich im Arm das Buskabel, ab da hört kein Motor mehr etwas; leer steckt es wieder ein |
 
 ## Prüfen
 
@@ -82,4 +83,4 @@ Im Hauptordner des Repos:
 pytest src/roboterarm_sim/test
 ```
 
-115 Prüfungen: 44 der Attrappe in `test_sim.py`, 33 zur obersten Regel in `test_halten.py` (fällt der Arm bei keinem Aussetzer, senkt er sich langsam ab?), 11 des Gleichtakts in `test_takt.py`, 27 der Brücke zum USB-Board in `test_bruecke.py`. Sechs der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Stromausfall und sonst bei keiner Ursache, senkt sich langsam ab, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.
+122 Prüfungen: 44 der Attrappe in `test_sim.py`, 36 zur obersten Regel in `test_halten.py` (fällt der Arm bei keinem Aussetzer, senkt er sich langsam ab?), 11 des Gleichtakts in `test_takt.py`, 31 der Brücke zum USB-Board in `test_bruecke.py`. Zehn der letzten brauchen ROS. Darunter: Der Arm fällt ohne Freigabe, hält freigegeben eine Stellung, fällt bei Stromausfall und sonst bei keiner Ursache, senkt sich langsam ab, jeder Motor bestätigt seine Momentgrenze, 0,85 kg halten die Gelenke unter ihren Grenzen, bei zu schwerer Last gibt der Arm nach statt die Motoren zu überlasten, der alte Sollwinkel nach einem Fehler bekommt kein Moment, das Lesewerkzeug gibt nie frei, und der Gleichtakt wartet auf alle Sollwerte, lässt die Zeit aber weiterlaufen, wenn der Treiber schweigt, und läuft nie vor der Wanduhr.

@@ -257,6 +257,37 @@ def test_one_motor_fails_and_the_others_hold(name):
     assert a.arm.counts()[name].get('enable') == 1, 'niemand gibt ihn von selbst wieder frei'
 
 
+@pytest.mark.parametrize('ab', ['arm_j2', 'arm_j3', 'arm_j5'])
+def test_a_loose_cable_inside_the_arm(ab):
+    """Ab diesem Gelenk hört kein Motor mehr etwas. Sie halten von selbst, und was noch hört, geht auf Wunsch nach unten."""
+    a = Anlage.haltend(BEREIT, 0.85)
+    a.arm.loosen_bus_cable(ab)
+    a.laufen(5.0)
+    a.treiber.lebt = False                              # nach 5 s ohne Rückmeldung gibt er auf
+    a.vom_treiber(a.treiber.abschalten())
+    a.laufen(2.0)
+    a.haelt()
+    stumm = [j.name for j in CFG.joints if j.name >= ab]
+    assert a.w.stufe == HAELT and a.w.zustand()['stumm'] == stumm
+    a.merken()
+    assert a.w.senken('Eine Person schaltet ab.')
+    a.laufen(20.0)
+    unten = {'arm_j2': [], 'arm_j3': [1], 'arm_j5': [1, 3]}[ab]
+    assert all(abs(math.degrees(a.arm.q[i])) < 15.0 for i in unten)
+    andere = [round(math.degrees(a.arm.q[i] - a.q0[i]), 1) for i in (1, 3, 5) if i not in unten]
+    assert max(map(abs, andere)) < 6.0, f'{andere}: Die Last drückt anders, wenn der Arm unten ist, mehr nicht'
+    haengt = ab == 'arm_j5'                             # J2 und J4 sind unten, tiefer geht es nicht
+    assert a.vmax < 0.6 and (a.w.stufe == AUS) == haengt
+    assert a.arm.modes() == ([p.MODE_RESET] * 4 if haengt else [p.MODE_RUN] * 4) + [p.MODE_RUN] * 2
+    assert a.w.nicht_bestaetigt == ([5, 6] if haengt else [])
+    a.arm.loosen_bus_cable('')                          # jemand steckt es wieder ein
+    if haengt:
+        a.w.anhalten()                                  # und schaltet noch einmal ab
+    a.laufen(15.0)
+    assert a.w.stufe == AUS and a.arm.modes() == [p.MODE_RESET] * 6
+    assert a.vmax < (1.5 if haengt else 1.0), f'{a.vmax:.2f} rad/s'     # dort schwingt nur noch die Hand aus, um 20 Grad
+
+
 def test_a_hot_motor_makes_the_arm_go_down_before_it_switches_off():
     a = Anlage.haltend()
     a.w.temperatur[4] = CFG.warm + 1

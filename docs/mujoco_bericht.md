@@ -618,7 +618,7 @@ Nach allen Änderungen bestehen auch die übrigen betroffenen Abläufe: `ablauf_
 | Becher und Schachtel rutschen nach dem Anheben heraus | Verlust erkannt, Halt, gerade zurück, Ruhe |
 | Not-Halt mitten im Anheben: der Motorstrom fällt aus | die Fahrt bricht ab, alle Motoren sind aus und bleiben es, der Unterarm fällt auf die Tischplatte (gerechnet 343 N), die Dose bleibt im Griff |
 
-Nach jedem Fehler steht der Arm in Ruhe und hat nichts berührt. Nur beim Not-Halt fällt er, das ist so gewollt (Entscheidung vom 21.12.2026). Danach gibt niemand von selbst wieder frei.
+Nach jedem Fehler steht der Arm in Ruhe und hat nichts berührt. Nur beim Not-Halt fällt er, denn dabei ist der Strom weg ([`fallsicherheit.md`](fallsicherheit.md)). Danach gibt niemand von selbst wieder frei.
 
 ### Was die Probeläufe gezeigt haben
 

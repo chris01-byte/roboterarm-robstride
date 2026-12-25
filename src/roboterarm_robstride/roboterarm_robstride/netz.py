@@ -119,6 +119,27 @@ def erreichbare(domaene, proc=Path('/proc')):
     return sorted(gefunden)
 
 
+def laufen(programm, domaene, proc=Path('/proc')):
+    """Wie oft läuft dieses Programm aus roboterarm_robstride auf diesem Rechner in dieser ROS-Domäne?
+
+    Im Zweifel zählt eins mehr: wessen Domäne sich nicht lesen lässt, und jedes Programm, dem jemand diese Datei übergibt.
+    """
+    muster, anzahl = re.compile(rf'roboterarm_robstride[/.](.*[/.])?{programm}(_node)?(\.py)?$'), 0
+    for ordner in proc.glob('[0-9]*'):
+        try:
+            if not any(muster.search(teil) for teil in
+                       (ordner / 'cmdline').read_bytes().decode(errors='replace').split('\0')):
+                continue
+            werte = (ordner / 'environ').read_bytes().decode(errors='replace').split('\0')
+            andere = next((w.partition('=')[2] for w in werte if w.startswith('ROS_DOMAIN_ID=')), '') or '0'
+            anzahl += andere == str(domaene)
+        except PermissionError:
+            anzahl += 1
+        except (FileNotFoundError, ProcessLookupError):     # inzwischen beendet
+            continue
+    return anzahl
+
+
 if __name__ == '__main__':
     for name_, wert_ in umgebung().items():
         print(f'unset {name_}' if wert_ is None else f"export {name_}='{wert_}'")

@@ -516,3 +516,25 @@ def test_only_the_guard_may_write_to_the_motors(knoten, nur_lesen, namen, einwan
     time.sleep(0.3)
     node.on_timer()
     assert bool(node.bruecke.einwand) == einwand, node.bruecke.einwand
+
+
+@pytest.mark.parametrize('laufen, heimnetz, einwand', [
+    (1, 'zu', False),           # der alte ist abgestürzt, DDS hat es nur noch nicht gemerkt
+    (2, 'zu', True),            # zwei Wächter
+    (0, 'zu', True),            # wer da schreibt, lässt sich nicht feststellen
+    (1, 'offen', True),         # der zweite könnte auf einem anderen Rechner laufen
+])
+def test_a_restarted_guard_may_write_at_once(knoten, monkeypatch, laufen, heimnetz, einwand):
+    from roboterarm_robstride import netz
+    node, _, sender, warte = knoten(nur_lesen=False)
+    monkeypatch.setattr(netz, 'laufen', lambda programm, domaene: laufen)
+    monkeypatch.setenv(netz.SCHALTER, heimnetz)
+    for name in ['arm_waechter', 'arm_waechter_weiterleitung'] * 2:
+        sender(name, 'to_can_bus')
+    assert warte(lambda: len(node.get_publishers_info_by_topic('to_can_bus')) == 4)
+    node.on_timer()
+    assert bool(node.bruecke.einwand) == einwand, node.bruecke.einwand
+    if not einwand:
+        sender('fremdes_programm', 'to_can_bus')
+        assert warte(lambda: node.bruecke.einwand)
+        assert 'fremdes_programm' in node.bruecke.einwand and 'arm_waechter' not in node.bruecke.einwand

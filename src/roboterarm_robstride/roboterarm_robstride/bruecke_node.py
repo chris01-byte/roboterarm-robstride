@@ -39,6 +39,7 @@ SCHREIBFRIST = 0.02     # nimmt das Board so lange nichts an, gilt es als abgeri
 # Auf from_can_bus antwortet der Wächter dem Treiber nur auf die Frage nach der Überwachung.
 SENDER = {'from_can_bus': ('usb_bruecke', 'arm_waechter_weiterleitung'),
           'to_can_bus': ('arm_waechter', 'arm_waechter_weiterleitung')}
+WAECHTER = ('arm_waechter', 'arm_waechter_weiterleitung')      # seine beiden Knoten, ein einziges Programm
 # Nach der Wanduhr, wie der Wächter und aus demselben Grund, siehe waechter_node.py.
 WANDUHR = [Parameter('use_sim_time', Parameter.Type.BOOL, False)]
 
@@ -88,6 +89,12 @@ class BrueckeNode(Node):
             if thema == 'from_can_bus' or not self.bruecke.nur_lesen:
                 zuviel += Counter(e.node_name for e in self.get_publishers_info_by_topic(thema)) - Counter(erlaubt)
         del zuviel['_NODE_NAME_UNKNOWN_']                           # gerade erst entdeckt, beim nächsten Mal bekannt
+        # Startet der Wächter nach einem Absturz neu, sieht DDS den alten noch bis zu 20 s. So lange ließe sich ein Arm, der
+        # noch hält, nicht absenken. Läuft auf diesem Rechner nur ein Wächter, ist es der neue, und er darf sofort schreiben.
+        if any(zuviel[name] for name in WAECHTER) and not netz.offen() and \
+                netz.laufen('waechter', self.context.get_domain_id()) == 1:
+            for name in WAECHTER:
+                del zuviel[name]
         return sorted(zuviel)
 
     def on_timer(self):

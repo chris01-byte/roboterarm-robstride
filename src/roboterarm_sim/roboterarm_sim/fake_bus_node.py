@@ -16,6 +16,8 @@ Prüfstand, alles unter sim/:
   sim/temperatur     Thema: So warm melden sich alle Motoren, in °C (std_msgs/Float64)
   sim/motorfehler    Thema: Dieses Gelenk schaltet seinen Motor wegen eines Fehlers ab, leer löscht alle Fehler
                      (std_msgs/String)
+  sim/kabelbruch     Thema: Vor diesem Gelenk löst sich im Arm das Buskabel, ab da hört kein Motor mehr etwas. Strom haben
+                     sie weiter. Leer steckt es wieder ein (std_msgs/String)
 
 Mit dem Parameter usb_geraet hängen die Motoren nicht an diesen Themen, sondern hinter einem nachgebildeten USB-Board
 von RobStride (board.py), unter diesem Pfad. Davor sitzt dann die Brücke usb_bruecke. Dazu kommt:
@@ -110,6 +112,7 @@ class FakeBusNode(Node):
         self.create_subscription(Float64, 'sim/nutzlast', self.on_payload, 10)
         self.create_subscription(Float64, 'sim/temperatur', self.on_temperature, 10)
         self.create_subscription(String, 'sim/motorfehler', self.on_fault, 10)
+        self.create_subscription(String, 'sim/kabelbruch', self.on_loose_cable, 10)
         self.schnellste = 0.0                          # höchste Drehzahl seit der letzten Meldung, rad/s
         self.gleichtakt = bool(self.get_parameter('gleichtakt').value)
         self.takt = None
@@ -311,6 +314,11 @@ class FakeBusNode(Node):
             for joint, motor in zip(self.arm.joints, self.arm.motors):
                 motor.set_fault(p.FAULT_OVERCURRENT if joint.name == msg.data else 0)
         self.get_logger().warning(f'Motorfehler: {msg.data or "keiner"}')
+
+    def on_loose_cable(self, msg):
+        with self.lock:
+            self.arm.loosen_bus_cable(msg.data)
+        self.get_logger().warning(f'Buskabel im Arm: {f"lose vor {msg.data}" if msg.data else "steckt"}')
 
     def on_payload(self, msg):
         with self.lock:
