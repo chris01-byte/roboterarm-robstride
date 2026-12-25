@@ -89,8 +89,8 @@ In der Simulation läuft mit `board:=true` alles über die Brücke und ein nachg
 
 ## Bekannte Grenzen
 
-- Am echten Motor sind Protokoll, Winkel und das Format des USB-Boards geprüft, nur mit Leseanfragen ([Messung](../../docs/motormessung.md)). Freigabe, Sollwert und Schreibbefehl noch nicht.
-- Die Brücke ist am echten Board noch nicht gelaufen. Ob es mit ihr die Last von sechs Motoren schafft, misst der [Tischtest](../../tools/tischtest/README.md) an einem Motor, nur mit Leseanfragen.
+- Am echten RS02 sind Protokoll, Winkel, Schreibbefehl, Freigabe und Sollwert geprüft, einzeln am Tisch mit höchstens 1 Nm ([Messung](../../docs/motormessung.md)). Der Treiber `robstride_ros2` und ein ganzer Arm noch nicht.
+- Die Brücke hat am echten Board mit einem Motor und der Last von sechs 4 von 12 000 Fragen verloren (25.12.2026, Mac). Dort dauerte ein Takt in gut 1 % der Fälle länger als 10 ms. Am Rechner des Arms misst es der [Tischtest](../../tools/tischtest/README.md) mit `--last`.
 - Meldet sich ein Motor ungefragt, etwa mit einem Fehler, während der Rechner sendet, kann das Board trotz der Brücke eine Nachricht verlieren.
 - Für zwölf Motoren reicht das Board nicht: Mit dem Warten auf die Antworten passen sechs in einen Takt von 10 ms.
 - Ob das Board den Rechner galvanisch vom Motorkreis trennt, sagt der Hersteller nicht. Für den fertigen Roboter ist deshalb ein getrennter SocketCAN-Adapter vorgesehen. Das fertige Paket `ros2_socketcan` kennt weder „nur lesen“ noch die Sperre gegen eine Simulation nebenher. Deshalb bekommt dann besser diese Brücke einen zweiten Anschluss.

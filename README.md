@@ -2,7 +2,7 @@
 
 Gemeinsames Arm-Repo für zwei Roboter: Amadeus ([Roboter_ws](https://github.com/chris01-byte/Roboter_ws)) und [HomeMy](https://github.com/chris01-byte/HomeMy). Hier liegt alles, was zum Arm selbst gehört. Was vom einzelnen Roboter abhängt, bleibt im jeweiligen Roboter-Repo.
 
-**Stand:** Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappe, Treiber, Bahnregler und Bahnplanung. Er greift dort eine Dose vom Tisch und kalibriert sich mit der Handkamera. Noch kein Test am echten Motor. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
+**Stand:** Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappe, Treiber, Bahnregler und Bahnplanung. Er greift dort eine Dose vom Tisch und kalibriert sich mit der Handkamera. Ein RS02 und ein RS00 sind einzeln am Tisch gemessen, bewegt hat sich noch kein Arm. Der Plan steht in [`docs/masterplan.md`](docs/masterplan.md), der aktuelle Stand in [`CURRENT_STATE.md`](CURRENT_STATE.md).
 
 ## Der Arm
 

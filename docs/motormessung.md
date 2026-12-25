@@ -20,6 +20,29 @@ Gemessen am 24.12.2026 an einem RS02 und einem RS00, einzeln am Tisch mit dem [T
 
 Im Stillstand streute der Winkel höchstens um 0,02°.
 
+## Halten ohne Bus, am RS02
+
+Gemessen am 25.12.2026 mit dem [Haltetest](../tools/haltetest/README.md): Ein RS02 bekam zum ersten Mal Kraft, höchstens 1 Nm, und nur den Befehl, stehen zu bleiben. Einzeln am Tisch, ohne Last und ohne das Getriebe von J2, 24,6 V, 22 °C.
+
+| Frage | Ergebnis | Folge für den Arm |
+| --- | --- | --- |
+| Hält er seine Stellung? | ja, 2,2° von Hand ausgelenkt, federt zurück | |
+| **Hält er ohne Bus?** | **ja: 70 s lang USB-Kabel ab, danach 0,02° daneben und noch in Betrieb** | Darauf beruht, dass der Arm bei keinem Aussetzer fällt ([`fallsicherheit.md`](fallsicherheit.md)). Beim RS02 stimmt es, beim RS00 steht der Test aus |
+| Bremst er auf Befehl nur noch? | ja, Dämpfung 0,31 statt 0,30 Nm s/rad | So senkt der Wächter den Arm ab |
+| Geht er auf Befehl aus? | ja, von ihm bestätigt | |
+| Nimmt er eine Momentgrenze an? | ja, 1 Nm geschrieben und zurückgelesen | |
+| Hält er sie auch ein? | offen: Bei 2,2° drückte er rechnerisch erst mit 0,8 Nm | Der Haltetest misst es seitdem jenseits von 5° |
+| Bremst er ohne Strom, schnell gedreht? | unklar, von Hand kaum zu spüren | Zeigt nur, wie hart der Arm bei Stromausfall aufkommt |
+
+Dass er sich ohne Kabel genauso wehrt, sagt die Hand. Stellung und Betriebsart hat das Programm unabhängig davon gelesen, bevor es ihm etwas Neues schickte.
+
+## Einrichten, am RS02
+
+Am 25.12.2026 wurde derselbe RS02 mit [`tools/einrichten`](../tools/einrichten/README.md) zu J2. Nummer 2 und die Zählung von −180 bis 180° (`zero_sta` 1) sind nach Aus- und Einschalten geblieben, die Probe mit der Momentgrenze war danach wie verlangt vergessen, es galt wieder der Werkswert 17 Nm.
+
+- Der erste Lauf meldete einen Fehler bei der Zählung, weil der Abtrieb zwischen Aus und Ein von Hand gedreht worden war (−43,8° vorher, −149,9° nachher). Die Wiederholung ohne Drehen bestand.
+- Der Wert 0x7016 (`loc_ref`) steht nach dem Einschalten auf dem Winkel, in dem der Motor gerade steht. Er ist also keine Einstellung; das Programm vergleicht ihn nicht mehr.
+
 ## Das USB-Board empfängt nichts, während es antwortet
 
 Solange das RobStride-USB-Board eine Antwort an den Rechner weitergibt, geht verloren, was gerade vom Rechner kommt. Eine Antwort dauert dort 17 Bytes, das sind 0,18 ms.
@@ -43,9 +66,21 @@ Ein Modell, das die Leitung Byte für Byte nachrechnet, trifft alle sechs Reihen
 
 **Folgen ohne Gegenmittel, gerechnet:** Der Treiber schickt alle 10 ms sechs Sollwerte auf einmal. Mindestens drei der sechs Motoren bekämen keinen gültigen. Mit der damals eingestellten Überwachung hätten sie sich nach 0,2 s abgeschaltet, und der Arm wäre gefallen; seit dem 24.12.2026 hielten sie stattdessen ihren letzten Sollwert. Dazu kann das Board aus den Resten zweier Sollwerte einen falschen zusammensetzen, in manchen Varianten des Modells in jedem Takt.
 
-**Gegenmittel in `usb_bruecke`:** höchstens zwei Nachrichten am Stück, dann auf beide Antworten warten. Zwei sind immer ganz am Board, bevor die erste Antwort dort sein kann, denn dazwischen liegen Frage und Antwort auf dem CAN-Bus. Das nachgebildete Board verliert genau wie das echte; über die Brücke kommt daran alles an, mit dem echten Treiber. Am echten Board ist die Brücke noch nicht gelaufen, das prüft `tools/tischtest --last`.
+**Gegenmittel in `usb_bruecke`:** höchstens zwei Nachrichten am Stück, dann auf beide Antworten warten. Zwei sind immer ganz am Board, bevor die erste Antwort dort sein kann, denn dazwischen liegen Frage und Antwort auf dem CAN-Bus. Das nachgebildete Board verliert genau wie das echte; über die Brücke kommt daran alles an, mit dem echten Treiber.
 
-**Wofür das Board reicht:** Lesen und Einrichten einzelner Motoren sind nicht betroffen, dort wartet jedes Programm auf die Antwort. Für einen Arm sollten drei Paare in 10 ms passen; eine Frage samt Antwort dauerte am Mac meist 1,35 ms. Für zwei Arme an einem Board reicht die Zeit nicht. Ein richtiger CAN-Adapter hat das Problem nicht ([`roboterarm_robstride`](../src/roboterarm_robstride/README.md), Abschnitt „Der Adapter für den fertigen Roboter“).
+**Am echten Board, 25.12.2026,** mit einem RS02 am Mac, 20 s lang alle 10 ms sechs Fragen über die Brücke (`tools/tischtest rs02 --last`):
+
+| | gemessen | erlaubt |
+| --- | --- | --- |
+| Fragen ohne Antwort | 4 von 12 000 (0,03 %) | 0,1 % |
+| Längste Pause ohne Antwort | 26 ms | 50 ms |
+| Sechs Fragen samt Antworten, meist | 5,1 ms | 10 ms |
+| in 99 % der Fälle unter | **11,0 ms** | 10 ms |
+| höchstens | 26,7 ms | |
+
+Das Gegenmittel wirkt: Ohne die Brücke ging bei zwei Fragen im Abstand von 0,37 oder 0,55 ms auch an diesem Tag jedes Mal eine verloren. Nur der Mac ist für den Takt zeitweise zu langsam. Gefährlich ist das nicht, ein Motor hält bis zum nächsten Sollwert den letzten. Ob der Rechner am Arm schnell genug ist, muss dort gemessen werden.
+
+**Wofür das Board reicht:** Lesen und Einrichten einzelner Motoren sind nicht betroffen, dort wartet jedes Programm auf die Antwort. Für einen Arm passen drei Paare meist in die 10 ms, siehe oben. Für zwei Arme an einem Board reicht die Zeit nicht. Ein richtiger CAN-Adapter hat das Problem nicht ([`roboterarm_robstride`](../src/roboterarm_robstride/README.md), Abschnitt „Der Adapter für den fertigen Roboter“).
 
 Zwei frühere Lasttests führten in die Irre. Der erste stellte einem Motor alle sechs Fragen auf einmal; davon blieb gut die Hälfte ohne Antwort, was nach einem langsamen Motor aussah. Der zweite schickte fünf der sechs an leere Nummern und meldete „bestanden“, weil niemand merkte, dass gerade diese verloren gingen. Der heutige läuft über die echte Brücke, und jede Nachricht braucht eine Antwort.
 
@@ -65,7 +100,7 @@ Der RS02 kennt nach dem Einschalten auch ganze Umdrehungen am Abtrieb. `mechPos`
 | 360° | −404,0° | −403,4° | **59,8°** | −300,0° |
 | 720° | −763,7° | −763,4° | **60,1°** | −660,0° |
 
-Beim RS02 stimmen alle fünf auf ein Grad. Nach mehreren Stunden ohne Strom am selben Abend stand derselbe Wert noch richtig. Beim RS00 fehlen ganze Umdrehungen.
+Beim RS02 stimmen alle fünf auf ein Grad. Nach mehreren Stunden ohne Strom am selben Abend stand derselbe Wert noch richtig. Am nächsten Morgen, 106° weiter gedreht und noch einmal aus- und eingeschaltet, stand er auf −19: genau das ergibt die Formel für −149,9° und die zwei ganzen Umdrehungen vom Vorabend. Ohne Gedächtnis stünde dort −4. Beim RS00 fehlen ganze Umdrehungen.
 
 Die wahrscheinliche Erklärung ist das Getriebe, also derselbe Nonius, der für J2 geplant war: Bei 7,75:1 steht der Motor nach jeder Umdrehung des Abtriebs um eine Vierteldrehung anders, erst nach vier Umdrehungen wiederholt sich das. Bei 10:1 steht er jedes Mal gleich.
 

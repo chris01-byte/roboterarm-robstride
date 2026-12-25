@@ -32,7 +32,7 @@ In der Simulation unter ROS 2 Jazzy, mit der Attrappe aus `roboterarm_sim`:
 - Einen Sollwert hinter seiner Grenze lehnt er ab und meldet einen Fehler.
 - Vor jeder Freigabe bekommt jeder Motor seine Momentgrenze; nach einer Freigabe bleibt der Arm ohne Moment, bis der Bahnregler läuft (A4, siehe unten).
 
-Am echten Motor ist nichts geprüft.
+Der Treiber selbst ist am echten Motor noch nicht gelaufen. Was über die Motoren schon gemessen ist: [Messung](motormessung.md).
 
 ## Halten statt fallen (A4)
 
@@ -112,7 +112,7 @@ Geprüft an der Attrappe ohne ROS (`roboterarm_sim/test/test_sim.py`):
 
 In der Simulation mit ROS (`ablauf_sim.py`): Vor der ersten Freigabe stehen in den Motoren die Werte ab Werk, danach in allen sechs die Werte aus `motoren.yaml`. Mit 0,85 kg in „Bereit“ halten J2 7,4 Nm und J4 4,1 Nm am Gelenk, weit unter ihren Grenzen. Mit 3 kg gibt J4 nach, und kein Motor gab mehr als seine Grenze: J2 17 von 20 Nm, J4 6 von 6 Nm, J6 3 von 3 Nm am Gelenk.
 
-Am echten Motor zu prüfen, nach A2: dass `limit_torque` sich schreiben und lesen lässt wie im Handbuch, dass der Motor ihn ohne Strom vergisst, und dass er nach einem Schreibbefehl weiter dem Treiber antwortet.
+Am echten RS02 gezeigt (25.12.2026): `limit_torque` lässt sich schreiben und lesen, und ohne Strom vergisst der Motor ihn. Noch zu prüfen: dass er die Grenze einhält (`tools/haltetest`) und nach einem Schreibbefehl weiter dem Treiber antwortet.
 
 ### Verworfen: Drehzahl im Wächter überwachen
 
@@ -172,16 +172,16 @@ Abhilfe:
 
 1. **Prüfung im Wächter:** Vor jeder Freigabe liest er Winkel (`mechPos`) und Momentgrenze jedes Motors (`winkel_einwand` in `waechter.py`). Steht im Motor noch die Grenze der letzten Freigabe, hatte er seitdem Strom, und seine Umdrehungen stimmen. Sonst muss der Arm frei hängen: J2 und J4 höchstens 15° neben null und in Ruhe. In der Simulation hält die Reibung ihn bis 8° daneben fest. Die Antwort nennt Gelenk, Grund und Abhilfe.
 2. **Nullpunkt von J5 bei 90°:** So verlässt kein direktes Gelenk −180 bis 180° ([`contracts/gelenke.md`](../contracts/gelenke.md)). Nebenbei fällt eine Zählung ab Werk sofort auf: In der Ruhestellung meldet J5 dann 360° statt 0°. `joints.py` lehnt eine Einstellung ab, mit der ein Winkel mehrdeutig bliebe.
-3. **`zero_sta` auf 1 und speichern**, in jedem Motor einmal beim Einrichten, mit [`tools/einrichten`](../tools/einrichten/README.md). Am echten Motor noch nicht ausprobiert.
+3. **`zero_sta` auf 1 und speichern**, in jedem Motor einmal beim Einrichten, mit [`tools/einrichten`](../tools/einrichten/README.md). Am ersten RS02 gemacht am 25.12.2026, die Zählung bleibt ohne Strom erhalten.
 
 Geprüft: Bei 6000 zufälligen Stellungen, in denen der Strom wiederkam und der Arm danach hing, ging kein falscher Winkel durch. `ablauf_sim.py` lässt den Strom bei gehobenem Arm 0,15 s ausfallen und prüft Ablehnung und Abhilfe.
 
-Bekannte Lücke: Liegt der gestreckte Arm bei J2 66 bis 87° auf und kommt der Strom dort wieder, meldet J2 etwa 0°, und das sieht wie Hängen aus. Mit gebeugtem Ellenbogen fällt es auf. Schließen könnte das der Umdrehungszähler 0x701D des RS02: Er kannte bei der Messung am 24.12.2026 auch ganze Umdrehungen ohne Strom, fünfmal von fünf ([Messung](motormessung.md)). Vor einer Verwendung ist er noch gezielt zu prüfen.
+Bekannte Lücke: Liegt der gestreckte Arm bei J2 66 bis 87° auf und kommt der Strom dort wieder, meldet J2 etwa 0°, und das sieht wie Hängen aus. Mit gebeugtem Ellenbogen fällt es auf. Schließen könnte das der Umdrehungszähler 0x701D des RS02: Er kannte bei den Messungen am 24. und 25.12.2026 auch ganze Umdrehungen ohne Strom, sechsmal von sechs ([Messung](motormessung.md)). Vor einer Verwendung ist er noch gezielt zu prüfen.
 
 Am echten Motor zu prüfen:
 
 - **A2, erledigt am 24.12.2026:** Beide Motortypen zählen ab Werk von 0 bis 360°, zählen in Reset weiter, solange sie Strom haben, und vergessen ohne Strom ganze Umdrehungen ([Messung](motormessung.md)).
-- **Beim Einrichten:** dass die Momentgrenze ohne Strom verloren geht. Darauf beruht die Erkennung des Stromausfalls. `tools/einrichten` prüft das bei jedem Motor. Der Speicherbefehl (Typ 22) sichert womöglich alle Werte, auch die Momentgrenze; deshalb speichert das Programm nicht, solange die Werte von Wächter oder Treiber im Motor stehen.
+- **Beim Einrichten:** dass die Momentgrenze ohne Strom verloren geht. Darauf beruht die Erkennung des Stromausfalls. `tools/einrichten` prüft das bei jedem Motor, beim ersten RS02 war es so (25.12.2026). Der Speicherbefehl (Typ 22) sichert womöglich alle Werte, auch die Momentgrenze; deshalb speichert das Programm nicht, solange die Werte von Wächter oder Treiber im Motor stehen.
 - **A5:** wie weit neben null die Reibung den stromlosen Arm wirklich festhält.
 
 ## Offene Punkte für A4 und A5
@@ -194,7 +194,7 @@ Am echten Motor zu prüfen:
 | Wächter in Python | Sein Verzug reicht in der Simulation. Ob er am Roboter unter Last reicht, zeigt A5; sonst in C++ neu schreiben. |
 | Keine Winkel ohne Freigabe | Bei inaktiver Hardware liefert der Treiber keine Winkel. Dafür gibt es das Lesewerkzeug. |
 | Kein Ausgleich der Schwerkraft | Der Treiber gibt bei Lageregelung nur Sollwinkel und Reglerwerte vor. Unter Last bleibt eine Abweichung, in der Simulation 1,7° mit 0,85 kg. |
-| Brücke zum Bus | Für das RobStride-Board gibt es `usb_bruecke` ([`roboterarm_robstride`](../src/roboterarm_robstride/README.md)), geprüft am nachgebildeten Board. Das echte Board empfängt nichts, während es antwortet; die Brücke schickt deshalb höchstens zwei Nachrichten am Stück und wartet auf die Antworten ([Messung](motormessung.md)). Ob es damit die Last von sechs Motoren schafft, misst der Tischtest (A2). |
+| Brücke zum Bus | Für das RobStride-Board gibt es `usb_bruecke` ([`roboterarm_robstride`](../src/roboterarm_robstride/README.md)), geprüft am nachgebildeten Board. Das echte Board empfängt nichts, während es antwortet; die Brücke schickt deshalb höchstens zwei Nachrichten am Stück und wartet auf die Antworten ([Messung](motormessung.md)). Am echten Board gingen so noch 4 von 12 000 Fragen verloren (25.12.2026). Der Mac war für den Takt in gut 1 % der Fälle zu langsam; am Rechner des Arms ist es noch zu messen. |
 | Abschaltgrenzen | Der Treiber schaltet ab, wenn ein Sollwert außerhalb liegt. Seine Grenzen liegen deshalb 3° hinter den Grenzen im Vertrag, sonst könnte schon die Ruhestellung von J2 bei 0° das Einschalten verhindern. Das ist überlegt, nicht erprobt. |
 | Humble | Auf dem Jetson noch nicht gebaut. |
 | Rechenzeit | Der Bahnregler läuft mit 100 Hz. Hängt er, steht der Arm solange und ruckt danach höchstens kurz. Am Roboter braucht `ros2_control_node` deshalb Vorrang beim Rechnen und genug freie Kerne. |

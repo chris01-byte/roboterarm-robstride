@@ -67,11 +67,20 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 - **Nach dem Ende aller Programme hält er weiter.** Wer die Programme mit Strg+C beendet, während der Arm gehoben ist, hat einen Arm mit Kraft und ohne Steuerung. Deshalb vorher absenken: `arm/freigeben` mit false. Ist es passiert: neu starten, dann absenken.
 - **Absenken kennt den Tisch nicht.** Der Wächter führt J2, J4 und J6 gerade nach null. Liegt der Arm vorher auf, wird er weich und bleibt gebremst liegen. Der gewöhnliche Weg nach unten bleibt eine geplante Fahrt in die Ruhestellung.
 
-## Noch am echten Motor zu zeigen
+## Am echten Motor
 
-Alles oben ist nur in der Simulation geprüft. Es steht und fällt mit einer Annahme: Der echte Motor hält ohne Bus seinen letzten Sollwert. So steht es im Handbuch (`canTimeout` 0 heißt aus, Vorgabe ab Werk) und in der Beschreibung eines anderen freien Treibers für diese Motoren. Der RS02 und der RS00 am Tisch meldeten am 24.12.2026 beide den Wert 0, ihre Überwachung ist also aus. Dass sie ohne Bus wirklich weiter halten, haben wir noch nicht gesehen.
+Alles oben ist in der Simulation geprüft. Es steht und fällt mit einer Annahme: Der echte Motor hält ohne Bus seinen letzten Sollwert.
 
-Das prüft [`tools/haltetest`](../tools/haltetest/README.md) an einem Motor am Tisch, mit höchstens 1 Nm: Er hält, jemand zieht eine Minute lang das USB-Kabel und dreht von Hand. **Vorher bewegt sich kein Arm.** Derselbe Test fragt, ob der Motor ohne Strom bremst, wenn man ihn schnell dreht. Laut Handbuch tut er das; an J2 mit 5:1 könnte es einen Fall bei Stromausfall merklich abbremsen.
+**Beim RS02 stimmt sie (25.12.2026).** Einer lag am Tisch und hielt mit höchstens 1 Nm. Das USB-Kabel war 70 s ab, danach stand er 0,02° neben seiner Stellung und war noch in Betrieb. Auch das Bremsen, mit dem der Wächter den Arm absenkt, arbeitet wie angenommen ([Messung](motormessung.md)).
+
+Noch zu zeigen, mit [`tools/haltetest`](../tools/haltetest/README.md):
+
+- **Der RS00 (J5 und J6) hält ohne Bus.** Seine Überwachung ist ab Werk aus wie beim RS02, gesehen haben wir es noch nicht.
+- **Ein Motor drückt nie stärker als seine Momentgrenze.** Er nimmt sie an, aber ausgelenkt wurde er bisher nicht weit genug, um es zu sehen. Davon hängt ab, wie fest ein klemmender Arm drückt.
+
+**Vorher bewegt sich kein Arm.**
+
+Offen ist auch, ob ein Motor ohne Strom bremst, wenn er schnell gedreht wird. Laut Handbuch tut er das; an J2 mit 5:1 könnte es einen Fall bei Stromausfall merklich abbremsen. Von Hand war es am RS02 nicht klar zu spüren.
 
 ## Forderungen an die Stromversorgung der Roboter
 
