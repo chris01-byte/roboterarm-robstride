@@ -2,26 +2,92 @@
 
 `homemy_gripper` bringt Treiber, Griffprüfung und Kraftschätzung. Hier kommt dazu, was
 contracts/zustaende.md verlangt: Der Servo muss ein XL330-M077 sein, und der Bus-Watchdog
-hält ihn an, wenn der Rechner länger als 0,5 s schweigt. Dazu das Einlesen von greifer.yaml.
+hält ihn an, wenn der Rechner länger als 0,5 s schweigt. Eine einzelne verlorene Antwort
+stört nicht, und nach einem Aussetzer der Verbindung kann der Greifer weitermachen; ob er
+es darf, entscheidet steuerung.py. Dazu das Einlesen von greifer.yaml.
 """
+import re
+import termios
+import time
 from pathlib import Path
 
 import yaml
 from homemy_gripper.backend import ADDR_TORQUE_ENABLE, DynamixelBackend, DynamixelError
-from homemy_gripper.gripper import GripperConfig
+from homemy_gripper.gripper import Gripper, GripperConfig, GripState
+from roboterarm_robstride import anschluss
 
 ADDR_MODEL_NUMBER = 0
 ADDR_BUS_WATCHDOG = 98
 MODEL_XL330_M077 = 1190
 WATCHDOG_UNIT_S = 0.020
 WATCHDOG_TRIPPED = 0xFF            # -1 im Register: ausgelöst, Sollwerte gesperrt
+VERSUCHE = 3                       # so oft fragt der Treiber, bevor er die Verbindung aufgibt
+ATEM = 0.01                        # Pause davor, s: Eine verspätete Antwort soll nicht als die nächste gelten
+WAVESHARE = (0x1A86, 0x55D3)       # USB-Kennung des Adapters Bus Servo Adapter (A)
+NUMMERIERT = re.compile(r'/dev/tty(ACM|USB)\d+')
+
+
+class LeitungWeg(DynamixelError):
+    """Der Servo antwortet nicht: Kabel, Adapter oder seine Versorgung. Nichts, was er selbst als Fehler meldet."""
+
+
+LEITUNG = (LeitungWeg, OSError, termios.error)      # danach hilft nur, neu zu verbinden
+
+
+def geraet_jetzt(geraet, liste=None):
+    """(Pfad, eindeutig): wo der Adapter gerade steckt.
+
+    Linux gibt ihm nach dem Stecken manchmal eine andere Nummer, etwa ttyACM1 statt ttyACM0. Nur solche Namen werden
+    ersetzt, und nur, wenn genau ein passender Adapter steckt. Ein Name unter /dev/serial/by-id folgt ihm von selbst, und
+    aus der Simulation heraus darf nie ein echter Servo gefunden werden. eindeutig False: Stecken zwei, könnte es nach
+    einem Aussetzer der Greifer des anderen Arms sein."""
+    if not NUMMERIERT.fullmatch(geraet):
+        return geraet, True
+    da = [g for g, kennung, _ in (anschluss.gefunden() if liste is None else liste) if kennung == WAVESHARE]
+    return (da[0] if len(da) == 1 else geraet), len(da) < 2
+
+
+class _Geduldig:
+    """PacketHandler, der nach einer ausgebliebenen oder verstümmelten Antwort noch einmal fragt.
+
+    Ein Register zweimal zu lesen oder zu schreiben schadet nicht. gehoert() ruft er nach jeder guten Antwort."""
+
+    def __init__(self, paket, sdk, gehoert):
+        self._paket, self._gut, self._gehoert = paket, sdk.COMM_SUCCESS, gehoert
+        self._noch_einmal = (sdk.COMM_RX_TIMEOUT, sdk.COMM_RX_CORRUPT)
+        self._verstuemmelt = sdk.COMM_RX_CORRUPT
+
+    def __getattr__(self, name):
+        methode = getattr(self._paket, name)
+        if not name.endswith('TxRx'):
+            return methode
+
+        def mehrmals(*args):
+            for versuch in range(VERSUCHE):
+                if versuch:
+                    time.sleep(ATEM)
+                try:
+                    antwort = methode(*args)
+                except IndexError:                  # eine Antwort ohne Daten, sie gehört zu einer anderen Frage
+                    antwort = (0, self._verstuemmelt, 0)
+                if name == 'readTxRx' and antwort[-2] == self._gut and len(antwort[0]) != args[-1]:
+                    antwort = (antwort[0], self._verstuemmelt, antwort[-1])
+                if antwort[-2] not in self._noch_einmal:
+                    break
+            if antwort[-2] == self._gut:
+                self._gehoert()
+            return antwort
+        return mehrmals
 
 
 class ArmServo(DynamixelBackend):
-    """DynamixelBackend mit Modellprüfung und Bus-Watchdog."""
+    """DynamixelBackend mit Modellprüfung, Bus-Watchdog und Geduld bei einzelnen verlorenen Antworten."""
 
     def __init__(self, port, dxl_id=1, baudrate=57600, watchdog_s=0.5):
         super().__init__(port, dxl_id, baudrate)
+        self.eindeutig = True                       # False: Es könnte auch der Greifer des anderen Arms sein
+        self.gehoert = time.monotonic()             # wann der Servo zuletzt geantwortet hat
+        self._packet = _Geduldig(self._packet, self._sdk, lambda: setattr(self, 'gehoert', time.monotonic()))
         if not 0 < watchdog_s <= 127 * WATCHDOG_UNIT_S:
             self.close()
             raise ValueError('watchdog_s muss zwischen 0,02 und 2,54 s liegen')
@@ -36,10 +102,22 @@ class ArmServo(DynamixelBackend):
             self.close()
             raise DynamixelError(f'Servo {dxl_id} meldet Modell {model}, erwartet XL330-M077 ({MODEL_XL330_M077})')
 
+    def _check(self, result, error, what):
+        if result != self._sdk.COMM_SUCCESS:
+            raise LeitungWeg(f'{what}: {self._packet.getTxRxResult(result)}')
+        super()._check(result, error, what)
+
     def configure(self, current_limit_ma):
         """Wie homemy_gripper, dazu den Bus-Watchdog zurücksetzen und scharf schalten. Moment bleibt aus."""
         super().configure(current_limit_ma)
+        self.watchdog_loesen()
+        self.watchdog_schaerfen()
+
+    def watchdog_loesen(self):
+        """Nach dem Auslösen nimmt der Servo erst wieder Sollwerte an, wenn hier 0 stand."""
         self._write(ADDR_BUS_WATCHDOG, 1, 0)
+
+    def watchdog_schaerfen(self):
         self._write(ADDR_BUS_WATCHDOG, 1, max(1, round(self.watchdog_s / WATCHDOG_UNIT_S)))
 
     def _read1(self, address, what):
@@ -56,6 +134,49 @@ class ArmServo(DynamixelBackend):
 
     def torque_enabled(self):
         return self._read1(ADDR_TORQUE_ENABLE, 'Moment lesen') == 1
+
+
+def oeffner(cfg, geraet=''):
+    """Eine Funktion, die den Servo aus greifer.yaml verbindet, wo er gerade steckt. geraet ersetzt den Pfad daraus."""
+    s = cfg['servo']
+
+    def oeffnen():
+        pfad, eindeutig = geraet_jetzt(geraet or s['geraet'])
+        servo = ArmServo(pfad, s['id'], s['baud'], s['watchdog_s'])
+        servo.eindeutig = eindeutig
+        return servo
+    return oeffnen
+
+
+class ArmGreifer(Gripper):
+    """Gripper, der nach einem Aussetzer der Verbindung dort weitermacht, wo er war."""
+
+    def _haelt(self):
+        """Weiter zudrücken wie nach dem Griff: Nur so schließen die Finger weiter, wenn der Gegenstand herausrutscht."""
+        self._set_goal_current(self.config.hold_current_ma)
+        self.servo.set_goal_position(self.encoder.position_for_finger_travel(self.config.close_target_finger_travel))
+
+    def start(self):
+        super().start()
+        if self.state == GripState.GRASPED:
+            self._haelt()
+
+    def weiter(self, unterbrochen=False):
+        """Der Servo hatte die ganze Zeit Strom und Moment, stand aber still, weil niemand mit ihm sprach.
+
+        unterbrochen: mitten in einer Fahrt. Die setzt er nicht fort, er bleibt stehen, wo er ist."""
+        if unterbrochen:
+            self.state = GripState.IDLE if self.encoder is not None else GripState.UNREFERENCED
+            self._grip_opening = self._grip_force = self._grip_current = None
+            self._detail = 'Fahrt unterbrochen'
+        hier = self.servo.read_state().position
+        self.servo.watchdog_loesen()
+        if self.state == GripState.GRASPED:
+            self._haelt()
+        else:
+            self.servo.set_goal_position(hier)
+            self._set_goal_current(self.config.hold_current_ma)
+        self.servo.watchdog_schaerfen()
 
 
 def config(path=None):

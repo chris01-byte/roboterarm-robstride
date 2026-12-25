@@ -13,13 +13,15 @@ Konstruktion des Greifers: HomeMy-Repo, `hardware/gripper/85mm-xl330`. Die Kinem
 | Pfad | Inhalt |
 | --- | --- |
 | `config/greifer.yaml` | Servo, Ströme, Kraftgrenze, Annahmen der Attrappe |
-| `roboterarm_greifer/anbindung.py` | `homemy_gripper` mit den Regeln dieses Repos: Modellprüfung, Bus-Watchdog, Einstellungen, ohne ROS |
+| `roboterarm_greifer/anbindung.py` | `homemy_gripper` mit den Regeln dieses Repos: Modellprüfung, Bus-Watchdog, Geduld bei verlorenen Antworten, Suche nach dem Adapter, Einstellungen, ohne ROS |
+| `roboterarm_greifer/steuerung.py` | was der Knoten tut, ohne ROS: verbinden, freigeben, fahren, greifen, überwachen und Aussetzer überstehen |
 | `roboterarm_greifer/greifer_node.py` | Knoten `greifer`: Dienste, Aktion, Zustand |
 | `roboterarm_greifer/kinematik.py` | Öffnung, Spindel und Servo-Umdrehungen, Wandern der Pads, Kraft aus dem Motorstrom; für die Attrappe |
 | `roboterarm_greifer/xl330.py` | Steuertabelle des Servos, Protocol 2.0 für die Attrappe |
 | `roboterarm_greifer/attrappe.py` | Servo am Pseudo-Terminal, Mechanik, Gegenstände, ohne ROS |
 | `roboterarm_greifer/attrappe_node.py` | Knoten `greifer_attrappe` für die Simulation |
-| `test/test_greifer.py` | 22 Prüfungen: Kinematik, Protokoll, Attrappe und `homemy_gripper` an der Attrappe über `dynamixel_sdk` |
+| `test/test_greifer.py` | 23 Prüfungen: Kinematik, Protokoll, Attrappe und `homemy_gripper` an der Attrappe über `dynamixel_sdk` |
+| `test/test_steuerung.py` | 19 Prüfungen: USB-Kabel, Strom des Servos, hängender Rechner, Wackelkontakt, zwei Adapter |
 
 Schnittstellen und Regeln stehen im Vertrag [`contracts/zustaende.md`](../../contracts/zustaende.md), Abschnitt Greifer.
 
@@ -32,7 +34,30 @@ Schnittstellen und Regeln stehen im Vertrag [`contracts/zustaende.md`](../../con
 5. **Greifen:** Ziel ist ganz zu. Den Strom rechnet `homemy_gripper` aus der verlangten Kraft je Finger. Bleiben die Finger vor dem Zusammentreffen stehen und liegt der Strom bei mindestens 60 % des Sollstroms, ist gegriffen. Bei 1,5 mm oder enger war nichts da. Danach sinkt der Strom auf 150 mA, die Spindel hält die Kraft.
 6. **Halten prüfen:** Der Knoten fragt mit 5 Hz. Schließt der Greifer um mehr als 3 mm weiter, ist der Gegenstand weg. Ab 65 °C geht das Moment aus.
 
-Die Kraft: `homemy_gripper` nimmt an, dass der XL330 den Strom an der Versorgung misst. Im Stand gilt dann Motorstrom = √(Strom × Spannung ÷ Wicklungswiderstand). In der Simulation gibt das:
+## Wenn das USB-Kabel wackelt
+
+Bis zum 25.12.2026 brauchte der Greifer nach einem einzigen Aussetzer einen Neustart seines Programms. Riss die Verbindung mitten in einer Nachricht ab, merkte sich `dynamixel_sdk` den Anschluss für immer als belegt („Port is in use!“). Riss sie zwischen zwei Nachrichten ab, stürzte der Knoten ab. Jetzt baut er die Verbindung neu auf.
+
+| Was passiert | Was der Greifer tut |
+| --- | --- |
+| Eine einzelne Antwort fehlt oder ist verstümmelt | fragt bis zu dreimal, niemand merkt etwas |
+| Bis 5 s nicht erreichbar | hält weiter und macht von selbst weiter |
+| Länger als 5 s | hält weiter. Eine Person gibt neu frei, dann kann er absetzen, ohne neue Referenzfahrt |
+| Servo ohne Strom | hält weiter. Freigabe und Referenzfahrt durch eine Person; dabei öffnet er ganz, also den Gegenstand vorher abstützen |
+| Mitten im Schließen oder Öffnen | bleibt spätestens nach 0,5 s stehen, die Aktion endet abgebrochen, der Befehl lässt sich wiederholen |
+| Der Rechner hängt | wie bei gezogenem Kabel |
+
+Die Zahl `aussetzer` in `greifer/status` zählt mit. Steigt sie im Betrieb, ist ein Kabel oder Stecker locker.
+
+Nach dem Stecken gibt Linux dem Adapter manchmal eine andere Nummer, etwa `ttyACM1`. Steckt nur ein Waveshare-Adapter, findet der Knoten ihn trotzdem. Mit zwei Armen gehört in `greifer.yaml` der feste Name:
+
+```bash
+ls /dev/serial/by-id
+```
+
+## Die Kraft
+
+`homemy_gripper` nimmt an, dass der XL330 den Strom an der Versorgung misst. Im Stand gilt dann Motorstrom = √(Strom × Spannung ÷ Wicklungswiderstand). In der Simulation gibt das:
 
 | Vorgabe je Finger | Strom | Schätzung | Kraft in der Attrappe |
 | --- | --- | --- | --- |
@@ -67,7 +92,8 @@ Ein XL330 mit Steuertabelle an einem Pseudo-Terminal. Der echte Treiber öffnet 
 - Selbsthemmung: Ein Gegenstand drückt die Finger nicht auf. Ohne Moment steht die Welle.
 - Der Servo fährt, bis er das Ziel erreicht oder die Stromgrenze nicht weiter reicht.
 - Nach dem Einschalten zählt der Servo die Lage neu innerhalb einer Umdrehung.
-- Bus-Watchdog: Kommt länger kein Paket, bleibt der Servo stehen, bis er neu freigegeben wird.
+- Bus-Watchdog: Kommt länger kein Paket, bleibt der Servo stehen und nimmt keine Sollwerte an, bis der Watchdog gelöst wird.
+- USB-Kabel ziehen (`sim/greifer/usb`), dem Servo den Strom nehmen (`sim/greifer/strom`) und einzelne Antworten verschlucken.
 - Gegenstände: Steht einer zwischen den Pads, schiebt der erste Finger ihn zur Mitte. Geklemmt geht er mit dem Greifer mit. Reicht die Reibung nicht für sein Gewicht, rutscht er beim Anheben heraus. Beim Öffnen bleibt er stehen, wenn er höchstens 1 cm über dem Tisch ist, sonst fällt er.
 
 Annahmen, keine Messwerte: Steifigkeit 30 N/mm je Finger, Reibwert 0,6, Massen Dose 0,40 kg, Becher 0,25 kg, Schachtel 0,20 kg, Wirkungsgrad der Spindel 0,46.
@@ -89,6 +115,7 @@ Die Stufen G0 bis G5 aus dem Vertrag von `homemy_gripper`, mit dessen Befehlszei
 - Die Drehrichtung aus G2 kommt als `servo.richtung` nach `greifer.yaml`.
 - Die Eichung aus G4 bleibt auf dem Roboter (`~/.config/homemy/greifer_kalibrierung.json`). Der Knoten liest sie, wenn sie da ist.
 - Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5. Ab 65 °C geht das Moment aus.
+- Nach G3, mit einer Person am Greifer: beim Halten das USB-Kabel zwei Sekunden ziehen. Laut [Handbuch](https://emanual.robotis.com/docs/en/dxl/x/xl330-m077/) (Suchauszug vom 25.12.2026) steht der Servo dann, `Bus Watchdog` ist −1, die Sollwerte sind gesperrt, und eine 0 löst das. So macht es auch die Attrappe. Ob das Moment dabei an bleibt, sagt das Handbuch nicht. Schaltet er es ab, geht es nicht von selbst weiter, sondern der Knoten verlangt eine Person.
 
 ## Grenzen
 

@@ -2,6 +2,7 @@
 
 Braucht mujoco, xacro, numpy, scipy und pytest, kein ROS und keine Hardware. Ohne mujoco (Jetson) übersprungen.
 """
+import itertools
 import math
 import multiprocessing
 import threading
@@ -350,9 +351,13 @@ def _welt_im_eigenen_prozess(leitung, tempo):
     welt.aktualisieren()
     stand.freigeben()
 
-    def gesperrt():                                     # nur je Schritt, dazwischen antwortet der Servo
+    anzahl = itertools.count()
+
+    def gesperrt():                                     # nur je Schritt, und alle zehn Schritte Luft: Da antwortet der Servo
         with sperre:
             schritt()
+        if next(anzahl) % 10 == 0:
+            time.sleep(0.0002)
     stand.schritt = gesperrt
 
     def zustand(strom_a=0.0):
@@ -370,7 +375,7 @@ def _welt_im_eigenen_prozess(leitung, tempo):
                 break
             leitung.send(befehle[name](*werte))
         jetzt = time.monotonic()
-        for _ in range(min(int(1000 * tempo * (jetzt - letzte)), 20)):      # mehr am Stück ließe den Servo zu lange warten
+        for _ in range(min(int(1000 * tempo * (jetzt - letzte)), 80)):
             stand.schritt()
         letzte = jetzt
         time.sleep(0.002)
@@ -395,8 +400,12 @@ class Kette:
         assert self.leitung.poll(sekunden), 'die Welt antwortet nicht'
         return self.leitung.recv()
 
-    def __call__(self, *befehl):
+    def __call__(self, *befehl, waehrend=None):
+        """waehrend: was der Treiber tut, bis die Welt fertig ist. Schweigt er 0,5 s, löst der Watchdog des Servos aus."""
         self.leitung.send(befehl)
+        ende = time.monotonic() + 20.0
+        while waehrend and not self.leitung.poll(0.1) and time.monotonic() < ende:
+            waehrend()
         return self._antwort()
 
     def close(self):
@@ -423,7 +432,7 @@ def test_t9_und_t11_mit_dem_treiber_leer_greifen_dann_die_dose_und_sie_verlieren
         assert kette('zustand')['finger_mm'] == pytest.approx([0.0, 0.0], abs=0.1), 'Pad an Pad'
         assert greifer.open(85.0).state == GripState.IDLE
 
-        kette('fahre', 'anfahrt', 1.5)
+        kette('fahre', 'anfahrt', 1.5, waehrend=servo.read_state)       # wie der Knoten, der dauernd fragt
         griff = greifer.grasp(force_n=20.0)
         assert griff.state == GripState.GRASPED, griff.detail
         assert griff.opening_mm == pytest.approx(65.0, abs=2.0) and griff.force_n == pytest.approx(20.0, rel=0.05)
@@ -431,10 +440,10 @@ def test_t9_und_t11_mit_dem_treiber_leer_greifen_dann_die_dose_und_sie_verlieren
         # Regel-Attrappe fester zu (22,6 N). MuJoCo muss dieselbe Kraft liefern.
         z = kette('zustand', griff.grasp_current_ma / 1000.0)
         assert z['gehalten'] == 'ziel' and z['kraft_n'] == pytest.approx(z['regel_n'], rel=0.10)
-        kette('fahre', 'heben', 1.0)
+        kette('fahre', 'heben', 1.0, waehrend=greifer.monitor)
         assert greifer.monitor().state == GripState.GRASPED
         assert kette('verlieren')
-        ende = time.monotonic() + 3.0
+        ende = time.monotonic() + 15.0                          # auf einem langsamen Rechner rechnet die Welt langsamer
         while time.monotonic() < ende and greifer.monitor().state != GripState.LOST:
             time.sleep(0.05)
         assert greifer.state == GripState.LOST

@@ -42,6 +42,7 @@ class Servo:
         self.last_packet = time.monotonic()
         self.packets = 0
         self.writes = []                    # (Adresse, Wert): was der Treiber geschrieben hat
+        self.strom = True
         self.power_on()
 
     # --- Register
@@ -55,6 +56,7 @@ class Servo:
 
     def power_on(self):
         """Wie nach dem Einschalten: Moment aus, die Zahl der Umdrehungen ist vergessen."""
+        self.strom = True
         self.mem[:] = bytes(256)
         self.set(x.MODEL, x.MODEL_NUMBER)
         self.set(x.FIRMWARE, 52)
@@ -71,6 +73,11 @@ class Servo:
         self.turn_offset = math.floor(self.shaft / x.TICKS) * x.TICKS
         self.velocity = self.current = 0.0
         self.update_present()
+
+    def power_off(self):
+        """Die 5 V sind weg: Er antwortet nicht mehr, das Moment ist aus, die Spindel hält."""
+        self.strom, self.mem[x.TORQUE_ENABLE[0]] = False, 0
+        self.velocity = self.current = 0.0
 
     @property
     def torque(self):
@@ -102,7 +109,7 @@ class Servo:
     # --- Protocol 2.0
     def handle(self, dxl_id, inst, params):
         """Antwortpaket auf ein Befehlspaket, oder None."""
-        if dxl_id != self.id and not (dxl_id == x.BROADCAST_ID and inst == x.INST_PING):
+        if not self.strom or dxl_id != self.id and not (dxl_id == x.BROADCAST_ID and inst == x.INST_PING):
             return None
         self.last_packet = time.monotonic()
         self.packets += 1
@@ -136,9 +143,8 @@ class Servo:
             if abs(x.from_bytes(data[x.GOAL_CURRENT[0] - addr:x.GOAL_CURRENT[0] - addr + 2], True)) \
                     > self.get(x.CURRENT_LIMIT):
                 return x.ERR_DATA_LIMIT
-        goals = (x.GOAL_CURRENT[0], x.GOAL_POSITION[0], x.PROFILE_VELOCITY[0])
-        if self.watchdog_tripped and any(addr <= g < end for g in goals):
-            return 0                                             # nach dem Watchdog bleibt der Servo stehen
+        if self.watchdog_tripped and any(addr <= g < end for g in (x.GOAL_CURRENT[0], x.GOAL_POSITION[0])):
+            return x.ERR_DATA_RANGE                              # gesperrt, bis der Watchdog gelöst ist (Handbuch, 98)
         torque_before = self.torque
         self.mem[addr:end] = data
         self.writes.append((addr, x.from_bytes(data)))
@@ -416,15 +422,11 @@ class Attrappe:
         self.pose = pose                    # Funktion: Lage des Greifpunkts (4x4) oder None
         self.rate = rate
         self.lock = threading.Lock()
-        self.master, self.slave = os.openpty()
-        tty.setraw(self.slave)
-        self.path = os.ttyname(self.slave)
         self.link = link
-        if link:
-            if os.path.islink(link):
-                os.unlink(link)
-            os.symlink(self.path, link)
-        self.reader = x.PacketReader()
+        self.kabel = True                   # False: jemand zieht das USB-Kabel
+        self.verschluckt = 0                # so viele Antworten gehen als Nächstes verloren
+        self.master = self.slave = self.path = None
+        self._stecken()
         self.running = True
         self.threads = [threading.Thread(target=self._serve, daemon=True),
                         threading.Thread(target=self._physics, daemon=True)]
@@ -435,9 +437,34 @@ class Attrappe:
     def device(self):
         return self.link or self.path
 
+    def _stecken(self):
+        self.master, self.slave = os.openpty()
+        tty.setraw(self.slave)
+        self.path = os.ttyname(self.slave)
+        self.reader = x.PacketReader()
+        if self.link:
+            if os.path.islink(self.link):
+                os.unlink(self.link)
+            os.symlink(self.path, self.link)
+
+    def _ziehen(self):
+        for fd in (self.master, self.slave):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.master = None
+        if self.link and os.path.islink(self.link):
+            os.unlink(self.link)
+
     def _serve(self):
         while self.running:
-            ready, _, _ = select.select([self.master], [], [], 0.05)
+            if self.kabel != (self.master is not None):
+                self._stecken() if self.kabel else self._ziehen()
+            if self.master is None:
+                time.sleep(0.01)
+                continue
+            ready, _, _ = select.select([self.master], [], [], 0.02)
             if not ready:
                 continue
             try:
@@ -447,7 +474,9 @@ class Attrappe:
             for dxl_id, inst, params in self.reader.feed(data):
                 with self.lock:
                     reply = self.greifer.servo.handle(dxl_id, inst, params)
-                if reply:
+                if reply and self.verschluckt:
+                    self.verschluckt -= 1
+                elif reply:
                     os.write(self.master, reply)
 
     def _physics(self):
@@ -467,10 +496,5 @@ class Attrappe:
         self.running = False
         for t in self.threads:
             t.join(timeout=1.0)
-        for fd in (self.master, self.slave):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-        if self.link and os.path.islink(self.link):
-            os.unlink(self.link)
+        if self.master is not None:
+            self._ziehen()

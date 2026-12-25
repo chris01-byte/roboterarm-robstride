@@ -87,7 +87,7 @@ Treiber, Griffprüfung und Kraftschätzung kommen aus `homemy_gripper` (Entschei
 
 | Zustand | Servo | Woran zu erkennen | Der Greifer |
 | --- | --- | --- | --- |
-| Aus | ohne Strom | keine Antwort am Bus | hält, was er hat |
+| Aus oder nicht erreichbar | ohne Strom, oder das USB-Kabel ist ab | `verbunden` false | hält, was er hat |
 | Nicht freigegeben | Moment aus | `greifer/status`: `freigegeben` false | hält, was er hat |
 | Freigegeben, ohne Referenz | Moment an, Stromgrenze im Servo | `freigegeben` true, `referenziert` false | steht, fährt nur zur Referenz |
 | Bereit | Moment an | `freigegeben` und `referenziert` true, `zustand` idle oder empty | fährt und greift auf Auftrag |
@@ -100,7 +100,11 @@ Treiber, Griffprüfung und Kraftschätzung kommen aus `homemy_gripper` (Entschei
 | Nicht freigegeben | Freigegeben | eine anwesende Person ruft `greifer/freigeben` mit true |
 | Freigegeben | Bereit | eine anwesende Person startet `greifer/referenzfahrt` |
 | Bereit, Hält | Nicht freigegeben | `greifer/freigeben` mit false |
-| jeder | Fehler | Busausfall, Watchdog des Servos, Hardwarefehler |
+| jeder | Nicht erreichbar | USB-Kabel, Adapter oder die 5 V des Servos fallen aus |
+| Nicht erreichbar | der Zustand davor | höchstens 5 s weg und der Servo hatte die ganze Zeit Strom: Es geht von selbst weiter |
+| Nicht erreichbar | Nicht freigegeben | länger als 5 s weg. Eine anwesende Person gibt neu frei, die Referenz gilt noch |
+| Nicht erreichbar | Nicht freigegeben, ohne Referenz | der Servo war ohne Strom: Freigabe und Referenzfahrt durch eine Person |
+| jeder | Fehler | Hardwarefehler, Überhitzung, es klemmt |
 | Fehler | Nicht freigegeben | eine anwesende Person gibt neu frei |
 | Hält | Verloren | der Greifer schließt beim Halten um mehr als 3 mm weiter |
 
@@ -114,6 +118,11 @@ Regeln:
 - Greifen heißt: schließen, bis der Gegenstand die Finger stoppt. Stehen die Pads bei 1,5 mm oder enger, war nichts da (`empty`). Bleiben sie vorher stehen und liegt der Strom bei mindestens 60 % des Sollstroms, ist gegriffen. Bleiben sie ohne Last stehen, klemmt etwas (`error`).
 - Nach dem Griff sinkt der Strom auf 0,15 A, die Spindel hält die Kraft.
 - Schweigt der Rechner länger als 0,5 s, hält der Bus-Watchdog den Servo an. Der Knoten liest mit 5 Hz und hält ihn so wach.
+- **Ein Aussetzer der Verbindung lässt nichts fallen (25.12.2026).** Die Spindel hält, und der Knoten sucht den Servo jede halbe Sekunde neu. War er höchstens 5 s weg (`servo.weiter_s`), macht er dort weiter, wo er war. Kein Programm schaltet dafür ein Moment ein, es war nie aus. Dasselbe gilt, wenn der Rechner so lange hing.
+- Reißt die Verbindung mitten in einer Fahrt ab, endet die Aktion abgebrochen, und der Greifer bleibt stehen. Ob er etwas hält, ist dann offen (`haelt` null). Der nächste Befehl gilt wieder, ohne neue Freigabe.
+- Ist `verbunden` false, sind `freigegeben` und `haelt` null. Alles andere ist der letzte bekannte Stand. Ein Programm wartet dann mit dem Absetzen, bis `verbunden` wieder true ist.
+- Ein „Aus“ während des Aussetzers gilt, sobald der Servo wieder da ist.
+- Mit zwei Armen gehört in `greifer.yaml` der feste Name des Adapters unter `/dev/serial/by-id`. Mit einem Namen wie `/dev/ttyACM0` könnte nach dem Stecken der Greifer des anderen Arms antworten. Der Knoten macht dann nie von selbst weiter und verlangt Freigabe und Referenzfahrt.
 - Ab 65 °C oder bei einem Hardwarefehler schaltet der Treiber das Moment ab.
 - Schließt der Greifer beim Halten um mehr als 3 mm weiter, meldet er `verloren`. Ein Halt des Arms folgt aus dem Ablauf, nicht aus dem Greifer.
 
@@ -123,6 +132,6 @@ Regeln:
 | `greifer/referenzfahrt` | Dienst `std_srvs/Trigger` | gegen den Anschlag AUF fahren |
 | `greifer/greifen` | Aktion `control_msgs/GripperCommand` | enger als jetzt mit `max_effort` > 0: greifen mit `max_effort` N je Finger, `position` ist die erwartete Breite. Sonst: auf `position` öffnen. Ergebnis: Öffnung, geschätzte Kraft je Finger, `stalled` = gegriffen, `reached_goal` = Ziel erreicht oder leer geschlossen. Ohne Griff endet sie abgebrochen. |
 | `greifer/zustand` | Thema `sensor_msgs/JointState` | `greifer_oeffnung` in m, Kraft je Finger in N |
-| `greifer/status` | Thema `std_msgs/String`, JSON | verbunden, freigegeben, referenziert, zustand (unreferenced, idle, empty, grasped, lost, error), gegriffen, haelt, verloren, fehler, kraft_n, kraft_geeicht, strom_ma, temperatur_c |
+| `greifer/status` | Thema `std_msgs/String`, JSON | verbunden, freigegeben, referenziert, zustand (unreferenced, idle, empty, grasped, lost, error), gegriffen, haelt, verloren, fehler, kraft_n, kraft_geeicht, strom_ma, temperatur_c, aussetzer (wie oft die Verbindung seit dem Start abriss; steigt die Zahl, ist ein Kabel oder Stecker locker) |
 
 Noch nicht festgelegt ist der Not-Halt, der den Motorstrom trennt. Er gehört zur Stromversorgung des Roboters. Für den Arm wirkt er wie ein Stromausfall: Die Motoren gehen aus, der Arm fällt in die Hängestellung, und erst eine Person gibt neu frei. Das ist in der Simulation geprüft. Alles andere als ein Notfall trennt den Strom nicht sofort, sondern erst nach dem Absenken; die Forderungen dazu stehen in [`docs/fallsicherheit.md`](../docs/fallsicherheit.md).

@@ -175,8 +175,8 @@ def between_the_jaws(world, art, grasp):
 def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None, art='dose'):
     """Ein ganzer Griff. scene: Körper, die gerade in MoveIt stehen. ctx: was der Rückweg wissen muss.
 
-    fault: 'weg' (vor dem Schließen verschwunden), 'verloren' (rutscht nach dem Anheben heraus) oder 'nothalt'
-    (Motorstrom weg, während der Arm anhebt).
+    fault: 'weg' (vor dem Schließen verschwunden), 'verloren' (rutscht nach dem Anheben heraus), 'nothalt' (Motorstrom weg,
+    während der Arm anhebt) oder 'usb' (das Kabel des Greifers wird beim Tragen gezogen, der Griff muss trotzdem gelingen).
 
     Gibt True zurück, wenn alles bestand, beim Fehlerfall dessen Namen und 'zu_schwer', wenn der Arm den Gegenstand wieder
     abgestellt hat. Was daraus wurde, steht danach auf arm/griff.
@@ -352,6 +352,8 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
         return False
     c.spin(1.0)
     c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')
+    if fault == 'usb' and not aussetzer(c):
+        return False
 
     ok, text = looker.drive(lift.end, attached=carried, margin=abstand)
     if not c.ok(ok, 'zurück über den Platz', text):
@@ -360,6 +362,42 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
         return False
     entry['versetzt_mm'] = round(float(np.linalg.norm(np.array(c.objects['ziel'][2:4]) - start)) * 1000, 2)
     return True
+
+
+def aussetzer(c):
+    """Beim Tragen zieht jemand das USB-Kabel des Greifers: Nach 2 s geht es von selbst weiter, nach 7 s nur mit einer Person.
+
+    Gezählt wird nach der Wanduhr, wie im Greifer."""
+    def warte(sekunden, bis=lambda: False):
+        ende = time.time() + sekunden
+        while time.time() < ende and not bis():
+            c.spin(0.1)
+
+    def ziehen(sekunden):
+        """Kabel ab und wieder dran. Was der Greifer dazwischen meldete und was danach."""
+        c.call(SetBool, 'sim/greifer/usb', SetBool.Request(data=False))
+        warte(sekunden)
+        ohne = c.status
+        c.call(SetBool, 'sim/greifer/usb', SetBool.Request(data=True))
+        warte(5.0, lambda: c.status.get('verbunden'))
+        warte(0.5)
+        return ohne, c.status
+
+    def fest():
+        return c.gripper_truth.get('gehalten') == 'ziel' and abs(c.gripper_truth['kraft_n'] - kraft) < 1.0
+    kraft = c.gripper_truth['kraft_n']
+    ohne, danach = ziehen(2.0)
+    c.ok(ohne.get('verbunden') is False and ohne.get('haelt') is None, 'USB-Kabel des Greifers ab: er meldet es',
+         ohne.get('fehler', ''))
+    c.ok(danach.get('freigegeben') is True and danach.get('haelt') is True and not danach.get('fehler') and fest(),
+         'nach 2 s wieder dran: er hält von selbst weiter', f"{c.gripper_truth['kraft_n']:.1f} statt {kraft:.1f} N")
+    _, danach = ziehen(7.0)
+    c.ok(danach.get('verbunden') is True and danach.get('freigegeben') is False and fest(),
+         'nach 7 s hält er weiter, bewegt sich aber nicht ohne eine Person', danach.get('fehler', ''))
+    r = c.call(SetBool, 'greifer/freigeben', SetBool.Request(data=True))
+    warte(3.0, lambda: c.status.get('haelt') is True)
+    return c.ok(r.success and c.status.get('haelt') is True and c.status.get('referenziert') and fest(),
+                'eine Person gibt neu frei, ohne neue Referenzfahrt', r.message)
 
 
 def abstellen(c, looker, planer, scene, ctx, target, carried, wide, art, lift=None):
@@ -466,9 +504,9 @@ def main():
     c.place(x0, y0)
     looker.spin(1.0)
     passed = 0
-    for n in range(args.runden + 3):
-        fault = {args.runden: 'weg', args.runden + 1: 'verloren', args.runden + 2: 'zu_schwer'}.get(n)
-        if fault in ('verloren', 'zu_schwer'):
+    for n in range(args.runden + 4):
+        fault = {args.runden: 'weg', args.runden + 1: 'verloren', args.runden + 2: 'zu_schwer', args.runden + 3: 'usb'}.get(n)
+        if fault in ('verloren', 'zu_schwer', 'usb'):
             c.place(x0, y0, kg=SCHWER if fault == 'zu_schwer' else None)
             looker.spin(1.0)
         truth = np.array(c.objects['ziel'][2:4])
@@ -476,7 +514,8 @@ def main():
         hint = truth + miss * np.array([math.cos(a), math.sin(a)])
         title = {None: f'Griff {n + 1}', 'weg': 'Fehlerfall: Dose vor dem Schließen weg',
                  'verloren': 'Fehlerfall: Dose rutscht nach dem Anheben heraus',
-                 'zu_schwer': f'Fehlerfall: Dose wiegt {SCHWER} kg'}[fault]
+                 'zu_schwer': f'Fehlerfall: Dose wiegt {SCHWER} kg',
+                 'usb': 'Fehlerfall: USB-Kabel des Greifers wird beim Tragen gezogen'}[fault]
         print(f'{n + 1}. {title}, gemeldet {miss * 100:.1f} cm daneben', flush=True)
         entry = {'runde': n + 1, 'fehlerfall': fault, 'gemeldet_daneben_mm': round(miss * 1000)}
         scene, ctx = [], {}
@@ -487,7 +526,8 @@ def main():
         if fault is None and result is True:
             passed += 1
         c.spin(0.2)
-        richtig_gemeldet(c, {None: griffmeldung.GEGRIFFEN, 'weg': griffmeldung.LEER}.get(fault, fault),
+        richtig_gemeldet(c, {None: griffmeldung.GEGRIFFEN, 'usb': griffmeldung.GEGRIFFEN,
+                             'weg': griffmeldung.LEER}.get(fault, fault),
                          0.40 if fault is None else SCHWER if fault == 'zu_schwer' else None)
         entry['bestanden'] = result is True or result == fault
         report['runden'].append(entry)

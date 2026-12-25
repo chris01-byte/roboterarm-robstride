@@ -4,12 +4,16 @@
 
 servo:
   geraet: /dev/ttyACM0       # Waveshare Bus Servo Adapter (A). /dev/ttyUSB0 wäre das RobStride-Board.
+                             # Steckt nur einer, findet ihn der Knoten auch unter einer anderen Nummer. Mit zwei Armen
+                             # gehört hier der feste Name hin: ls /dev/serial/by-id
                              # In der Simulation setzt die Startdatei den Pfad der Attrappe.
   baud: 57600                # Werkseinstellung des XL330
   id: 1
   richtung: 1                # +1: positive Servo-Drehung schließt. Am echten Greifer in G2 bestimmen.
   stromgrenze_a: 1.0         # höchster Strom beim Greifen, steht auch im Servo
   watchdog_s: 0.5            # schweigt der Rechner länger, bleibt der Servo stehen
+  weiter_s: 5.0              # war er höchstens so lange nicht erreichbar, geht es von selbst weiter, sonst gibt eine
+                             # Person neu frei. Wie beim Arm (docs/fallsicherheit.md)
 
 referenz:
   strom_a: 0.25              # Fahrt gegen den Anschlag AUF

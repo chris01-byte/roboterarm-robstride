@@ -6,8 +6,8 @@ Vorher in einem zweiten Fenster starten, mit echtem Kontakt aus MuJoCo:
     ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
 
 Zuerst die Fehlerfälle: Es steht nichts an der gemeldeten Stelle, der Gegenstand ist nicht erreichbar, er rutscht
-nach dem Anheben heraus, er ist zu schwer. Dazu ein schwerer, den der Arm noch heben darf. Jedes Ergebnis steht auf
-arm/griff (contracts/griff.md).
+nach dem Anheben heraus, er ist zu schwer. Dazu ein schwerer, den der Arm noch heben darf, auch wenn beim Tragen das
+USB-Kabel des Greifers abgeht. Jedes Ergebnis steht auf arm/griff (contracts/griff.md).
 
 Dann Dose, Becher und Schachtel an zehn Plätzen, je dreimal: 90 Griffe. Jeder läuft wie in ablauf_greifen.py von
 Ruhe bis Ruhe: hinsehen, nachmessen, näher heran, noch einmal messen, zustellen, mit Kraftgrenze schließen, 30 mm
@@ -169,7 +169,7 @@ def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
         result = ein_griff(c, looker, planer, world, art, *ort(platz), 0.0, np.array(melde), entry, fault)
         entry['bestanden'] = bool(erwartet(result, entry)) and im_halt(c, looker, entry)
         c.ok(entry['bestanden'], f'{titel}: endet im Halt', '; '.join(entry['gruende'] + entry['stoesse']) or 'erkannt')
-        richtig_gemeldet(c, name if name != 'schwer' else GEGRIFFEN, kg)
+        richtig_gemeldet(c, GEGRIFFEN if name in ('schwer', 'usb') else name, kg)
         entry['meldung'] = c.gelesen
         report['fehlerfaelle'].append(entry)
         sichern()
@@ -188,6 +188,8 @@ def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
     # 0,80 kg hebt er noch, 1,2 kg stellt er wieder ab, und 4 kg bekommt er gar nicht vom Tisch
     fall('schwer', 'Dose mit 0,80 kg, das darf er noch', 'dose', PLAETZE[6], ort(PLAETZE[6]), None,
          lambda r, e: r is True and not e['gruende'], 0.80)
+    fall('usb', 'Dose mit 0,80 kg, und beim Tragen zieht jemand das USB-Kabel des Greifers', 'dose', PLAETZE[6],
+         ort(PLAETZE[6]), 'usb', lambda r, e: r is True and not e['gruende'], 0.80)
     for kg, platz in ((1.2, 6), (4.0, 3)):
         fall('zu_schwer', f'Dose mit {kg} kg', 'dose', PLAETZE[platz], ort(PLAETZE[platz]), None,
              lambda r, e: r == 'zu_schwer' and not e['gruende'] and e['versetzt_mm'] < 10.0, kg)

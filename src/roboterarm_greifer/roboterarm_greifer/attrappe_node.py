@@ -10,6 +10,8 @@ Tisch. Der echte Treiber öffnet den Pfad `geraet` wie einen USB-Adapter.
   sim/nutzlast                schreibt: Masse des gehaltenen Gegenstands für die Motor-Attrappe
   sim/greifer                 schreibt: Wahrheit für Prüfungen, JSON
   sim/greifer/verlieren       Dienst: der gehaltene Gegenstand rutscht heraus
+  sim/greifer/usb             Dienst SetBool: das USB-Kabel des Adapters ziehen (false) oder stecken (true)
+  sim/greifer/strom           Dienst SetBool: dem Servo die 5 V nehmen (false) oder geben (true)
 
 Nur für die Simulation.
 """
@@ -22,10 +24,10 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, String
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
 
 from . import attrappe
-from .greifer_node import config
+from .anbindung import config
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -48,6 +50,8 @@ class GreiferAttrappeNode(Node):
             self.payload = self.create_publisher(Float64, 'sim/nutzlast', 10)
         self.truth = self.create_publisher(String, 'sim/greifer', 10)
         self.create_service(Trigger, 'sim/greifer/verlieren', self.on_lose)
+        self.create_service(SetBool, 'sim/greifer/usb', self.on_usb)
+        self.create_service(SetBool, 'sim/greifer/strom', self.on_strom)
         self.mass = None
         self.create_timer(0.05, self.publish)
         self.get_logger().info(f'Greifer-Attrappe an {self.fake.device} ({self.fake.path})')
@@ -79,6 +83,19 @@ class GreiferAttrappeNode(Node):
         with self.fake.lock:
             response.success = self.welt.lose()
         response.message = 'Gegenstand verloren' if response.success else 'nichts gehalten'
+        return response
+
+    def on_usb(self, request, response):
+        self.fake.kabel = request.data
+        response.success, response.message = True, 'USB-Kabel steckt' if request.data else 'USB-Kabel gezogen'
+        self.get_logger().warning(f'Greifer: {response.message}')
+        return response
+
+    def on_strom(self, request, response):
+        with self.fake.lock:
+            self.greifer.servo.power_on() if request.data else self.greifer.servo.power_off()
+        response.success, response.message = True, 'Servo hat Strom' if request.data else 'Servo ohne Strom'
+        self.get_logger().warning(f'Greifer: {response.message}')
         return response
 
     def publish(self):

@@ -49,7 +49,17 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
 | **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
 
-Die 2,2° bei der neuen Freigabe sind so viel, wie die Last den Arm ohnehin durchdrückt: Der Bahnregler hält ab dann die gemessene Stellung.
+Dasselbe für den Greifer (`ablauf_greifen.py` und `test_steuerung.py`). Fallen gelassen hat er auch vorher nichts, die Spindel hält ohne Strom. Er ließ sich nur nicht mehr öffnen:
+
+| Ursache | Vorher | Jetzt |
+| --- | --- | --- |
+| USB-Kabel des Greifers 2 s gezogen | sein Programm stürzte ab oder blieb blockiert, bis es jemand neu startete | hält und macht von selbst weiter |
+| USB-Kabel des Greifers länger als 5 s gezogen | ebenso | hält, eine Person gibt neu frei |
+| Servo des Greifers kurz ohne Strom | meldete den Gegenstand fälschlich als verloren und öffnete nicht mehr | hält und sagt, was war. Eine Person gibt neu frei und macht die Referenzfahrt |
+| Kabel mitten im Schließen oder Öffnen gezogen | ebenso | bleibt stehen, der Befehl lässt sich wiederholen |
+| Rechner hängt 0,5 bis 5 s | steht, eine Person gibt neu frei | hält und macht von selbst weiter |
+
+Die 2,2° bei der neuen Freigabe des Arms sind so viel, wie die Last den Arm ohnehin durchdrückt: Der Bahnregler hält ab dann die gemessene Stellung.
 
 Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, und bei jeder sackt der Arm um rund 150° durch, schon bei 0,5 s Busausfall. Bei den übrigen folgt „fiel“ aus derselben Überwachung von 0,2 s. Und von 28 absichtlich eingebauten Fehlern in Wächter, Brücke, Absenken, Einrichtprogramm und Haltetest findet jeden eine Prüfung.
 
