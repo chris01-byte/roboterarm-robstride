@@ -9,7 +9,7 @@ Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf,
 | | Greifer | Gelenke | Dauer |
 | --- | --- | --- | --- |
 | Freier Fall | 3,2 bis 5,9 m/s | bis 12 rad/s | 0,6 bis 0,75 s für 90 % des Wegs |
-| Vom Wächter abgesenkt | 0,18 bis 0,33 m/s | bis 0,37 rad/s | 8 bis 10 s |
+| Vom Wächter abgesenkt | 0,18 bis 0,33 m/s | bis 0,6 rad/s | 8 bis 10 s |
 
 ## Was dafür sorgt
 
@@ -18,7 +18,7 @@ Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf,
 3. **Abschalten heißt absenken.** Ein gehobener Arm geht erst langsam nach unten, dann gehen die Motoren aus. Das kann der Wächter ohne Treiber und ohne Bahnplanung. Kommt der Arm vorher auf dem Tisch zur Ruhe, bleiben die Motoren an und bremsen: Fährt der Roboter weg, sinkt er langsam, statt von der Kante zu fallen.
 4. **Nach einem Fehler geht es ohne Loslassen weiter.** Eine Person gibt neu frei, der Arm bleibt dabei oben. Kurze Aussetzer bis 5 s heilen ganz von selbst. Nur die laufende Fahrt bricht schon nach 0,6 s ab, damit kein Programm glaubt, der Arm sei angekommen, und etwa den Greifer öffnet.
 5. **Abgestürzte Programme kommen wieder.** Wächter und Brücke starten nach einer Sekunde neu. Der Wächter sieht nach, ob die Motoren noch halten, und hält dann weiter.
-6. **Bevor ein Motor zu heiß wird, geht der Arm nach unten.** Ab 75 °C warnt der Wächter, ab 90 °C senkt er ab. Die Handbücher zum RS02 nennen für seine Selbstabschaltung je nach Ausgabe 103 bis 145 °C (Suchauszüge vom 25.12.2026, das Handbuch zur vorhandenen Firmware ist noch zu prüfen).
+6. **Bevor ein Motor zu heiß wird, geht der Arm nach unten.** Ab 75 °C warnt der Wächter, ab 90 °C senkt er ab. Die Handbücher zum RS02 nennen für seine Selbstabschaltung je nach Ausgabe 103 bis 145 °C (Suchauszüge vom 25.12.2026 aus dem [RS02-IP67-Handbuch](https://cdn.shopify.com/s/files/1/0673/6848/5000/files/ROBSTRIDE_02-IP67_User_Manual.pdf?v=1775298786), dem [RS02-Handbuch](https://files.seeedstudio.com/products/RobStride/Product%20Literature/RS02/RS02User%20Manual251112.pdf) und älteren; welche Ausgabe zu unseren Motoren gehört, ist noch zu prüfen).
 7. **Nach einer Lücke springt nichts.** Folgt ein Gelenk der Bahn nicht auf 7°, bricht der Bahnregler sie ab und hält. Die Brücke führt den Sollwert danach mit höchstens 0,8 rad/s heran.
 
 Einstellungen: `config/motoren.yaml` (`watchdog_ticks`, `absenken`, `temperatur_c`). `joints.py` lehnt eine Einstellung ab, mit der die Motoren wieder loslassen würden.
