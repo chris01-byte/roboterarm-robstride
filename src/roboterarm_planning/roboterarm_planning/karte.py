@@ -12,7 +12,6 @@ import math
 import numpy as np
 from scipy import ndimage
 
-from . import pruefung
 from .szene import Box
 
 ZELLE = 0.01                    # m
@@ -20,7 +19,7 @@ TIEF, HOCH = 0.50, 0.75         # m hinter der Kante und über der Fläche: So g
 SEITE = -0.65, 0.55             # m neben der Schulter, außen und zur Robotermitte
 NIEDRIG = 0.03                  # m: Wo die Platte selbst zu sehen ist, steht darauf nichts. So weit darüber gilt das.
 PLATTE = 0.006                  # m, darunter gehört ein Punkt zur Fläche. Weiter weg mehr, siehe rauschen
-TREFFER = 3                     # so viele Bildpunkte in einer Zelle, dann ist dort etwas
+TREFFER, BEDECKT = 3, 0.10      # Bildpunkte in einer Zelle, und so viel ihrer Fläche müssen sie bedecken: Dann ist dort etwas.
 SCHARF = 0.7                    # ein Blick aus weniger als dem 0,7-fachen Abstand zählt mehr als der alte
 HALB = 0.87                     # halbe Raumdiagonale einer Zelle, in Zellen
 FENSTER = (3, 5, 9, 15, 21, 31, 45, 65, 95)     # Bildpunkte, so groß erscheint eine Zelle, je näher, desto größer
@@ -50,7 +49,7 @@ class Karte:
         self.zustand = np.zeros(self.form, np.uint8)
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
         self.bilder = 0
-        self._weg = None
+        self._weg = self._quader = None                             # gemerkt, bis sich die Karte ändert
 
     # ---- Bilder eintragen --------------------------------------------------------------------------------------------
 
@@ -78,23 +77,32 @@ class Karte:
         if eigenes is not None:
             gueltig[gueltig] = ~eigenes(punkte[gueltig])
         bild = np.where(gueltig.reshape(tiefe.shape), tiefe, 0.0)
-        streuung = kamera.noise_02 / math.sqrt(bilder) * (bild.ravel()[gueltig] / 0.2) ** 2     # m, wächst mit dem Quadrat
-        treffer, platte, weit = self._treffer(punkte[gueltig], bild.ravel()[gueltig], streuung)
-        frei, entfernung = self._durchgesehen(kamera, lage, _luecken_fuellen(bild), bilder)
+        weit = bild.ravel()[gueltig]
+        treffer, platte, platte_weit = self._treffer(punkte[gueltig], weit, self._streuung(kamera, weit, bilder),
+                                                     (weit / (kamera.fx * ZELLE)) ** 2)
+        frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, _luecken_fuellen(bild), bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
         unten = round(NIEDRIG / ZELLE)
-        daneben = ndimage.binary_dilation((treffer >= TREFFER).any(axis=2), np.ones((3, 3)))
-        frei[:, :, :unten] |= ((platte >= TREFFER) & ~daneben)[:, :, None]
-        entfernung[:, :, :unten] = np.minimum(entfernung[:, :, :unten], weit[:, :, None])
-        neu = np.where(treffer >= TREFFER, BELEGT, np.where(frei, FREI, UNBEKANNT)).astype(np.uint8)
+        daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)))
+        frei[:, :, :unten] |= (platte & ~daneben)[:, :, None]
+        entfernung[:, :, :unten] = np.minimum(entfernung[:, :, :unten], platte_weit[:, :, None])
+        naeher = entfernung < SCHARF * self.abstand
+        # Das Rauschen aus der Ferne legt Treffer bis 1 cm vor eine Fläche. Aus der Nähe zählt nur, was dort zu sehen ist.
+        self.zustand[(self.zustand == BELEGT) & zu_sehen & ~treffer & naeher] = UNBEKANNT
+        neu = np.where(treffer, BELEGT, np.where(frei, FREI, UNBEKANNT)).astype(np.uint8)
         gesehen = neu != UNBEKANNT
-        besser = gesehen & ((self.zustand == UNBEKANNT) | (entfernung < SCHARF * self.abstand))
+        besser = gesehen & ((self.zustand == UNBEKANNT) | naeher)
         dazu = gesehen & ~besser & (neu == BELEGT)                  # im Zweifel belegt
         self.zustand[besser | dazu] = neu[besser | dazu]
         self.abstand[besser] = entfernung[besser]
         self.bilder += 1
         self._inseln()
+
+    @staticmethod
+    def _streuung(kamera, weit, bilder):
+        """Rauschen eines Bildpunkts in dieser Entfernung, m, es wächst mit ihrem Quadrat."""
+        return kamera.noise_02 / math.sqrt(bilder) * (weit / 0.2) ** 2
 
     def _inseln(self):
         """Ungesehenes, das ringsum an freien Raum grenzt, ist frei: Was dort wäre, müsste schweben.
@@ -109,37 +117,43 @@ class Karte:
         for rand in (teile[-1], teile[:, 0], teile[:, -1], teile[:, :, 0], teile[:, :, -1]):
             fest[np.unique(rand)] = True
         self.zustand[~fest[teile]] = FREI
-        self._weg = None
+        self._weg = self._quader = None
 
-    def _treffer(self, punkte, entfernung, streuung):
-        """Bildpunkte je Zelle, Bildpunkte auf der Platte je Säule, und aus welcher Entfernung diese zu sehen war."""
+    def _treffer(self, punkte, entfernung, streuung, anteil):
+        """Wo etwas getroffen ist, in welchen Säulen die Platte zu sehen war, und aus welcher Entfernung.
+
+        anteil: so viel von der Seite einer Zelle deckt jeder Bildpunkt ab.
+        """
         p = self.lokal(punkte)
         grenze = np.maximum(PLATTE, 3.0 * streuung)
         zelle = np.floor(p / ZELLE).astype(int)
         nx, ny, nz = self.form
         neben = (zelle[:, 0] >= 0) & (zelle[:, 0] < nx) & (zelle[:, 1] >= 0) & (zelle[:, 1] < ny)
         drin = neben & (p[:, 2] > grenze) & (zelle[:, 2] < nz)
-        treffer = np.bincount(np.ravel_multi_index(zelle[drin].T, self.form), minlength=nx * ny * nz).reshape(self.form)
+        nummer = np.ravel_multi_index(zelle[drin].T, self.form)
+        zahl, bedeckt = (np.bincount(nummer, weights=w, minlength=nx * ny * nz) for w in (None, anteil[drin]))
         # Aus der Ferne ist ein Brett nicht von der Platte zu unterscheiden. Dann sagt das Bild über das Flache nichts.
         auf = neben & (np.abs(p[:, 2]) <= PLATTE) & (grenze <= PLATTE)
         saeule = zelle[auf, 0] * ny + zelle[auf, 1]
         platte = np.bincount(saeule, minlength=nx * ny)
         weit = np.bincount(saeule, weights=entfernung[auf], minlength=nx * ny) / np.maximum(platte, 1)
-        return treffer, platte.reshape(nx, ny), np.where(platte > 0, weit, np.inf).reshape(nx, ny)
+        return (((zahl >= TREFFER) & (bedeckt >= BEDECKT)).reshape(self.form), (platte >= TREFFER).reshape(nx, ny),
+                np.where(platte > 0, weit, np.inf).reshape(nx, ny))
 
     def _durchgesehen(self, kamera, lage, bild, bilder):
-        """Zellen, die ganz vor allem liegen, was die Kamera in ihrer Richtung sieht, und ihre Entfernung."""
+        """Zellen, die ganz vor allem liegen, was die Kamera in ihrer Richtung sieht, Zellen, die nichts verdeckt, Entfernung."""
         inv = np.linalg.inv(lage)
         p = self.mitten() @ inv[:3, :3].T + inv[:3, 3]
         z = p[:, 2]
-        frei, weit = np.zeros(len(p), bool), np.full(len(p), np.inf, np.float32)
+        frei, zu_sehen, weit = np.zeros(len(p), bool), np.zeros(len(p), bool), np.full(len(p), np.inf, np.float32)
         vorn = np.flatnonzero(z > kamera.min_range)
         u = np.round(kamera.fx * p[vorn, 0] / z[vorn] + kamera.cx).astype(int)
         v = np.round(kamera.fy * p[vorn, 1] / z[vorn] + kamera.cy).astype(int)
         im_bild = (u >= 0) & (u < kamera.width) & (v >= 0) & (v < kamera.height)
         vorn, u, v = vorn[im_bild], u[im_bild], v[im_bild]
         breite = 2 * kamera.fx * HALB * ZELLE / z[vorn] + 1             # Bildpunkte, über die sich die Zelle erstreckt
-        luft = HALB * ZELLE + 3.0 * kamera.noise_02 / math.sqrt(bilder) * (z[vorn] / 0.2) ** 2
+        luft = HALB * ZELLE + 3.0 * self._streuung(kamera, z[vorn], bilder)
+        zu_sehen[vorn] = bild[v, u] > z[vorn] - luft
         stufe = np.searchsorted(FENSTER, breite)
         for k in range(len(FENSTER)):
             hier = stufe == k
@@ -148,7 +162,7 @@ class Karte:
             naechstes = ndimage.minimum_filter(bild, FENSTER[k], mode='constant', cval=0.0)
             frei[vorn[hier]] = z[vorn[hier]] + luft[hier] < naechstes[v[hier], u[hier]]
         weit[vorn] = z[vorn]
-        return frei.reshape(self.form), weit.reshape(self.form)
+        return frei.reshape(self.form), zu_sehen.reshape(self.form), weit.reshape(self.form)
 
     # ---- in der Szene ------------------------------------------------------------------------------------------------
 
@@ -160,22 +174,29 @@ class Karte:
         neu = object.__new__(Karte)
         neu.__dict__.update(self.__dict__)
         neu.zustand = np.where(gesperrt, np.where(self.zustand == FREI, BELEGT, self.zustand), FREI).astype(np.uint8)
-        neu.abstand, neu._weg = self.abstand.copy(), None
+        neu.abstand, neu._weg, neu._quader = self.abstand.copy(), None, None
         return neu
 
-    def nur_belegtes(self):
-        """Als wäre alles frei, was niemand gesehen hat. Nur um zu suchen, wohin sich ein Blick lohnt, nie zum Fahren."""
-        return self.kopie(self.zustand == BELEGT)
+    def zellen(self, punkte):
+        """Nummern der Zellen, in denen diese Punkte liegen, (n, 3), und ob keiner außerhalb der Karte im Gesperrten liegt.
 
-    def raum(self, geometrie, gelenke, haltungen, luft, schritt=2.0):
-        """Zellen, durch die der Arm auf dieser Bahn kommt, mit so viel Luft rundherum: Maske wie zustand."""
+        Punkte vor der Kante und unter der Fläche zählen nicht, bis auf 1 cm vor ihr: Der gehört zur vordersten Schicht.
+        """
+        p = self.lokal(punkte)
+        hier = p[(p[:, 0] > -ZELLE) & (p[:, 2] >= 0)]
+        nummer = np.floor(hier / ZELLE).astype(int)
+        nummer[:, 0] = np.maximum(nummer[:, 0], 0)
+        drin = np.all((nummer >= 0) & (nummer < self.form), axis=1)
+        return nummer[drin], bool(drin.all())
+
+    def raum(self, nummern, luft):
+        """Maske wie zustand: diese Zellen und alle, die ihnen näher als luft kommen."""
         maske = np.zeros(self.form, bool)
-        for q in pruefung.fill_in(haltungen, schritt):
-            punkte = geometrie.world_points(dict(zip(gelenke, q)))
-            zelle = np.floor(self.lokal(np.vstack([p for link, p in punkte.items() if link != 'arm_base_link'])) / ZELLE).astype(int)
-            maske[tuple(zelle[np.all((zelle >= 0) & (zelle < self.form), axis=1)].T)] = True
-        if luft > 0 and maske.any():
-            maske = ndimage.distance_transform_edt(~maske) * ZELLE - ZELLE / 2 <= luft
+        maske[tuple(nummern.T)] = True
+        if luft > 0 and len(nummern):
+            lo, hi = np.maximum(nummern.min(0) - 3, 0), nummern.max(0) + 4              # nur dort rechnen, wo etwas ist
+            teil = tuple(slice(a, b) for a, b in zip(lo, hi))
+            maske[teil] = ndimage.distance_transform_edt(~maske[teil]) * ZELLE - ZELLE / 2 <= luft
         return maske
 
     def ohne(self, koerper):
@@ -228,31 +249,30 @@ class Karte:
         ecken = (ecken - [0.0, SEITE[0], 0.0]) @ self.dreh.T + self.ursprung
         return ecken.min(0), ecken.max(0)
 
-    def quader(self, stufe=2):
-        """Das Gesperrte als möglichst wenige Quader für MoveIt, in Zellen von stufe cm, und die Sperre rundherum."""
-        n = [-(-v // stufe) for v in self.form]
-        voll = np.ones([v * stufe for v in n], bool)
-        voll[tuple(slice(0, v) for v in self.form)] = self.gesperrt()
-        grob = voll.reshape(n[0], stufe, n[1], stufe, n[2], stufe).any(axis=(1, 3, 5))
-        h = stufe * ZELLE
-        teile = [(np.array(lo) * h, np.array(hi) * h) for lo, hi in zusammenfassen(grob)]
+    def quader(self):
+        """Das Gesperrte als möglichst wenige Quader für MoveIt und die Sperre rundherum. Einige tausend plant es in 1 s."""
+        if self._quader is not None:
+            return self._quader
+        teile = [(np.array(lo) * ZELLE, np.array(hi) * ZELLE) for lo, hi in zusammenfassen(self.gesperrt())]
         x, y, z = (v * ZELLE for v in self.form)
         a = AUSSEN
         teile += [(np.array(lo), np.array(hi)) for lo, hi in (((x, -a, 0), (x + a, y + a, z + a)), ((0, -a, 0), (x, 0, z + a)),
                                                               ((0, y, 0), (x, y + a, z + a)), ((0, 0, z), (x, y, z + a)))]
-        return [Box(f'karte_{i}', tuple(self.dreh @ ((lo + hi) / 2) + self.ursprung), tuple(hi - lo), self.yaw)
-                for i, (lo, hi) in enumerate(teile)]
+        self._quader = [Box(f'karte_{i}', tuple(self.dreh @ ((lo + hi) / 2) + self.ursprung), tuple(hi - lo), self.yaw)
+                        for i, (lo, hi) in enumerate(teile)]
+        return self._quader
 
 
 def _luecken_fuellen(bild):
     """Schmale Lücken bekommen den kleinsten Wert ringsum, größere Löcher bleiben unbekannt (0).
 
     An jeder Kante eines Gegenstands fehlen einer Stereokamera ein paar Bildpunkte. Dort liegt entweder der Gegenstand oder
-    das dahinter, also nichts Näheres als der nächste Nachbar.
+    das dahinter. Gerechnet wird mit dem Näheren, deshalb reicht der Blick zu den Nachbarn über die ganze Lücke.
     """
     da = bild > 0
     schmal = ndimage.binary_closing(np.pad(da, LUECKE), np.ones((LUECKE, LUECKE)))[LUECKE:-LUECKE, LUECKE:-LUECKE] & ~da
-    return np.where(schmal, ndimage.minimum_filter(np.where(da, bild, np.inf), LUECKE, mode='nearest'), bild)
+    ringsum = ndimage.minimum_filter(np.where(da, bild, np.inf), 2 * LUECKE - 1, mode='nearest')
+    return np.where(schmal, ringsum, bild)
 
 
 def zusammenfassen(voll):

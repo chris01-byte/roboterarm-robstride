@@ -61,14 +61,15 @@ def collision_object(body, operation=CollisionObject.ADD):
     obj.operation = operation
     if operation != CollisionObject.ADD:
         return obj
-    shape = SolidPrimitive()
-    if isinstance(body, szene.Box):
-        shape.type, shape.dimensions = SolidPrimitive.BOX, [float(v) for v in body.size]
-    else:
-        shape.type, shape.dimensions = SolidPrimitive.CYLINDER, [float(body.height), float(body.radius)]
-    obj.primitives.append(shape)
-    yaw = getattr(body, 'yaw', 0.0)
-    obj.primitive_poses.append(pose_msg(body.center, (0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2))))
+    for part in body.quader() if hasattr(body, 'quader') else [body]:       # a map (karte.Karte) is one object of many boxes
+        shape = SolidPrimitive()
+        if isinstance(part, szene.Box):
+            shape.type, shape.dimensions = SolidPrimitive.BOX, [float(v) for v in part.size]
+        else:
+            shape.type, shape.dimensions = SolidPrimitive.CYLINDER, [float(part.height), float(part.radius)]
+        obj.primitives.append(shape)
+        yaw = getattr(part, 'yaw', 0.0)
+        obj.primitive_poses.append(pose_msg(part.center, (0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2))))
     return obj
 
 

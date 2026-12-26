@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Sucht den Vorrat an Haltungen zum Umsehen und schreibt config/blicke.yaml.
+"""Sucht den Vorrat an Haltungen zum Umsehen und schreibt config/blicke.txt.
 
     python3 tools/nachmessen/blicke.py [--proben 4000000]
 
 Der Raum vor der Schulter, in dem die Kamera stehen kann, ist in Fächer von 10 cm geteilt, die Blickrichtung in Fächer von
 20° abwärts und 30° zur Seite. Aus Millionen zufälliger Gelenkwinkel bleiben je Fach die Haltungen, bei denen der Arm am
-wenigsten über die Kamera hinausragt: Beim ersten Blick muss er ganz vor der Kante bleiben. Weder Fläche noch Roboter
-kommen hier vor, das prüft umsehen.py erst am Roboter. Dauert auf vier Kernen etwa eine Minute.
+wenigsten über die Kamera hinausragt: Beim ersten Blick muss er ganz vor der Kante bleiben. Sieht die Kamera dabei den eigenen
+Arm, zählt die Haltung nicht, sonst hielte sie ihn für ein Hindernis. Weder Fläche noch Roboter kommen hier vor, das prüft
+umsehen.py erst am Roboter. Dauert auf vier Kernen etwa eine Minute.
 """
 import argparse
 import os
@@ -26,14 +27,15 @@ AB, AB_SCHRITT = (15.0, 75.0), 20.0                 # Grad unter der Waagrechten
 SEITE, SEITE_SCHRITT = (-60.0, 90.0), 30.0          # Grad gegen geradeaus, positiv zur Robotermitte
 RESERVE = np.radians(4.0)                           # m Abstand zu den Gelenkgrenzen
 JE_FACH, ANDERS = 2, np.radians(40.0)               # so viele je Fach, und so verschieden müssen sie sein
-ZIEL = SRC / 'roboterarm_nachmessen' / 'config' / 'blicke.yaml'
+ZIEL = SRC / 'roboterarm_nachmessen' / 'config' / 'blicke.txt'
 
 
 def proben(auftrag):
     """Je Fach die besten Haltungen aus zufälligen Winkeln: (Fach, Überstand, Winkel)."""
     from roboterarm_nachmessen import kuenstlich, umsehen
     zufall, anzahl = auftrag
-    arm = kuenstlich.World().arm
+    world = kuenstlich.World()
+    arm = world.arm
     q = np.random.default_rng(zufall).uniform(arm.lower + RESERVE, arm.upper - RESERVE, (anzahl, 6))
     lagen = arm.links(q)[-1]
     kamera = lagen @ arm.camera_nominal
@@ -42,6 +44,8 @@ def proben(auftrag):
     gut = np.all((ort >= VON) & (ort < BIS), axis=1) & (ab >= AB[0]) & (ab < AB[1]) & (seite >= SEITE[0]) & (seite < SEITE[1])
     q, ort, ab, seite = q[gut], ort[gut], ab[gut], seite[gut]
     fach = np.column_stack([np.floor((ort - VON) / SCHRITT), (ab - AB[0]) // AB_SCHRITT, (seite - SEITE[0]) // SEITE_SCHRITT]).astype(int)
+    fern = ~umsehen.sieht_sich_selbst(world, q)
+    fach, q, ort = fach[fern], q[fern], ort[fern]
     vorn = umsehen.punkte(arm, q)[..., 0].max(axis=1) - ort[:, 0]       # so weit ragt der Arm über die Kamera hinaus
     return beste(fach, vorn, q, 6)
 
@@ -88,8 +92,8 @@ def main():
         if je_fach[hier] <= JE_FACH:
             ausgabe.append(ganz)
     kopf = ('# Haltungen zum Umsehen mit der Handkamera, Gelenkwinkel J1 bis J6 in Grad.\n'
-            '# Geschrieben von tools/nachmessen/blicke.py, nicht von Hand ändern.\nblicke:\n')
-    args.ziel.write_text(kopf + ''.join(f'  - [{", ".join(map(str, z))}]\n' for z in ausgabe), encoding='utf-8')
+            '# Geschrieben von tools/nachmessen/blicke.py, nicht von Hand ändern.\n')
+    args.ziel.write_text(kopf + ''.join(' '.join(map(str, z)) + '\n' for z in ausgabe), encoding='utf-8')
     print(f'{len(ausgabe)} Haltungen in {len(je_fach)} Fächern, {time.monotonic() - beginn:.0f} s, {args.ziel}')
 
 

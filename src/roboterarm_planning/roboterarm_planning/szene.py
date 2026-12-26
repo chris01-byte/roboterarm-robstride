@@ -58,6 +58,10 @@ class Cylinder:
 def grown(body, by):
     """The same body, larger by this much on every side, under its own name luft_<name>."""
     name = f'luft_{body.name}'
+    if hasattr(body, 'dicker'):                         # a map (karte.Karte)
+        out = body.dicker(by)
+        out.name = name
+        return out
     if isinstance(body, Box):
         return Box(name, body.center, tuple(s + 2 * by for s in body.size), body.yaw)
     return Cylinder(name, body.center, body.radius + by, body.height + 2 * by)

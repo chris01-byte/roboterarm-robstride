@@ -85,9 +85,21 @@ def flaeche(kind, dim, n=RASTER):
     return np.vstack([side] + [np.column_stack([disc, np.full(len(disc), s * length / 2)]) for s in (-1, 1)])
 
 
-def umriss(geometry):
-    """Punkte auf den Kollisionskörpern je Glied, im Rahmen des Glieds."""
-    return {link: np.vstack([flaeche(kind, np.atleast_1d(dim)) @ r.T + t for r, t, (kind, dim) in bodies])
+def fuellung(kind, dim, n):
+    """Punkte im Inneren eines Kollisionskörpers im Raster n."""
+    halb = np.array([dim[0], dim[0], dim[1] / 2] if kind == 'cylinder' else np.asarray(dim) / 2)
+    achsen = [np.arange(-h, h, n) + (2 * h % n or n) / 2 for h in halb]
+    p = np.stack(np.meshgrid(*achsen, indexing='ij'), axis=-1).reshape(-1, 3)
+    return p[np.hypot(p[:, 0], p[:, 1]) <= dim[0]] if kind == 'cylinder' else p
+
+
+def umriss(geometry, innen=None):
+    """Punkte auf den Kollisionskörpern je Glied, im Rahmen des Glieds. innen: auch darin, in diesem Raster, m.
+
+    Gegen etwas Kleines reicht die Oberfläche nicht: Es kann ganz im Inneren liegen.
+    """
+    return {link: np.vstack([p @ r.T + t for r, t, (kind, dim) in bodies for p in
+                             [flaeche(kind, np.atleast_1d(dim))] + ([fuellung(kind, np.atleast_1d(dim), innen)] if innen else [])])
             for link, bodies in geometry.bodies.items() if bodies}
 
 

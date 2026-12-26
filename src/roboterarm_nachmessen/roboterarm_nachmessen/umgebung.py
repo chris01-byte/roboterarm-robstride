@@ -1,8 +1,11 @@
 """Würfelt, was auf und um eine Fläche herum steht, für die Prüfungen in der Simulation. Ohne ROS.
 
-Der Arm bekommt davon nichts gesagt. Er sieht es nur im Tiefenbild (tiefe.render) und in der Physik.
+Der Arm bekommt davon nichts gesagt. Er sieht es nur im Tiefenbild (tiefe.render). In der Simulation mit ROS steht es in
+ROBOTERARM_FREMDES (als_text): Die Tiefenkamera zeichnet es, und in MuJoCo kann der Arm dagegen stoßen.
 """
+import json
 import math
+import os
 
 import numpy as np
 
@@ -19,8 +22,21 @@ DINGE = {
     'paket': (False, (0.05, 0.06, 0.05), (0.20, 0.25, 0.25)),
     'brett': (False, (0.15, 0.20, 0.01), (0.25, 0.35, 0.03)),
 }
+FREMDES_ENV = 'ROBOTERARM_FREMDES'
 LUECKE = 0.02, 0.10             # m zwischen dem Gegenstand und einem Nachbarn, mindestens und bis
 TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: Dort stehen Nachbarn.
+
+
+def als_text(dinge):
+    """Körper aus tiefe als Text für ROBOTERARM_FREMDES."""
+    return json.dumps([[type(d).__name__, *d.__dict__.values()] for d in dinge])
+
+
+def vorhanden(text=None):
+    """Die fremden Körper dieser Simulation, aus ROBOTERARM_FREMDES."""
+    arten = {'Box': tiefe.Box, 'Cylinder': tiefe.Cylinder}
+    return [arten[art](*(tuple(w) if isinstance(w, list) else w for w in werte))
+            for art, *werte in json.loads(text or os.environ.get(FREMDES_ENV) or '[]')]
 
 
 def koerper(ding):

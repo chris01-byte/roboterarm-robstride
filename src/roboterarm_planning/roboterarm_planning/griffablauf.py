@@ -66,6 +66,7 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
     body: the object as a collision body. With it, the object is hung onto the gripper
     where it will be after the approach, not where the arm happens to stand.
     grasps: the poses to try, in this order, for example griff.box_candidates(). None: those for round objects.
+    A pose may come as (Grasp, joint angles in the grasp), if the arm has to reach it just so (umsehen.Fund.wahl).
     check(step_name, result) -> True if the planned path is acceptable.
     drive(step_name, result) -> True after the path was driven. Without drive
     the scene is restored afterwards; with drive the object stays on the gripper.
@@ -74,7 +75,8 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
     check = check or (lambda step, result: True)
     tried = set()
     for g in griff.candidates(center, grip_height, lift) if grasps is None else grasps:
-        for seed in SEEDS:
+        g, seeds = (g[0], [list(g[1])]) if isinstance(g, tuple) else (g, SEEDS)
+        for seed in seeds:
             q_grasp = planer.ik_solution(g.position, g.quaternion, seed=seed, avoid_collisions=False)
             if q_grasp is None:
                 out.tries['keine Lösung für den Griff'] = out.tries.get('keine Lösung für den Griff', 0) + 1

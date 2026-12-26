@@ -1,0 +1,220 @@
+"""Die Karte der Umgebung: Frei ist nur, was die Kamera frei gesehen hat. Ohne ROS."""
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from roboterarm_nachmessen import kuenstlich, tiefe, umgebung
+from roboterarm_planning import flaeche, karte, szene
+from roboterarm_planning.pruefung import check_path, clearances
+
+KANTE, HOEHE = 0.40, 0.75
+JOINTS = [f'arm_j{i}' for i in range(1, 7)]
+
+
+@pytest.fixture(scope='module')
+def world():
+    return kuenstlich.World()
+
+
+def tisch(world, drehung=0.0):
+    return flaeche.Flaeche(KANTE, drehung, HOEHE).in_szene(world.scene, reserve=0.0)
+
+
+def blick_auf(world, scene, dinge, ziel, abstand=0.40, ab=45, seite=180, bilder=4, **mehr):
+    """Karte, Kameralage und Bild nach einem Blick. Hinten steht eine Wand, damit überall etwas zu messen ist."""
+    k = mehr.pop('auf', None) or karte.Karte(scene)
+    x, y, z = ziel
+    lage = world.look_at([x, y, scene.table_top_z + z], abstand, ab, seite)
+    koerper = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in scene.obstacles if b.name in ('tisch', 'boden')]
+    kamera = replace(world.camera, noise_02=world.camera.noise_02 / 2, max_range=mehr.pop('weit', 3.0))
+    wand = [tiefe.Box('wand', (KANTE + 1.2, 0.0, 0.3), (0.05, 6.0, 4.0))]
+    bild = tiefe.render(kamera, lage, koerper + wand + dinge, rng=np.random.default_rng(1), noise=mehr.pop('rauschen', True))
+    k.sehen(world.camera, lage, bild, bilder)
+    return k, lage, bild
+
+
+def zustand(k, scene, x, y, z):
+    """Zustand der Zelle x hinter der Kante, y neben der Schulter, z über der Fläche (Fläche ohne Drehung)."""
+    nummer, drin = k.zellen([[KANTE + x, y, scene.table_top_z + z]])
+    assert drin and len(nummer) == 1
+    return int(k.zustand[tuple(nummer[0])])
+
+
+def test_at_first_everything_behind_the_edge_is_blocked(world):
+    scene = tisch(world)
+    k = karte.Karte(scene)
+    oben = scene.table_top_z
+    assert k.gesperrt().all()
+    assert k.contains([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE + 0.9, 0.0, oben + 0.05], [KANTE + 0.1, 1.5, oben + 0.05],
+                       [KANTE + 0.1, 0.0, oben + 0.9]]).all()          # auch neben, hinter und über der Karte
+    assert not k.contains([[KANTE - 0.05, 0.0, oben + 0.05], [0.0, -0.4, oben - 0.2]]).any()       # von dort kam der Roboter
+
+
+def test_what_the_camera_saw_through_is_free(world):
+    scene = tisch(world)
+    k, lage, _ = blick_auf(world, scene, [], (KANTE + 0.15, 0.0, 0.05))
+    for z in (0.02, 0.05, 0.10):
+        assert zustand(k, scene, 0.15, 0.0, z) == karte.FREI
+    assert zustand(k, scene, 0.15, 0.0, 0.70) == karte.UNBEKANNT        # darüber sah sie nicht hin
+    frei = k.mitten()[~k.gesperrt().ravel()]
+    hinein = (frei - lage[:3, 3]) @ lage[:3, 2]
+    assert hinein.min() > 0                                             # nie hinter der Kamera
+
+
+def test_an_object_and_its_shadow_stay_blocked(world):
+    scene = tisch(world)
+    x, y = KANTE + 0.12, 0.0
+    vase = tiefe.Cylinder('vase', x, y, scene.table_top_z, 0.04, 0.20)
+    k, _, _ = blick_auf(world, scene, [vase], (x, y, 0.08), ab=35)
+    assert zustand(k, scene, 0.12 - 0.035, 0.0, 0.10) == karte.BELEGT   # vorn getroffen
+    assert zustand(k, scene, 0.20, 0.0, 0.05) == karte.UNBEKANNT        # dahinter sieht niemand etwas
+    assert zustand(k, scene, 0.05, 0.0, 0.05) == karte.FREI
+    drin = umgebung.koerper(vase).contains(k.mitten(), -0.003)
+    assert k.gesperrt().ravel()[drin].all()
+    # ein zweiter Blick von der Seite klärt den Schatten
+    k, _, _ = blick_auf(world, scene, [vase], (x + 0.05, y, 0.05), ab=40, seite=250, auf=k)
+    assert zustand(k, scene, 0.20, 0.0, 0.05) == karte.FREI
+    assert k.gesperrt().ravel()[drin].all()
+
+
+def test_no_value_means_unknown_not_free(world):
+    """Weiter als 1 m misst die Kamera nicht. Steht hinter einer Zelle nichts Messbares, bleibt sie gesperrt."""
+    scene = tisch(world)
+    ziel = KANTE + 0.10, 0.0, 0.30
+    nah, _, bild = blick_auf(world, scene, [], ziel, ab=5, weit=1.0)
+    fern, _, _ = blick_auf(world, scene, [], ziel, ab=5, weit=3.0)
+    assert (bild == 0).mean() > 0.3
+    assert zustand(nah, scene, 0.10, 0.0, 0.30) == karte.UNBEKANNT
+    assert zustand(fern, scene, 0.10, 0.0, 0.30) == karte.FREI
+
+
+def test_narrow_gaps_are_filled_with_the_nearest_neighbour_and_wide_ones_are_not():
+    bild = np.full((60, 80), 0.50)
+    bild[:, 40:] = 0.30
+    bild[:, 38:42] = 0.0                                                # wie an der Kante eines Gegenstands
+    bild[20:35, 5:20] = 0.0                                             # ein Loch, etwa eine Glasscheibe
+    voll = karte._luecken_fuellen(bild)
+    assert np.allclose(voll[10, 38:42], 0.30)
+    assert np.all(voll[24:31, 9:16] == 0.0)
+    assert np.array_equal(voll[bild > 0], bild[bild > 0])
+
+
+def test_a_flat_board_seen_from_afar_is_not_taken_for_the_table_top(world):
+    """Aus 0,7 m rauscht ein Bildpunkt um mehr, als ein Brett dick ist."""
+    scene = tisch(world)
+    brett = tiefe.Box('brett', (KANTE + 0.25, 0.0, scene.table_top_z + 0.01), (0.25, 0.30, 0.02), 0.2)
+    k, _, _ = blick_auf(world, scene, [brett], (KANTE + 0.25, 0.0, 0.0), abstand=0.70, ab=35)
+    drin = umgebung.koerper(brett).contains(k.mitten(), -0.002)
+    assert drin.sum() > 500 and k.gesperrt().ravel()[drin].all()
+
+
+def test_a_near_view_outweighs_hits_from_afar(world):
+    """Das Rauschen aus der Ferne legt Treffer bis 1 cm vor eine Fläche. Aus der Nähe verschwinden sie wieder."""
+    scene = tisch(world)
+    x = KANTE + 0.153                                                   # 3 mm hinter einer Zellgrenze
+    paket = tiefe.Box('paket', (x + 0.05, 0.0, scene.table_top_z + 0.06), (0.10, 0.20, 0.12))
+    k, _, _ = blick_auf(world, scene, [paket], (x, 0.0, 0.06), abstand=0.65, ab=30, bilder=1)
+    davor = replace(umgebung.koerper(paket), center=(x - 0.008, 0.0, scene.table_top_z + 0.07), size=(0.006, 0.12, 0.06))
+    gleich_davor = davor.contains(k.mitten())
+    fern = (k.zustand.ravel()[gleich_davor] == karte.BELEGT).sum()
+    k, _, _ = blick_auf(world, scene, [paket], (x, 0.0, 0.06), abstand=0.25, ab=30, auf=k)
+    nah = (k.zustand.ravel()[gleich_davor] == karte.BELEGT).sum()
+    assert fern > 5 and nah <= fern / 4
+
+
+def test_nothing_floats_but_what_is_attached_stays(world):
+    scene = tisch(world)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    k.zustand[20:22, 50:52, 20:22] = karte.UNBEKANNT                    # schwebt: frei
+    k.zustand[20:22, 70:72, 0:12] = karte.UNBEKANNT                     # steht auf der Fläche
+    k.zustand[30:32, 50:52, 20:22] = karte.UNBEKANNT                    # hängt an etwas Belegtem
+    k.zustand[32, 51, 21] = karte.BELEGT
+    k.zustand[10:18, 20:28, 20:28] = karte.UNBEKANNT                    # schwebt, ist aber zu groß, um es zu glauben
+    k.zustand[0, 30:32, 20:22] = karte.UNBEKANNT                        # vorn grenzt es an den Roboter, nicht an etwas
+    k._inseln()
+    sperre = k.gesperrt()
+    assert not sperre[20:22, 50:52, 20:22].any() and not sperre[0, 30:32, 20:22].any()
+    assert sperre[20:22, 70:72, 0:12].all() and sperre[30:32, 50:52, 20:22].all() and sperre[10:18, 20:28, 20:28].all()
+
+
+def test_the_measured_object_is_taken_out_and_its_neighbour_is_not(world):
+    scene = tisch(world)
+    x, oben = KANTE + 0.12, scene.table_top_z
+    dose, tasse = tiefe.Cylinder('dose', x, 0.0, oben, 0.0325, 0.115), tiefe.Cylinder('tasse', x, 0.0925, oben, 0.04, 0.09)
+    k, _, _ = blick_auf(world, scene, [dose, tasse], (x, 0.03, 0.05), abstand=0.30, ab=50)
+    ziel = szene.Cylinder('ziel', (x, 0.0, oben + 0.0585), 0.0345, 0.113)
+    frei = k.ohne(ziel)
+    assert k.gesperrt().ravel()[ziel.contains(k.mitten())].any()
+    assert not frei.gesperrt().ravel()[ziel.contains(k.mitten())].any()
+    drin = umgebung.koerper(tasse).contains(k.mitten(), -0.005)
+    assert drin.sum() > 100 and frei.gesperrt().ravel()[drin].all()     # 2 cm daneben, bleibt gesperrt
+    assert k.gesperrt().sum() > frei.gesperrt().sum()                   # die erste Karte ist unverändert
+
+
+def test_distance_and_thicker_map_agree(world):
+    scene = tisch(world, math.radians(7))
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    rng = np.random.default_rng(4)
+    for i in rng.integers(0, k.form, (12, 3)):
+        k.zustand[tuple(i)] = karte.BELEGT
+    k._weg = None
+    punkte = k.mitten()[rng.integers(0, k.zustand.size, 400)]
+    gesperrt = k.mitten()[k.gesperrt().ravel()]
+    genau = np.linalg.norm(punkte[:, None] - gesperrt[None], axis=2).min(axis=1)
+    wirklich = k.distance(punkte)
+    assert np.allclose(wirklich[genau > 1e-6], np.maximum(genau - karte.ZELLE / 2, 1e-6)[genau > 1e-6], atol=1e-5)
+    dick = k.dicker(0.02)
+    assert np.array_equal(dick.gesperrt(), k._entfernung() <= 0.02)
+    assert szene.grown(k, 0.02).name == 'luft_karte' and k.name == 'karte'
+
+
+@pytest.mark.parametrize('grad', [0, 6])
+def test_boxes_cover_every_blocked_cell_and_no_free_one(world, grad):
+    scene = tisch(world, math.radians(grad))
+    dinge = [tiefe.Cylinder('vase', KANTE + 0.15, -0.05, scene.table_top_z, 0.04, 0.22)]
+    k, _, _ = blick_auf(world, scene, dinge, (KANTE + 0.12, 0.0, 0.05))
+    quader = k.quader()
+    voll = np.zeros(k.form, int)
+    for b in quader[:-4]:                                               # die letzten vier sind die Sperre rundherum
+        mitte, halb = k.lokal(b.center)[0], np.array(b.size) / 2
+        assert b.yaw == pytest.approx(math.radians(grad))
+        von, bis = (np.round((mitte + s * halb) / karte.ZELLE, 6) for s in (-1, 1))
+        assert np.array_equal(von, np.round(von)) and np.array_equal(bis, np.round(bis))
+        voll[tuple(slice(int(a), int(b)) for a, b in zip(von, bis))] += 1
+    assert np.array_equal(voll > 0, k.gesperrt()) and voll.max() == 1   # jede Zelle genau einmal
+    aussen = [[KANTE + 0.8, 0.0, scene.table_top_z + 0.1], [KANTE + 0.2, -1.0, scene.table_top_z + 0.1]]
+    assert all(any(b.contains([p])[0] for b in quader) for p in aussen)
+
+
+def test_the_map_works_as_a_body_of_the_scene(world):
+    """check_path und clearances behandeln sie wie jeden Körper: gesperrt heißt Kollision."""
+    scene = tisch(world)
+    k = karte.Karte(scene)
+    ruhe, drueber = [0.0] * 6, [math.radians(v) for v in (0, 60, 0, 0, 90, 0)]
+    nur = replace(scene, obstacles=(k,))
+    fuss = {('arm_base_link', 'karte')}
+    assert check_path(world.geometry, nur, JOINTS, [ruhe], skip=fuss) is None
+    hit = check_path(world.geometry, nur, JOINTS, [ruhe, drueber], skip=fuss)
+    assert hit is not None and hit[2] == 'karte'
+    assert min(clearances(world.geometry, nur, JOINTS, drueber, 0.05, skip=fuss).values()) == 0.0
+    k.zustand[:] = karte.FREI
+    k._weg = None
+    assert check_path(world.geometry, nur, JOINTS, [drueber], skip=fuss) is None or \
+        world.arm.grasp_point(np.array(drueber))[0, 3] > KANTE + karte.TIEF
+
+
+def test_cells_of_a_volume(world):
+    scene = tisch(world)
+    k, oben = karte.Karte(scene), scene.table_top_z
+    nummern, drin = k.zellen([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE - 0.005, 0.0, oben + 0.05], [KANTE - 0.2, 0.0, oben],
+                              [KANTE + 0.05, 0.0, oben - 0.1]])
+    assert drin and len(nummern) == 2 and nummern[1][0] == 0            # knapp vor der Kante zählt zur vordersten Schicht
+    assert not k.zellen([[KANTE + 0.05, 0.0, oben + 0.8]])[1]           # über der Karte ist nichts mehr bekannt
+    maske = k.raum(nummern[:1], 0.010)
+    i, j, h = np.argwhere(maske).T
+    assert maske[tuple(nummern[0])] and maske.sum() == 27 - 8           # die Nachbarn an Flächen und Kanten, nicht an Ecken
+    assert np.ptp(i) == np.ptp(j) == np.ptp(h) == 2

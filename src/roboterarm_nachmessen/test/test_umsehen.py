@@ -1,0 +1,235 @@
+"""Umsehen vor dem Griff: Wohin sieht der Arm, wann ist er fertig, und wann bleibt er stehen? Ohne ROS."""
+import math
+from dataclasses import replace
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from roboterarm_kalibrierung import geo
+from roboterarm_nachmessen import blick, kuenstlich, messen, tiefe, umgebung, umsehen
+from roboterarm_planning import erreichbar, flaeche, griffmeldung, karte, standplatz, szene
+from roboterarm_planning.pruefung import clearances
+
+DOSE = 0.0325, 0.115
+
+
+@pytest.fixture(scope='module')
+def welt():
+    world = kuenstlich.World()
+    return SimpleNamespace(world=world, umsicht=umsehen.Umsicht(world), scene=world.scene)
+
+
+def vor(welt, hoehe, tief=0.12, seitlich=-0.05, wahr=None):
+    """Szene, wie der Arm sie kennt, und die Stelle des Gegenstands. wahr: andere Höhe der Fläche in Wahrheit."""
+    abstand = standplatz.bester(hoehe, tief)
+    scene = flaeche.Flaeche(abstand, 0.0, hoehe).in_szene(welt.scene, reserve=0.0)
+    return scene, np.array([abstand + tief, seitlich])
+
+
+def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda q: True, wahr=None):
+    """Umsehen in einer künstlichen Welt. Gibt den Fund zurück und wo der Arm überall war."""
+    world, war, rng = welt.world, [], np.random.default_rng(3)
+    wahr = wahr or scene
+    fest = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in wahr.obstacles if b.name in ('tisch', 'boden')]
+    leiser = replace(world.camera, noise_02=world.camera.noise_02 / 2)
+
+    def fahren(q, mit_karte):
+        assert any(b.name == 'karte' for b in mit_karte.obstacles)      # nie ohne Karte
+        if not geht(q):
+            return False
+        war.append(q)
+        return True
+
+    def aufnehmen():
+        lage = world.arm.camera(war[-1])
+        bild = tiefe.render(leiser, lage, fest + dinge, rng=rng, gripper=world.gripper_depth())
+        return lage, bild, 4, world.gripper_filter(world.arm.link6(war[-1]))
+    fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen)
+    return fund, war
+
+
+def dose(scene, ort):
+    return tiefe.Cylinder('ziel', *ort, scene.table_top_z, *DOSE)
+
+
+def abstand(welt, scene, haltungen, koerper):
+    """Kleinster Abstand des Arms in diesen Haltungen zu Körpern, die es wirklich gibt."""
+    nur = replace(scene, obstacles=tuple(koerper))
+    fuss = {('arm_base_link', b.name) for b in koerper}
+    return min((d for q in haltungen for d in
+                clearances(welt.world.geometry, nur, blick.JOINTS, q, 0.10, skip=fuss).values()), default=0.10)
+
+
+def test_the_stock_of_poses_is_sound(welt):
+    q, arm = welt.umsicht.q, welt.world.arm
+    assert len(q) > 3000
+    assert np.minimum(q - arm.lower, arm.upper - q).min() > math.radians(3)
+    assert not umsehen.sieht_sich_selbst(welt.world, q).any()
+    lagen = arm.links(q)[-1] @ arm.camera_nominal
+    assert np.allclose(lagen, welt.umsicht.lagen)
+    assert lagen[:, 2, 2].max() < -math.sin(math.radians(13))           # jede sieht nach unten
+
+
+@pytest.mark.parametrize('hoehe', [0.55, 0.75, 0.94])
+def test_the_first_view_keeps_the_whole_arm_in_front_of_the_edge(welt, hoehe):
+    """Hinter der Kante kennt er noch nichts. Trotzdem zeigt ihm der erste Blick schon viel."""
+    scene, ort = vor(welt, hoehe)
+    k = karte.Karte(scene)
+    welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+    maske = umsehen.griffraum(k, ort)
+    blicke = welt.umsicht.naechster(k, maske)
+    assert blicke and blicke[0][0] > 0.45
+    for _, nummer in blicke:
+        q = dict(zip(blick.JOINTS, welt.umsicht.q[nummer]))
+        weit = max(p[:, 0].max() for link, p in welt.world.geometry.world_points(q).items() if link != 'arm_base_link')
+        assert weit < scene.table_front_x - 0.010
+
+
+@pytest.mark.parametrize('hoehe', [0.60, 0.77, 0.90])
+def test_on_an_empty_surface_a_few_views_lead_to_a_grasp(welt, hoehe):
+    scene, ort = vor(welt, hoehe)
+    ding = dose(scene, ort)
+    fund, war = umsehen_mit(welt, scene, ort, [ding], gemeldet=ort + [0.04, -0.03])
+    assert fund.wahl and not fund.grund and 2 <= fund.blicke <= umsehen.BLICKE and len(war) == fund.blicke
+    assert np.linalg.norm(fund.messung.center[:2] - ort) < 0.003 and fund.messung.width == pytest.approx(0.065, abs=0.003)
+    assert fund.unbekannt[-1] == 0
+    platte = next(b for b in scene.obstacles if b.name == 'tisch')
+    assert abstand(welt, scene, war, [platte, umgebung.koerper(ding)]) > 0.010
+    g, haltungen = fund.wahl[0]
+    assert len(haltungen) == 1 + erreichbar.HERAN + erreichbar.HOCH
+    griffpunkt = welt.world.arm.grasp_point(haltungen[erreichbar.HERAN])[:3, 3]
+    assert np.linalg.norm(griffpunkt - g.position) < 1e-4
+    assert abstand(welt, scene, haltungen, [platte]) > 0.009
+
+
+def test_foreign_things_are_seen_and_kept_clear_of(welt):
+    """Links und rechts vom Gegenstand steht etwas, darüber hängt ein Schrank. Gesagt hat es dem Arm niemand."""
+    scene, ort = vor(welt, 0.90, tief=0.14)
+    oben, vorn = scene.table_top_z, scene.table_front_x
+    fremd = [tiefe.Cylinder('vase', ort[0] - 0.02, ort[1] - 0.17, oben, 0.05, 0.30),
+             tiefe.Box('paket', (ort[0] + 0.03, ort[1] + 0.18, oben + 0.10), (0.15, 0.10, 0.20), 0.3),
+             tiefe.Box('rueckwand', (vorn + 0.62, 0.0, 0.2), (0.04, 4.0, 2.0)),
+             tiefe.Box('haengeschrank', (vorn + 0.43, 0.0, oben + 0.50 + 0.35), (0.35, 4.0, 0.70))]
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort), *fremd])
+    assert fund.wahl, fund.grund
+    koerper = [umgebung.koerper(b) for b in fremd]
+    assert abstand(welt, scene, war, koerper) > 0.010
+    for _, haltungen in fund.wahl:
+        assert abstand(welt, scene, haltungen, koerper) > 0.010
+    drin = np.any([b.contains(fund.karte.mitten(), -0.005) for b in koerper], axis=0)
+    assert drin.sum() > 1000 and fund.karte.gesperrt().ravel()[drin].all()
+
+
+def test_an_object_that_is_walled_in_is_left_alone(welt):
+    """Rundherum steht etwas, 2 cm daneben: Der Greifer passt nicht dazwischen, und die Person erfährt es."""
+    scene, ort = vor(welt, 0.75)
+    oben = scene.table_top_z
+    ringsum = [tiefe.Box(f'paket_{i}', (ort[0] + dx, ort[1] + dy, oben + 0.075), groesse) for i, (dx, dy, groesse) in enumerate((
+        (-0.075, 0.0, (0.04, 0.20, 0.15)), (0.075, 0.0, (0.04, 0.20, 0.15)),
+        (0.0, -0.075, (0.19, 0.04, 0.15)), (0.0, 0.075, (0.19, 0.04, 0.15))))]
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort), *ringsum])
+    assert not fund.wahl and fund.grund
+    assert fund.meldung == griffmeldung.ZUGESTELLT
+    assert 'Platz machen' in griffmeldung.satz(fund.meldung, 'Dose')
+    assert abstand(welt, scene, war, [umgebung.koerper(b) for b in ringsum]) > 0.010
+
+
+def test_nothing_there_and_out_of_reach_have_their_own_reasons(welt):
+    scene, ort = vor(welt, 0.75)
+    fund, war = umsehen_mit(welt, scene, ort, [])
+    assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN and war
+    weit = np.array([scene.table_front_x + 0.42, -0.10])
+    fund, _ = umsehen_mit(welt, scene, weit, [dose(scene, weit)])
+    assert not fund.wahl and fund.meldung in (griffmeldung.NICHT_ERREICHBAR, griffmeldung.NICHT_GEFUNDEN)
+
+
+def test_a_wrong_height_shows_at_the_first_view(welt):
+    """Die Fläche ist 3 cm höher als gemessen. Beim ersten Blick steht der Arm noch vor der Kante und merkt es dort."""
+    scene, ort = vor(welt, 0.75)
+    wahr = flaeche.Flaeche(scene.table_front_x, 0.0, 0.78).in_szene(welt.scene, reserve=0.0)
+    war = []
+    with pytest.raises(flaeche.Unbrauchbar, match='höher'):
+        umsehen_mit(welt, scene, ort, [dose(wahr, ort)], wahr=wahr, geht=lambda q: war.append(q) or True)
+    assert len(war) == 1
+    assert abstand(welt, wahr, war, [next(b for b in wahr.obstacles if b.name == 'tisch')]) > 0.010
+
+
+def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt):
+    scene, ort = vor(welt, 0.75)
+    gefragt = []
+
+    def geht(q):
+        gefragt.append(tuple(q))
+        return len(gefragt) > 1                                         # den ersten Blick findet MoveIt nicht
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=geht)
+    assert fund.wahl and len(war) == len(gefragt) - 1
+    assert len(set(gefragt)) == len(gefragt)
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=lambda q: False)
+    assert not war and not fund.wahl and fund.grund == 'kein Blick dorthin'
+
+
+def test_only_what_is_seen_whole_gets_measured(welt):
+    """Am Bildrand, hinter den Fingern oder hinter einer Vase wäre ein Gegenstand scheinbar schmaler."""
+    world, scene = welt.world, vor(welt, 0.75)[0]
+    ziel = szene.Cylinder('ziel', (0.45, 0.0, scene.table_top_z + 0.0575), *DOSE)
+    leer, greifer = np.zeros((world.camera.height, world.camera.width)), world.gripper_depth()
+    oben = [0.45, 0.0, scene.table_top_z + DOSE[1]]
+
+    def ganz(ziel_punkt, davor=leer):
+        return umsehen.ganz_zu_sehen(world.camera, world.look_at(ziel_punkt, 0.25, 50, 180), davor, ziel, 0.004)
+    assert ganz(oben)
+    assert not ganz([0.45, 0.24, oben[2]])                              # halb aus dem Bild
+    # so gedreht, dass die Dose im Bild genau auf einem Finger liegt
+    v, u = np.argwhere(greifer < 1.0)[len(np.argwhere(greifer < 1.0)) // 2]
+    strahl = world.camera.rays()[v, u] / np.linalg.norm(world.camera.rays()[v, u])
+    lage = world.look_at(oben, 0.25, 50, 180)
+    gedreht = lage.copy()
+    gedreht[:3, :3] = lage[:3, :3] @ geo.rot(np.cross(strahl, [0.0, 0.0, 1.0]), math.acos(strahl[2]))
+    p = gedreht[:3, :3].T @ (np.array(oben) - gedreht[:3, 3])
+    assert np.allclose(p[:2] / p[2] * world.camera.fx + [world.camera.cx, world.camera.cy], [u, v], atol=1.0)
+    assert not umsehen.ganz_zu_sehen(world.camera, gedreht, greifer, ziel, 0.004)
+    vase = tiefe.render(world.camera, lage, [tiefe.Cylinder('v', 0.36, 0.03, scene.table_top_z, 0.02, 0.20)], noise=False)
+    assert not umsehen.ganz_zu_sehen(world.camera, lage, vase, ziel, 0.004)
+
+
+def test_the_way_back_belongs_to_the_grasp(welt):
+    """Ein Brett ragt zwischen Kante und Gegenstand herein, so hoch, dass nur der angehobene Arm daran hängen bliebe."""
+    scene, ort = vor(welt, 0.75, tief=0.20)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + 0.0585), 0.0345, 0.113)
+    m = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), 0.115, 0.065, 0.065, 0.0, scene.table_top_z)
+    wege = umsehen.Wege(welt.umsicht, scene, k, ziel, umsehen.griffe(m, 'dose', scene.table_top_z))
+    alle = wege.moegliche(k, 4)
+    assert alle and all(fehlt == 0 for fehlt, *_ in alle)
+    hoch = [g for _, _, g, _, _ in alle if g.lift[2] - g.position[2] > 0.07]
+    tief = [g for _, _, g, _, _ in alle if g.lift[2] - g.position[2] < 0.05]
+    assert hoch and tief                                                # erst 8 cm, dann 4 cm
+    _, _, g, haltungen, _ = alle[0]
+    haut = umsehen.held_surface(ziel, 0.06)
+    assert welt.umsicht.kommt_zurueck(k, haltungen[-1], haut)
+    # Die Sperre liegt über der Bahn beim Heranfahren, aber in der Höhe des angehobenen Greifers
+    zellen, _ = k.zellen(welt.umsicht.rueckweg(k, haltungen[-1], haut))
+    hoechste = zellen[zellen[:, 0] < 5, 2].max()
+    k.zustand[2:4, :, hoechste - 1:hoechste + 3] = karte.BELEGT
+    k._weg = None
+    assert not welt.umsicht.kommt_zurueck(k, haltungen[-1], haut)
+    neu = wege.moegliche(k, 4)
+    assert all(g.lift[2] - g.position[2] < 0.05 for _, _, g, _, _ in neu if g.pitch_deg == alle[0][2].pitch_deg)
+
+
+def test_environments_are_reproducible_and_leave_the_object_alone(welt):
+    scene, ort = vor(welt, 0.85, tief=0.15)
+    arten = set()
+    for n in range(40):
+        dinge = umgebung.wuerfeln(np.random.default_rng(n), scene, ort, DOSE[0])
+        assert dinge == umgebung.wuerfeln(np.random.default_rng(n), scene, ort, DOSE[0])
+        assert dinge == umgebung.vorhanden(umgebung.als_text(dinge))
+        ring = np.array([[ort[0] + 0.05 * math.cos(w), ort[1] + 0.05 * math.sin(w), scene.table_top_z + 0.01]
+                         for w in np.linspace(0, 6.2, 24)])
+        for d in dinge:
+            arten.add(d.name.split('_')[0])
+            assert not umgebung.koerper(d).contains(ring).any()
+    assert arten >= set(umgebung.DINGE) | {'rueckwand', 'haengeschrank', 'hochschrank'}
+    assert umgebung.vorhanden('') == []

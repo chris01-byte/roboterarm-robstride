@@ -12,7 +12,7 @@ import numpy as np
 from . import griff, szene
 from .griffablauf import LIMIT_MARGIN
 from .koerper_pruefen import JOINTS, umriss
-from .pruefung import check_path
+from .pruefung import check_path, duenner
 
 LUFT = 0.010                    # m, wie ABSTAND in roboterarm_nachmessen
 HERAN, HOCH = 8, 4              # in so vielen Schritten wird die gerade Strecke zum Griff und nach oben gerechnet
@@ -26,13 +26,20 @@ def lage(drehung, ort):
 
 
 class Pruefer:
-    """world: roboterarm_nachmessen.kuenstlich.World, von ihr kommen Kinematik und Oberfläche des Arms."""
+    """world: roboterarm_nachmessen.kuenstlich.World, von ihr kommen Kinematik und Oberfläche des Arms.
 
-    def __init__(self, world):
+    raster: Punkte auf dem Arm nur in diesem Raster, m. Das geht dreimal so schnell und reicht zum Aussuchen, wenn vor dem
+    Fahren noch genau geprüft wird.
+    """
+
+    def __init__(self, world, raster=None):
         from roboterarm_nachmessen import blick
         self.world, self.blick = world, blick
-        self.huelle = copy.copy(world.geometry)
+        self.arm, self.huelle = copy.copy(world.geometry), copy.copy(world.geometry)
         self.huelle.points = umriss(world.geometry)
+        if raster:
+            for geometrie in (self.arm, self.huelle):
+                geometrie.points = {link: duenner(p, raster) for link, p in geometrie.points.items()}
         self.seeds = [np.radians(s) for s in blick.SEEDS_DEG]
         arm = world.arm
         self.schulter, self.zum_handgelenk = arm.chain[0][0] + arm.chain[1][0], np.linalg.inv(arm.grasp)
@@ -103,7 +110,7 @@ class Pruefer:
     def stoesst(self, scene, haltungen, ding):
         """Womit der Arm auf dieser Strecke zusammenstieße, '' wenn sie frei ist."""
         fuss = {('arm_base_link', b.name) for b in scene.obstacles}
-        for geometrie, luft in ((self.world.geometry, LUFT), (self.huelle, 0.0)):
+        for geometrie, luft in ((self.arm, LUFT), (self.huelle, 0.0)):
             hit = (check_path(geometrie, scene, JOINTS, haltungen[:1], extra=[ding], skip=fuss, margin=luft)
                    or check_path(geometrie, scene, JOINTS, haltungen, skip=fuss, margin=luft, step_deg=4.0))
             if hit is not None:

@@ -45,6 +45,12 @@ def surface_points(triangles, spacing=0.004, seed=0):
     return np.vstack([corners, inside])
 
 
+def duenner(points, spacing):
+    """Only one of the points in every cube of this size, m."""
+    _, first = np.unique(np.floor(points / spacing).astype(int), axis=0, return_index=True)
+    return points[first]
+
+
 def held_surface(body, below, spacing=0.005, pitch=0.0):
     """Surface points of an object that stood upright when it was grasped, in the frame arm_grasp_point.
 

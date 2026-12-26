@@ -5,8 +5,8 @@ Vorher in einem zweiten Fenster starten:
 
     ros2 launch roboterarm_bringup greifen_sim.launch.py
 
-Eine Dose steht an einem Platz. Zehnmal von Ruhe aus: hinsehen, nachmessen, näher
-heran, noch einmal messen, Vorgriff, öffnen, gerade zustellen, mit Kraftgrenze
+Eine Dose steht an einem Platz. Zehnmal von Ruhe aus: umsehen, bis der Weg zum Griff
+bekannt ist, dabei nachmessen, Vorgriff, öffnen, gerade zustellen, mit Kraftgrenze
 schließen, 30 mm anheben, wiegen, prüfen, tragen, zurück, absetzen,
 öffnen, zurückziehen, Ruhe. Die Dose bleibt stehen, wo der Arm sie abstellt. Die
 nächste Runde bekommt die Stelle wie von der OAK, 1 bis 3 cm daneben, und misst neu.
@@ -24,6 +24,7 @@ import json
 import math
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -39,8 +40,8 @@ from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
 
 from roboterarm_nachmessen import kuenstlich
-from roboterarm_nachmessen.ablauf import ABSTAND, FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
-from roboterarm_planning import flaeche, gewicht, griff, griffablauf, griffmeldung
+from roboterarm_nachmessen.ablauf import ABSTAND, Looker
+from roboterarm_planning import erreichbar, flaeche, gewicht, griff, griffablauf, griffmeldung
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import held_surface
 from roboterarm_robstride import joints, netz
@@ -48,10 +49,6 @@ from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 RUHE = griffablauf.RUHE
-# Am Tisch trägt der Arm in der Haltung „Tragen am Tisch“ (contracts/gelenke.md): Gegenstand aufrecht, Greifpunkt 14 cm
-# über der Platte. „Tragen“ legt den Greifer am Tisch in die Tischplatte; dorthin erst, wenn der Roboter zurückgefahren
-# ist. Das gehört zu Abschnitt D, hier fährt kein Roboter.
-TRAGEN_AM_TISCH = griffablauf.TRAGEN_AM_TISCH
 ROUNDS = 10
 FORCE = 20.0            # N je Finger
 LIFT = 0.03             # C5: 30 mm anheben
@@ -191,58 +188,35 @@ def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None, art
 
 
 def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
-    sc = world.scene
-    table, name = sc.table_top_z, art.capitalize()
-    start = np.array(c.objects['ziel'][2:4])
-
-    unknown = unknown_volume(hint, table)
-    planer.add([unknown])
-    scene[:] = [unknown]
+    name, start = art.capitalize(), np.array(c.objects['ziel'][2:4])
     looker.spin(1.0)
-    umsicht = [unknown, flaeche.vorsicht(sc)]                   # bis die Handkamera die Höhe selbst gesehen hat
-    q, _ = looker.view_pose([hint[0], hint[1], table + 0.06], FIRST_LOOK, extra=umsicht)
-    if not c.ok(q is not None, 'Suchblick gefunden'):
-        c.melden(griffmeldung.NICHT_ERREICHBAR, art)
-        return False
-    ok, text = looker.drive(q, extra=umsicht)
-    if not c.ok(ok, 'Suchblick angefahren', text):
-        return False
-    first = looker.measure(hint, art)
-    if not c.ok(first.ok, 'erste Messung', first.reason):
-        c.melden(griffmeldung.NICHT_GEFUNDEN, art)
-        return False
     try:
-        flaeche.kamera_stimmt(sc, first.table_z)
+        fund = looker.umsehen(hint, art)
     except flaeche.Unbrauchbar as grund:
         c.ok(False, 'die Handkamera sieht die Fläche dort, wo sie gemessen wurde', str(grund))
         return False
-    planer.remove(['unbekannt'])
-    scene.clear()
-    target = body_of(first, art)
-    planer.add([target])
-    scene[:] = [target]
-    q, _ = looker.view_pose([first.center[0], first.center[1], table + first.height / 2], SECOND_LOOK,
-                            extra=[target])
-    second = first
-    if q is not None and looker.drive(q, extra=[target])[0]:
-        second = looker.measure(first.center[:2], art)
-    if not second.ok:
-        second = first
+    entry.update(blicke=fund.blicke, ungesehen=fund.unbekannt)
+    if not c.ok(fund.messung is not None, 'umgesehen und gefunden', fund.grund or f'{fund.blicke} Blicke'):
+        c.melden(fund.meldung, art)
+        return False
+    second, table = fund.messung, world.scene.table_top_z
     err = float(np.linalg.norm(second.center[:2] - start))
     entry.update(messung_mm=round(err * 1000, 2), breite_gemessen_mm=round(second.width * 1000, 1))
     c.ok(err < 0.005, 'Lage auf 5 mm', f'{err * 1000:.2f} mm, Breite {second.width * 1000:.1f} mm')
+    if not c.ok(fund.wahl, 'den Weg zu einem Griff gesehen', fund.grund or f'{len(fund.wahl)} Griffe'):
+        c.melden(fund.meldung, art)
+        return False
 
-    planer.remove(['ziel'])
-    scene.clear()
-    target = body_of(second, art)
-    planer.add([target])
+    target = fund.ziel
     scene[:] = [target]
     grip_z = table + griff.grip_height(second.height)
-    grasps = None
-    if art == 'schachtel':                              # flach an eine Seite, sonst packen die Backen die Ecken
-        grasps = griff.box_candidates(second.center[:2], grip_z, second.yaw, second.width, second.length, LIFT)
+    # Zuerst hebt er nur um LIFT und wiegt. halten: so hoch hält er danach still, wenn „Tragen am Tisch“ nicht geht.
+    grasps, halten = [], {}
+    for g, haltungen in fund.wahl:
+        halten.setdefault((g.yaw_deg, g.pitch_deg, g.pre), g.lift)
+        grasps.append((replace(g, lift=(*g.position[:2], g.position[2] + LIFT)), haltungen[erreichbar.HERAN]))
     out = griffablauf.plan_grasp(planer, 'ziel', second.center[:2], grip_z, planer.start(looker.joints),
-                                 body=target, lift=LIFT, grasps=grasps, check=looker.enough_room)
+                                 body=target, grasps=grasps, check=looker.enough_room)
     if not c.ok(out.ok, 'Griff geplant', out.reason):
         c.melden(griffmeldung.NICHT_ERREICHBAR, art)
         return False
@@ -354,13 +328,16 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
         return False
     c.melden(griffmeldung.GEGRIFFEN, art, gewogen)
 
-    if griffablauf.traegt_am_tisch(sc):
-        ok, text = looker.drive(TRAGEN_AM_TISCH, attached=carried, margin=abstand)
-    else:                                                       # über einer Küchenzeile hält er ihn nur höher
-        oben = (*g.position[:2], g.position[2] + griffablauf.HOCH_HALTEN)
-        ok, text = looker.run(planer.pose(oben, g.quaternion, start=planer.start(looker.joints), linear=True), attached=carried)
-    if not c.ok(ok, 'Tragen am Tisch' if griffablauf.traegt_am_tisch(sc) else 'höher über der Fläche gehalten', text):
-        return False
+    am_tisch, text = looker.tragen_am_tisch(carried, margin=abstand)
+    entry['am_tisch'] = am_tisch
+    if am_tisch:
+        c.ok(True, 'Tragen am Tisch', text)
+    else:                                                       # über einer Küchenzeile oder zwischen anderen Dingen
+        print(f'         Nicht nach „Tragen am Tisch“: {text}.', flush=True)
+        ok, text = looker.run(planer.pose(halten[g.yaw_deg, g.pitch_deg, g.pre], g.quaternion,
+                                          start=planer.start(looker.joints), linear=True), attached=carried)
+        if not c.ok(ok, 'still über der Fläche gehalten', text):
+            return False
     c.spin(1.0)
     c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')
     if fault == 'usb' and not aussetzer(c):
@@ -463,7 +440,7 @@ def finish(c, looker, planer, scene, home, ctx):
         c.ok(ok, 'gerade zurückgezogen', text)
     ok, text = looker.drive(RUHE, extra=list(scene))
     c.ok(ok, 'zurück nach Ruhe', text)
-    planer.remove(['ziel', 'unbekannt'])
+    planer.remove(['ziel'])
     scene.clear()
     state = c.gripper_truth.get('zustaende', {}).get('ziel')
     if state != 'steht':                           # umgefallen oder weg: neu hinstellen

@@ -2,29 +2,32 @@
 """Ablaufprüfung Griff an gemessenen Flächen in der Simulation (D2 und D3, Stufe „gerechnet“).
 
 Der Roboter steht vor einer Fläche, der Arm hängt. Wie hoch und wie weit weg sie ist, weiß der Arm nicht. Er fragt danach
-(contracts/flaeche.md), und das Skript antwortet wie der L2 des HomeMy, mit dessen Messfehlern. Zwei Reihen:
+(contracts/flaeche.md), und das Skript antwortet wie der L2 des HomeMy, mit dessen Messfehlern. Die Reihen:
 
   tische    40 Ankünfte aus der Fahrsimulation des HomeMy (ankuenfte.json), Tische von 0,72 bis 0,78 m
   flaechen  Flächen zwischen 0,55 und 0,94 m, vom Couchtisch bis zur Küchenzeile, zufällig gewürfelt. Der Roboter steht so
             weit davor, wie standplatz.py es nennt, und kommt so ungenau an wie in der ersten Reihe.
+  voll      Dieselben Flächen, aber es stehen fremde Dinge darauf und darum: Vasen, Flaschen, Teller, Pakete, eine Rückwand,
+            Hängeschränke, ein Hochschrank daneben (umgebung.py). Davon sagt dem Arm niemand etwas, er muss es selbst sehen.
+            Der Gegenstand ist hier auf 1,5 cm gemeldet, denn welcher von mehreren gemeint ist, klärt erst D4.
   fehler    Der Roboter misst nichts, misst im Fahren, steht schief, oder die Höhe ist 3 cm falsch: Der Arm muss stehen
             bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
 
 Der Gegenstand steht bis 9 cm neben der gemeldeten Stelle: die Kopfkamera liegt bis 7 cm daneben, der Rest ist unterwegs
-falsch gezählte Strecke. Je Ankunft wird aus Ruhe alles bis zum Wegfahren geplant und geprüft: Suchblick, nachmessen,
-Höhe mit der Handkamera vergleichen, näher heran, Vorgriff, zustellen, anheben, tragen, und „Tragen“, wenn der Roboter
-zurückgefahren ist. Gefahren wird dabei nicht, jede Bahn beginnt am Ende der vorigen. Das Tiefenbild ist künstlich.
+falsch gezählte Strecke. Je Ankunft wird aus Ruhe alles bis zum Wegfahren geplant und geprüft: umsehen und nachmessen, Höhe
+mit der Handkamera vergleichen, Vorgriff, zustellen, anheben, tragen, und „Tragen“, wenn der Roboter zurückgefahren ist.
+Gefahren wird dabei nicht, jede Bahn beginnt am Ende der vorigen. Das Tiefenbild ist künstlich.
 
-Gemessen wird dazu, wie nahe jede Bahn der wahren Fläche kommt und der Weg zum Suchblick dem Gegenstand, der in Wahrheit
-woanders steht. In zwei Fenstern:
+Gemessen wird dazu, wie nahe jede Bahn dem kommt, was in Wahrheit dort steht: der Fläche, dem Gegenstand und allem Fremden.
+In zwei Fenstern:
 
     ros2 launch roboterarm_bringup planung_sim.launch.py
     python3 ablauf_ankunft.py ergebnis.json --reihe flaechen
 
-Mit --fahren fährt der Arm die Griffe wie in ablauf_serie.py, von Ruhe bis Ruhe. Dann steht die Fläche in der Physik fest,
-deshalb ein Start je Ankunft. In beiden Fenstern vorher:
+Mit --fahren fährt der Arm die Griffe wie in ablauf_serie.py, von Ruhe bis Ruhe. Dann stehen Fläche und Fremdes in der Physik
+fest, deshalb ein Start je Ankunft. In beiden Fenstern vorher:
 
-    export ROBOTERARM_TISCH="$(python3 ablauf_ankunft.py --reihe flaechen --wo 7)"
+    eval "$(python3 ablauf_ankunft.py --reihe flaechen --wo 7)"
     ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
     python3 ablauf_ankunft.py ergebnis.json --reihe flaechen --nur 7 --fahren
 
@@ -46,6 +49,7 @@ MITTE = -0.05               # m neben der Schulter: Dorthin bringt der Roboter d
 WEGFAHREN = 0.68            # m von der Schulter zur Kante, erst dort geht der Arm nach „Tragen“
 MINDESTENS = 0.95
 LUFT_FLAECHE = 0.003        # m: So nahe darf eine Bahn der wahren Fläche kommen, der Gegenstand ausgenommen
+LUFT_FREMD = 0.005          # m: und so nahe allem anderen
 
 
 def tische():
@@ -75,6 +79,28 @@ def flaechen(anzahl=60):
                     'wahr': (kante / math.cos(math.radians(v['schief_deg'])), -v['schief_deg'], hoehe),
                     'gemessen': [m + n - w for m, n, w in zip(v['gemessen'], (kante, 0, hoehe), (v['kante'], 0, v['tisch']))]})
     return aus
+
+
+def voll(anzahl=50):
+    """Dieselben Flächen mit fremden Dingen darauf und darum."""
+    aus = []
+    for a in flaechen()[:anzahl]:
+        rng = np.random.default_rng(1000 + a['nr'])
+        winkel = float(rng.uniform(0, 2 * math.pi))
+        gemeldet = [round(s + 0.015 * f(winkel), 4) for s, f in zip(a['steht'], (math.cos, math.sin))]
+        aus.append(a | {'gemeldet': gemeldet, 'fremd': int(rng.integers(1 << 30))})
+    return aus
+
+
+def fremdes(a, wahr, art):
+    """Die fremden Körper dieser Ankunft, immer dieselben. wahr: Szene mit der wahren Fläche."""
+    from roboterarm_nachmessen import umgebung
+    return umgebung.wuerfeln(np.random.default_rng(a['fremd']), wahr, a['steht'], halbmesser(wahr, art)) if 'fremd' in a else []
+
+
+def halbmesser(scene, art):
+    spec = scene.objects[art]
+    return (spec['durchmesser'] if 'durchmesser' in spec else math.hypot(spec['breite'], spec['tiefe'])) / 2
 
 
 def fehler():
@@ -137,144 +163,140 @@ class Zeuge:
 
 def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     """Ein Griff, nur geplant und geprüft. ausgang: Szene, bevor der Arm die Fläche kennt. Gibt zurück, was herauskam."""
-    from roboterarm_nachmessen import messen, tiefe
-    from roboterarm_nachmessen.ablauf import FIRST_LOOK, JOINTS, SECOND_LOOK, body_of, unknown_volume
-    from roboterarm_planning import flaeche, griff, griffablauf, szene
+    from roboterarm_nachmessen import tiefe, umgebung
+    from roboterarm_nachmessen.ablauf import JOINTS
+    from roboterarm_planning import erreichbar, flaeche, griff, griffablauf, szene
     from roboterarm_planning.pruefung import clearances, held_surface
-
-    from ablauf_greifen import LIFT
     world, z, aus = looker.world, Zeuge(), {}
     steht, gemeldet = np.array(a['steht']), np.array(a['gemeldet'])
     wahr = als_flaeche(a['wahr']).in_szene(ausgang, reserve=0.0)
-    platte = [next(b for b in wahr.obstacles if b.name == 'tisch')]         # wo die wahre Fläche gerade steht
-    # Zu sehen sind nur Fläche und Boden, der Körper des Roboters kostet beim Zeichnen die meiste Zeit.
-    world.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in wahr.obstacles if b.name in ('tisch', 'boden')]
-    dinge = [tiefe.make_object(art, world.cfg['gegenstaende'][art], 'ziel', *steht, wahr.table_top_z, gier)]
-    spec = wahr.objects[art]
-    halb = (spec['durchmesser'] if 'durchmesser' in spec else math.hypot(spec['breite'], spec['tiefe'])) / 2
-    ding = szene.Cylinder('ding', (*steht, wahr.table_top_z + spec['hoehe'] / 2), halb, spec['hoehe'])
-    ohne_fuss = {('arm_base_link', 'tisch'), ('arm_base_link', 'ding')}
+    platte = next(b for b in wahr.obstacles if b.name == 'tisch')
+    dinge = fremdes(a, wahr, art)
+    fremd = [umgebung.koerper(d) for d in dinge]
+    # Der Körper des Roboters kostet beim Zeichnen die meiste Zeit, und die Kamera sieht ihn nicht.
+    world.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in wahr.obstacles if b.name in ('tisch', 'boden')] + dinge
+    looker.dinge = [tiefe.make_object(art, world.cfg['gegenstaende'][art], 'ziel', *steht, wahr.table_top_z, gier)]
+    looker.rng, looker.bahnen, looker.joints = rng, [], np.array(griffablauf.RUHE)
+    hoehe = wahr.objects[art]['hoehe']
+    ding = szene.Cylinder('ding', (*steht, wahr.table_top_z + hoehe / 2), halbmesser(wahr, art), hoehe)
+    fuss = {('arm_base_link', b.name) for b in (platte, ding, *fremd)}
 
-    def luft(bahn, koerper, bis):
-        """Kleinster Abstand der genauen Oberfläche des Arms auf der ganzen Bahn, m, höchstens bis."""
-        nur = replace(wahr, obstacles=(koerper,))
-        return min((d for p, q in zip(bahn.positions, bahn.positions[1:]) for w in np.linspace(p, q, 3)
-                    for d in clearances(world.geometry, nur, JOINTS, w, bis, skip=ohne_fuss).values()), default=bis)
-
-    def merken(bahn):
-        aus['flaeche_mm'] = min(aus.get('flaeche_mm', 50.0), round(luft(bahn, platte[0], 0.05) * 1000, 1))
-        looker.joints = np.array(bahn.end)
-        return bahn
+    def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=(0.0,)):
+        """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: so weit ist der Roboter weg."""
+        werte = [bis]
+        for d in weg:
+            nur = replace(wahr, obstacles=tuple(replace(b, center=(b.center[0] + d, *b.center[1:])) for b in koerper))
+            werte += [v for bahn in bahnen for p, q in zip(bahn, bahn[1:]) for w in np.linspace(p, q, 3)
+                      for v in clearances(world.geometry, nur, JOINTS, w, bis, skip=fuss, attached=gehalten).values()]
+        aus[name] = min(aus.get(name, bis * 1000), round(min(werte) * 1000, 1))
 
     def fahren(ziel, name, **mehr):
-        bahn, nah = looker.plan(ziel, looker.joints, **mehr)
-        return merken(bahn) if z.ok(bahn.ok and nah is None, name, str(nah or bahn)) else None
-
-    def messen_hier(stelle):
-        cam = world.arm.camera(looker.joints)
-        _, punkte, link6 = world.view(cam, dinge, rng)
-        return messen.measure(punkte, stelle, art, world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+        return z.ok(*(lambda r: (r[0], name, r[1]))(looker.drive(ziel, **mehr)))
 
     def ablauf():
-        looker.joints = np.array(griffablauf.RUHE)
         try:
             looker.use(leser.messen(looker.spin_wall).in_szene(ausgang))
         except flaeche.Unbrauchbar as grund:
             z.ok(False, 'Fläche', str(grund))
             return
-        sc, oben = world.scene, world.scene.table_top_z
-        unbekannt = unknown_volume(gemeldet, oben)
-        planer.add([unbekannt])
-        umsicht = [unbekannt, flaeche.vorsicht(sc)]
-        blick, _ = looker.view_pose([*gemeldet, oben + 0.06], FIRST_LOOK, extra=umsicht)
-        if not z.ok(blick is not None, 'Suchblick'):
-            return
-        bahn = fahren(blick, 'Weg zum Suchblick', extra=umsicht)
-        if bahn is None:
-            return
-        aus['luft_mm'] = round(luft(bahn, ding, 0.10) * 1000, 1)
-        erste = messen_hier(gemeldet)
-        aus['im_bild'] = erste.ok
-        if not z.ok(erste.ok, 'im Bild der Gemini', erste.reason):
-            return
-        aus['hoehe_anders_mm'] = round((erste.table_z - oben) * 1000, 1)
         try:
-            flaeche.kamera_stimmt(sc, erste.table_z)
+            fund = looker.umsehen(gemeldet, art)
         except flaeche.Unbrauchbar as grund:
             z.ok(False, 'Höhe', str(grund))
             return
-        planer.remove(['unbekannt'])
-        ziel = body_of(erste, art)
-        planer.add([ziel])
-        blick, _ = looker.view_pose([*erste.center[:2], oben + erste.height / 2], SECOND_LOOK, extra=[ziel])
-        zweite = messen_hier(erste.center[:2]) if blick is not None and fahren(blick, 'näher', extra=[ziel]) else erste
-        zweite = zweite if zweite.ok else erste
-        aus['messung_mm'] = round(math.dist(zweite.center[:2], steht) * 1000, 2)
-        planer.remove(['ziel'])
-        ziel = body_of(zweite, art)
-        planer.add([ziel])
-        hoch = oben + griff.grip_height(zweite.height)
-        am_tisch = griffablauf.traegt_am_tisch(sc)
-        heben = LIFT if am_tisch else griffablauf.HOCH_HALTEN
-        griffe = griff.box_candidates(zweite.center[:2], hoch, zweite.yaw, zweite.width, zweite.length, heben) \
-            if art == 'schachtel' else None
-        out = griffablauf.plan_grasp(planer, 'ziel', zweite.center[:2], hoch, list(looker.joints), body=ziel, lift=heben,
-                                     grasps=griffe, check=looker.enough_room)
+        finally:
+            eng([b.positions for b in looker.bahnen], [ding], 'luft_mm', 0.10)
+        aus.update(blicke=fund.blicke, im_bild=fund.messung is not None)
+        if not z.ok(aus['im_bild'], 'im Bild der Gemini', fund.grund):
+            return
+        oben, m = world.scene.table_top_z, fund.messung
+        aus.update(messung_mm=round(math.dist(m.center[:2], steht) * 1000, 2), hoehe_anders_mm=round((m.table_z - oben) * 1000, 1))
+        if not z.ok(fund.wahl, 'umsehen', fund.grund):
+            return
+        hoch = oben + griff.grip_height(m.height)
+        out = griffablauf.plan_grasp(planer, 'ziel', m.center[:2], hoch, list(looker.joints), body=fund.ziel,
+                                     grasps=[(g, h[erreichbar.HERAN]) for g, h in fund.wahl], check=looker.enough_room)
         if not z.ok(out.ok, 'Griff', f'{out.reason} {out.tries}'):
             return
         g = out.grasp
         aus['griff'] = [round(g.yaw_deg), g.pitch_deg, round(math.dist(g.position, g.pre) * 1000)]
-        if fahren(out.steps[0][1].end, 'Weg zum Vorgriff', extra=[ziel]) is None:
+        if not fahren(out.steps[0][1].end, 'Weg zum Vorgriff', extra=[fund.ziel]):
             return
-        for _, schritt in out.steps[1:]:
-            merken(schritt)
-        gehalten = [('arm_grasp_point', 'ziel_gehalten', held_surface(ziel, hoch - oben, pitch=math.radians(g.pitch_deg)))]
-        planer.attach('ziel', body=ziel, at=out.steps[1][1].end)
-        if am_tisch and fahren(griffablauf.TRAGEN_AM_TISCH, 'Tragen am Tisch', attached=gehalten) is None:
-            return
-        # Der Roboter fährt gerade zurück, der Arm hält still. Erst frei vor der Fläche geht es nach „Tragen“.
+        eng([looker.bahnen[-1].positions], [ding], 'luft_mm', 0.10)
+        looker.bahnen += [schritt for _, schritt in out.steps[1:]]
+        looker.joints = np.array(out.end)
+        haut = held_surface(fund.ziel, hoch - oben, pitch=math.radians(g.pitch_deg))
+        gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
+        planer.attach('ziel', body=fund.ziel, at=out.steps[1][1].end)
+        # An Tischen geht der Arm nach „Tragen am Tisch“, wenn dort Platz ist. Sonst hält er still, bis der Roboter weg ist.
+        aus['am_tisch'] = looker.tragen_am_tisch(gehalten)[0]
+        z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut), 'der Roboter kann zurückfahren')
+        eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten, weg=np.arange(0.0, 0.41, 0.02))
+        vorher = len(looker.bahnen)
         looker.use(als_flaeche((WEGFAHREN, a['wahr'][1], a['wahr'][2])).in_szene(ausgang))
-        platte[0] = looker.tables[0]
         fahren(griffablauf.TRAGEN, 'Tragen nach dem Zurückfahren', attached=gehalten)
+        eng([b.positions for b in looker.bahnen[vorher:]], looker.tables, 'flaeche_mm')
+        del looker.bahnen[vorher:]
 
     try:
         ablauf()
     finally:
-        planer.remove(['ziel', 'unbekannt'])
-    z.ok(aus.get('flaeche_mm', 50.0) >= LUFT_FLAECHE * 1000, 'zu nah an der wahren Fläche', f"{aus.get('flaeche_mm')} mm")
-    return aus | {'gruende': z.gruende, 'bestanden': not z.gruende}
+        planer.remove(['ziel'])
+    for koerper, name, grenze in (([platte], 'flaeche_mm', LUFT_FLAECHE), (fremd, 'fremd_mm', LUFT_FREMD)):
+        if koerper and looker.bahnen:
+            eng([b.positions for b in looker.bahnen], koerper, name)
+            z.ok(aus[name] >= grenze * 1000, 'zu nah an der wahren Fläche' if name == 'flaeche_mm' else 'zu nah an etwas Fremdem',
+                 f'{aus[name]} mm')
+    return aus | {'gruende': z.gruende, 'bestanden': not z.gruende, 'fremdes': [b.name for b in fremd]}
 
 
 def main():
     parser = argparse.ArgumentParser(description='Griff an gemessenen Flächen (D2, D3) in der Simulation')
     parser.add_argument('ergebnis', nargs='?', help='Datei für die Messwerte, JSON')
-    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'fehler'], default='tische')
+    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fehler'], default='tische')
     parser.add_argument('--nur', type=lambda t: [int(v) for v in t.split(',')], help='nur diese Ankünfte')
     parser.add_argument('--arten', type=lambda t: t.split(','), help='sonst je Ankunft einer von dreien, reihum')
-    parser.add_argument('--wo', type=int, help='nur ROBOTERARM_TISCH für diese Ankunft ausgeben')
+    parser.add_argument('--wo', type=int, help='nur ausgeben, was für diese Ankunft in der Physik steht, für --fahren')
     parser.add_argument('--fahren', action='store_true', help='den Arm fahren und greifen lassen')
     args = parser.parse_args()
-    alle = {'tische': tische, 'flaechen': flaechen, 'fehler': fehler}[args.reihe]()
+    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fehler': fehler}[args.reihe]()
     if args.wo is not None:
+        from roboterarm_nachmessen import umgebung
+        from roboterarm_planning import szene
         a = next(a for a in alle if a['nr'] == args.wo)
-        print(f"{a['kante']:.4f} {a['tisch']}")
+        gerade = als_flaeche((a['kante'], 0.0, a['tisch'])).in_szene(szene.load(), reserve=0.0)
+        dinge = fremdes(a, gerade, (args.arten or [ARTEN[a['nr'] % 3]])[0])
+        print(f"export ROBOTERARM_TISCH='{a['kante']:.4f} {a['tisch']}'")
+        print(f"export {umgebung.FREMDES_ENV}='{umgebung.als_text(dinge)}'")
         return 0
 
     import rclpy
     from ablauf_greifen import bereit_machen
     from ablauf_serie import Serie, ein_griff, im_halt
 
-    from roboterarm_nachmessen import kuenstlich
+    from roboterarm_nachmessen import kuenstlich, tiefe
     from roboterarm_nachmessen.ablauf import Looker
     from roboterarm_planning.flaeche_lesen import Flaechenleser
     from roboterarm_planning.planer import Planer
     from roboterarm_robstride import netz
 
     class Trocken(Looker):
-        """Fährt nicht: Wo der Arm steht, sagt das Skript."""
+        """Fährt nicht: Jede Bahn wird geplant und geprüft, die nächste beginnt an ihrem Ende. Die Bilder zeichnet er selbst."""
+        dinge, rng, bahnen = (), None, ()
 
         def _on_joints(self, msg):
             pass
+
+        def _execute(self, result):
+            self.bahnen.append(result)
+            self.joints = np.array(result.end)
+            return True
+
+        def pictures(self, frames=3):
+            w, cam = self.world, self.world.arm.camera(self.joints)
+            leiser = replace(w.camera, noise_02=w.camera.noise_02 / math.sqrt(frames))
+            bild = tiefe.render(leiser, cam, w.fixed + list(self.dinge), rng=self.rng, gripper=w.gripper_depth())
+            return cam, bild, frames, w.gripper_filter(w.arm.link6(self.joints))
 
     netz.nur_dieser_rechner()
     rclpy.init()
@@ -318,7 +340,9 @@ def main():
                     kopf = f"{a['nr']:2d}. Fläche {a['tisch']:.2f} m, der Roboter {a['name']}: {'; '.join(entry['gruende'])}"
                     entry['bestanden'] = len(entry['gruende']) == 1 and a['erwartet'] in entry['gruende'][0]
                     entry['im_bild'] = True
+                kopf += f", {entry['blicke']} Blicke" if 'blicke' in entry else ''
                 kopf += f", zur Fläche {entry['flaeche_mm']:.0f} mm" if 'flaeche_mm' in entry else ''
+                kopf += f", zu Fremdem {entry['fremd_mm']:.0f} mm ({', '.join(entry['fremdes'])})" if 'fremd_mm' in entry else ''
                 print(f"  {'ja  ' if entry['bestanden'] else 'NEIN'} {kopf}"
                       f"{'' if entry['bestanden'] else '  -> ' + '; '.join(entry['gruende'])}", flush=True)
             griffe.append(entry)
@@ -329,8 +353,9 @@ def main():
     for key, text in (('im_bild', 'der Gegenstand liegt im Bild der Gemini'), ('bestanden', 'der ganze Griff gelingt')):
         gut = sum(bool(g.get(key)) for g in griffe)
         c.ok(griffe and gut >= MINDESTENS * len(griffe), text, f'{gut} von {len(griffe)}')
-    for key, text, grenze in (('luft_mm', 'auf dem Weg zum Suchblick bleibt der Arm vom Gegenstand weg', 5.0),
-                              ('flaeche_mm', 'keine Bahn kommt der wahren Fläche zu nah', LUFT_FLAECHE * 1000)):
+    for key, text, grenze in (('luft_mm', 'bis zum Griff bleibt der Arm vom Gegenstand weg', 5.0),
+                              ('flaeche_mm', 'keine Bahn kommt der wahren Fläche zu nah', LUFT_FLAECHE * 1000),
+                              ('fremd_mm', 'keine Bahn kommt etwas Fremdem zu nah', LUFT_FREMD * 1000)):
         werte = [g[key] for g in griffe if key in g]
         if werte:
             c.ok(min(werte) >= grenze, text, f'am engsten {min(werte):.0f} mm')

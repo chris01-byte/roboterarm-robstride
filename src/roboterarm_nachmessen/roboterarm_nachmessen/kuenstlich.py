@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from . import tiefe
+from . import tiefe, umgebung
 
 
 def share(package):
@@ -37,7 +37,8 @@ class World:
         self.scene = szene.load(hub=hub)
         self.camera = tiefe.from_config(self.cfg)
         self._layers = {}
-        self.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in self.scene.obstacles]
+        # What the simulated camera sees but nobody tells the planning: see umgebung.py
+        self.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in self.scene.obstacles] + umgebung.vorhanden()
 
     def objects(self, placements):
         """placements: (kind, name, x, y, yaw[, bottom z]) -> bodies, standing on the table unless z is given.

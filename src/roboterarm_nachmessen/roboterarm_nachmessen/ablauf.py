@@ -1,22 +1,23 @@
 """Hinsehen, nachmessen, annähern (Meilenstein C4). Needs ROS.
 
-From a reported spot (by hand or from the OAK, to about 5 cm): look at it from
-above, measure, come closer, measure again, and drive the gripper to the
-pre-grasp in front of the object. Every path is planned, checked and then
-driven exactly. Nothing moves unless hardware and trajectory controller were
-released by a person before.
+From a reported spot (by hand or from the OAK, to about 5 cm): look around until
+the way to a grasp is known (umsehen.py), measuring the object on the way.
+Behind the edge of the surface the arm only goes where the camera saw free space.
+Every path is planned, checked and then driven exactly. Nothing moves unless
+hardware and trajectory controller were released by a person before.
 """
 import time
+from dataclasses import replace
 
 import numpy as np
 import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning import gewicht, szene
+from roboterarm_planning import gewicht, griffablauf, karte, szene
 from roboterarm_planning.pruefung import check_path, clearances, too_near
 
-from . import blick, messen
+from . import blick, messen, umsehen
 
 JOINTS = blick.JOINTS
 FIRST_LOOK, SECOND_LOOK, unknown_volume = blick.FIRST_LOOK, blick.SECOND_LOOK, blick.unknown_volume
@@ -25,6 +26,7 @@ body_of = blick.body_of
 # Abstand streifte er in MuJoCo auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).
 ABSTAND = 0.010
 MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem Tisch und Gegenstand, dann ohne
+BLICK = 2, 1                 # beim Umsehen seltener: Geht es zu einem Blick nicht, gibt es noch andere
 
 
 def depth_of(msg):
@@ -42,19 +44,71 @@ class Looker:
         self.depth = None
         self.joints = None
         self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
+        self.umsicht = None                             # der Vorrat an Blicken, erst geladen, wenn er gebraucht wird
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self._scene_changed()
 
     def _scene_changed(self):
         self.skip = {('arm_base_link', b.name) for b in self.world.scene.obstacles}
-        self.tables = [b for b in self.world.scene.obstacles if b.name == 'tisch']
+        self.tables = [b for b in self.world.scene.obstacles if b.name in ('tisch', karte.Karte.name)]
 
     def use(self, scene):
         """Plan and check with this scene from now on, for example with the measured surface (Flaeche.in_szene)."""
+        hatte_karte = any(b.name == karte.Karte.name for b in self.tables)
         self.world.scene = scene
         self._scene_changed()
         self.planer.add(self.tables)                    # MoveIt replaces the body of that name
+        if hatte_karte and not any(b.name == karte.Karte.name for b in self.tables):
+            self.planer.remove([karte.Karte.name])
+
+    def umsehen(self, hint, kind):
+        """Look around until the way to a grasp of the object at hint (x, y) is known, and measure it: umsehen.Fund.
+
+        Afterwards the scene holds the map of what the camera saw. With a grasp the object itself is not part of it but
+        stands there as body ziel, so MoveIt and the own check know it alone. The map holds as long as the robot stands
+        still and nobody moves anything. After a drive of the robot it starts anew: call use() and umsehen() again.
+        """
+        if self.umsicht is None:
+            self.umsicht = umsehen.Umsicht(self.world)
+        scene = self.ohne_karte()
+
+        def drive(q, mapped):
+            self.use(mapped)
+            return self.drive(q, tries=BLICK)[0]
+        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures)
+        self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
+        if found.wahl:
+            self.planer.add([found.ziel])
+        return found
+
+    def tragen_am_tisch(self, attached, margin=ABSTAND):
+        """Take the held object to „Tragen am Tisch“ if there is room and the robot can drive back from there: (done, text).
+
+        attached: the object as in check_path. If not done, the arm still stands where it lifted the object. That will do
+        as well, umsehen() only offers grasps from where the robot can drive back.
+        """
+        if not griffablauf.traegt_am_tisch(self.world.scene):
+            return False, 'die Fläche ist zu hoch dafür'
+        mapped = next((b for b in self.tables if b.name == karte.Karte.name), None)
+        if mapped is not None and not self.umsicht.kommt_zurueck(mapped, griffablauf.TRAGEN_AM_TISCH, attached[0][2]):
+            return False, 'dort steht etwas, oder niemand hat hingesehen'
+        return self.drive(griffablauf.TRAGEN_AM_TISCH, attached=attached, margin=margin)
+
+    def ohne_karte(self):
+        """The present scene without a map."""
+        scene = self.world.scene
+        return replace(scene, obstacles=tuple(b for b in scene.obstacles if b.name != karte.Karte.name))
+
+    def pictures(self, frames=3):
+        """Median depth image from where the arm stands now: (camera pose, image, number of images, filter for the fingers)."""
+        depths = [depth_of(m) for m in self._fresh(frames)]
+        if not depths:
+            raise RuntimeError('kein Tiefenbild nach dem Halt')
+        seen = np.sum([d > 0 for d in depths], axis=0) * 2 > len(depths)
+        depth = np.where(seen, np.nanmedian(np.where(np.stack(depths) > 0, depths, np.nan), axis=0), 0.0)
+        return (self.world.arm.camera(self.joints), depth, len(depths),
+                self.world.gripper_filter(self.world.arm.link6(self.joints)))
 
     def _on_joints(self, msg):
         if all(n in msg.name for n in JOINTS):
@@ -84,7 +138,7 @@ class Looker:
         """Joint angles of the first reachable, free camera pose looking at target."""
         return blick.find_view(self.world, target, looks, extra, start=self.joints)
 
-    def drive(self, q, extra=(), skip=(), attached=(), margin=ABSTAND):
+    def drive(self, q, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT)):
         """Plan to joint angles q from the controller's set point, check, drive.
 
         The path keeps margin from table, robot body and objects, see plan(). margin=0: contact is all that counts, as
@@ -93,26 +147,27 @@ class Looker:
         start = self.planer.start(self.joints)
         if not np.all(np.isfinite(start)):
             return False, 'der Arm meldet keine Winkel'
-        result, near = self.plan(q, start, extra, skip, attached, margin)
+        result, near = self.plan(q, start, extra, skip, attached, margin, tries)
         if near is not None:
             return False, f'keine Bahn mit {margin * 1000:.0f} mm Abstand, {near[0]} käme bis auf ' \
                           f'{near[2] * 1000:.0f} mm an {near[1]}'
         return self.run(result, extra, skip, attached)
 
-    def plan(self, q, start, extra=(), skip=(), attached=(), margin=ABSTAND):
+    def plan(self, q, start, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT)):
         """(path, None) if it keeps margin, else (path, where it is too near). No path at all: (failed result, None).
 
         OMPL shortens its paths until they graze what is in the way: half of them came too near. So MoveIt first plans
         with table and objects grown by margin. That fails where the start or the goal is nearer by itself. Then it
         plans without, and the first path counts that comes no nearer than its start and goal.
+        tries: how often it plans in each way. Without any path each try takes up to 15 s.
         """
         if margin <= 0:
             return self.planer.joints(list(q), start=start)[0], None
         grown = [szene.grown(b, margin) for b in (*self.tables, *extra)]
         best = None
-        for n in range(MIT_LUFT + OHNE_LUFT):
-            result, _ = self.planer.joints(list(q), start=start, extra=grown if n < MIT_LUFT else (),
-                                           pilz=n in (0, MIT_LUFT))         # ein zweites Mal käme dieselbe Bahn heraus
+        for n in range(sum(tries)):
+            result, _ = self.planer.joints(list(q), start=start, extra=grown if n < tries[0] else (),
+                                           pilz=n in (0, tries[0]))         # ein zweites Mal käme dieselbe Bahn heraus
             near = self.near(result, extra, skip, attached, margin) if result.ok else None
             if result.ok and near is None:
                 return result, None
@@ -128,10 +183,13 @@ class Looker:
     def enough_room(self, step, result, margin=ABSTAND):
         """check for plan_grasp: Does the arm keep margin from table and robot body, start and end included?
 
-        Of the way to the pre-grasp only its end counts, because drive() plans that way itself.
+        Of the way to the pre-grasp only its end counts, because drive() plans that way itself. To the map half a cell
+        less will do: umsehen.py looked for the grasp with the full margin, and MoveIt's angles differ by a hair, which
+        can put a point into the next cell.
         """
         poses = [result.end] if step == 'Vorgriff' else result.positions
-        return not any(clearances(self.world.geometry, self.world.scene, JOINTS, q, margin, skip=self.skip) for q in poses)
+        return not any(distance < margin - (karte.ZELLE / 2 if body == karte.Karte.name else 0.0) for q in poses for (_, body), distance
+                       in clearances(self.world.geometry, self.world.scene, JOINTS, q, margin, skip=self.skip).items())
 
     def run(self, result, extra=(), skip=(), attached=()):
         """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path."""
@@ -141,9 +199,11 @@ class Looker:
                          skip=self.skip | set(skip), attached=attached)
         if hit is not None:
             return False, f'Bahn träfe {hit[2]} mit {hit[1]}'
+        return self._execute(result), f'{result.pipeline.split("_")[0]}, {result.duration:.1f} s'
+
+    def _execute(self, result):
         from moveit_msgs.msg import MoveItErrorCodes
-        code = self.planer.execute(result)
-        return code == MoveItErrorCodes.SUCCESS, f'{result.pipeline.split("_")[0]}, {result.duration:.1f} s'
+        return self.planer.execute(result) == MoveItErrorCodes.SUCCESS
 
     def measure(self, hint, kind, frames=3):
         """Measure at hint from where the arm stands now, median over a few depth images.
@@ -151,21 +211,27 @@ class Looker:
         Only images taken after the arm came to rest count, by their time stamp. An image can arrive a second
         late, and seen from the new joint angles an old one puts the table centimetres off.
         """
-        self.spin(1.0)
-        results, seen = [], self.node.get_clock().now().nanoseconds
-        end = time.time() + 20.0
-        while len(results) < frames and time.time() < end:
-            rclpy.spin_once(self.node, timeout_sec=0.02)
-            taken = Time.from_msg(self.depth.header.stamp).nanoseconds if self.depth else 0
-            if taken > seen:
-                seen = taken
-                cam = self.world.arm.camera(self.joints)
-                pts = self.world.camera.points(depth_of(self.depth))
-                world_pts = pts @ cam[:3, :3].T + cam[:3, 3]
-                link6 = self.world.arm.link6(self.joints)
-                results.append(messen.measure(world_pts, hint, kind, self.world.cfg,
-                                              self.world.gripper_filter(link6), self.world.scene.table_top_z))
+        results = []
+        for msg in self._fresh(frames):
+            cam = self.world.arm.camera(self.joints)
+            world_pts = self.world.camera.points(depth_of(msg)) @ cam[:3, :3].T + cam[:3, 3]
+            results.append(messen.measure(world_pts, hint, kind, self.world.cfg,
+                                          self.world.gripper_filter(self.world.arm.link6(self.joints)),
+                                          self.world.scene.table_top_z))
         good = [r for r in results if r.ok]
         if not good:
             return results[-1] if results else messen.Measurement(False, 'kein Tiefenbild nach dem Halt')
         return messen.median_of(good)
+
+    def _fresh(self, frames):
+        """Depth images taken after the arm came to rest, by their time stamp, at most as many as arrive in 20 s."""
+        self.spin(1.0)
+        out, seen = [], self.node.get_clock().now().nanoseconds
+        end = time.time() + 20.0
+        while len(out) < frames and time.time() < end:
+            rclpy.spin_once(self.node, timeout_sec=0.02)
+            taken = Time.from_msg(self.depth.header.stamp).nanoseconds if self.depth else 0
+            if taken > seen:
+                seen = taken
+                out.append(self.depth)
+        return out

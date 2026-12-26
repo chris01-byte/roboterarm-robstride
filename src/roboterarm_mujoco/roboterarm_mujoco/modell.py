@@ -23,6 +23,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 import yaml
+from roboterarm_nachmessen import umgebung
 
 from . import traegheit
 
@@ -403,6 +404,16 @@ def _szene_anbauen(spec, szene, werte):
                                        quat=[math.cos(quader.yaw / 2), 0.0, 0.0, math.sin(quader.yaw / 2)])
         _kontakt(geom, werte, 'tisch', _wert(werte, 'kontakt', 'tisch_reibwert'), 1)
         geom.group, geom.rgba = 2, farben.get(quader.name, [0.80, 0.82, 0.85, 0.35])
+    for ding in umgebung.vorhanden():                       # davon weiß die Planung nichts, der Arm muss es selbst sehen
+        geom = spec.worldbody.add_geom(name=f'{SZENE}fremd_{ding.name}')
+        if hasattr(ding, 'radius'):
+            geom.type, geom.size = mujoco.mjtGeom.mjGEOM_CYLINDER, [ding.radius, ding.height / 2, 0.0]
+            geom.pos = [ding.x, ding.y, ding.base + ding.height / 2]
+        else:
+            geom.type, geom.size, geom.pos = mujoco.mjtGeom.mjGEOM_BOX, [v / 2.0 for v in ding.size], list(ding.center)
+            geom.quat = [math.cos(ding.yaw / 2), 0.0, 0.0, math.sin(ding.yaw / 2)]
+        _kontakt(geom, werte, 'tisch', _wert(werte, 'kontakt', 'tisch_reibwert'), 1)
+        geom.group, geom.rgba = 2, [0.45, 0.60, 0.75, 1.0 if hasattr(ding, 'radius') or max(ding.size) < 1.0 else 0.25]
 
 
 def _gegenstaende_anbauen(spec, formen, greifer_cfg, werte):

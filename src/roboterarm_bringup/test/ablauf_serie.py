@@ -10,7 +10,7 @@ nach dem Anheben heraus, er ist zu schwer. Dazu ein schwerer, den der Arm noch h
 USB-Kabel und Strom des Greifers ausfallen. Jedes Ergebnis steht auf arm/griff (contracts/griff.md).
 
 Dann Dose, Becher und Schachtel an zehn Plätzen, je dreimal: 90 Griffe. Jeder läuft wie in ablauf_greifen.py von
-Ruhe bis Ruhe: hinsehen, nachmessen, näher heran, noch einmal messen, zustellen, mit Kraftgrenze schließen, 30 mm
+Ruhe bis Ruhe: umsehen und nachmessen, zustellen, mit Kraftgrenze schließen, 30 mm
 anheben, tragen, zurück, absetzen, loslassen. Der Gegenstand steht jedes Mal neu, 1 bis 3 cm neben der gemeldeten
 Stelle, und die Schachtel ist zufällig gedreht.
 
@@ -179,9 +179,9 @@ def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
 
     leer, voll = ort(PLAETZE[1]), PLAETZE[8]
     fall('nicht_gefunden', 'an der gemeldeten Stelle steht nichts', 'dose', voll, leer, None,
-         lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith('erste Messung'))
+         lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith('umgesehen und gefunden'))
     fall('nicht_erreichbar', 'der Gegenstand steht zu weit hinten', 'dose', UNERREICHBAR, ort(UNERREICHBAR), None,
-         lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith(('Suchblick', 'erste Messung', 'Griff geplant')))
+         lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith(('umgesehen', 'den Weg', 'Griff geplant')))
     for art in ('becher', 'schachtel'):
         fall('verloren', f'{art} rutscht nach dem Anheben heraus', art, PLAETZE[6], ort(PLAETZE[6]), 'verloren',
              lambda r, e: r == 'verloren' and not e['gruende'])
