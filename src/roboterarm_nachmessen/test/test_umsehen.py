@@ -174,10 +174,23 @@ def test_an_object_that_is_walled_in_is_left_alone(welt):
 def test_nothing_there_and_out_of_reach_have_their_own_reasons(welt):
     scene, ort = vor(welt, 0.75)
     fund, war = umsehen_mit(welt, scene, ort, [])
-    assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN and war
+    assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN
+    assert 1 <= len(war) <= 2, 'ist die Stelle frei gesehen, sucht er nicht weiter'
     weit = np.array([scene.table_front_x + 0.42, -0.10])
-    fund, _ = umsehen_mit(welt, scene, weit, [dose(scene, weit)])
-    assert not fund.wahl and fund.meldung in (griffmeldung.NICHT_ERREICHBAR, griffmeldung.NICHT_GEFUNDEN)
+    fund, war = umsehen_mit(welt, scene, weit, [dose(scene, weit)])
+    assert not fund.wahl and fund.meldung == griffmeldung.NICHT_ERREICHBAR and len(war) <= umsehen.NOCHMAL
+
+
+def test_a_spot_counts_as_empty_only_when_it_was_seen(welt):
+    scene, ort = vor(welt, 0.75)
+    k = karte.Karte(scene)
+    assert not umsehen.leer_gesehen(k, ort, 0.08), 'noch niemand hat hingesehen'
+    k.zustand[:] = karte.FREI
+    assert umsehen.leer_gesehen(k, ort, 0.08)
+    ding = szene.Cylinder('etwas', (*ort, scene.table_top_z + 0.04), 0.02, 0.08)
+    for wert in (karte.UNBEKANNT, karte.BELEGT):
+        k.zustand[ding.contains(k.mitten()).reshape(k.form)] = wert
+        assert not umsehen.leer_gesehen(k, ort, 0.08)
 
 
 def test_a_wrong_height_shows_at_the_first_view(welt):
@@ -305,7 +318,7 @@ def test_what_only_the_coarse_hull_touches_may_stay_unseen(welt):
     assert huelle.gesperrt()[zelle] and not wege.fuer_moveit(huelle, [n]).gesperrt()[zelle]     # nur MoveIt sieht sie frei
     nah, zelle = mit(gesehen, karte.UNBEKANNT)
     assert wege.moegliche(nah, 1)[0][0] == 1 and wege.fuer_moveit(nah, [n]).gesperrt()[zelle]   # am Arm selbst nicht
-    voll, _ = mit(nur_huelle, karte.BELEGT)
+    voll, _ = mit(wege._raeume[n][0] & nur_huelle, karte.BELEGT)
     assert wege.moegliche(voll, 1) == [], 'dort steht etwas, und MoveIt lehnte es ab'
     # Der wirkliche Arm bleibt mit seiner genauen Oberfläche 5 mm von allem weg, was in der Hülle ungesehen sein darf.
     alle = k.kopie(nur_huelle)

@@ -33,6 +33,7 @@ LUFT = 0.0125                   # m um den Arm in der Haltung, etwas mehr als se
 LUFT_UNGESEHEN = 0.005
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
 BLICKE = 8                      # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
+NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
@@ -80,6 +81,16 @@ def griffraum(karte, ort):
     i, j, k = np.ogrid[tuple(slice(0, n) for n in karte.form)]
     i, j, k = ((v + 0.5) * karten.ZELLE for v in (i, j, k))
     return (i <= x + HINTER) & (j >= y - AUSSEN) & (j <= y + INNEN) & (k <= HOCH)
+
+
+def leer_gesehen(karte, ort, radius):
+    """Steht an der gemeldeten Stelle nichts? Dann ist dort, 2 bis 6 cm über der Fläche, fast alles frei gesehen."""
+    mitte = karte.lokal([[ort[0], ort[1], karte.ursprung[2]]])[0]
+    i, j = np.ogrid[:karte.form[0], :karte.form[1]]
+    saeule = np.hypot((i + 0.5) * karten.ZELLE - mitte[0], (j + 0.5) * karten.ZELLE - mitte[1]) < radius
+    if not saeule.any():
+        return False
+    return float((karte.zustand[saeule][:, round(0.02 / karten.ZELLE):round(0.06 / karten.ZELLE)] == karten.FREI).mean()) > 0.97
 
 
 class Bedarf:
@@ -321,7 +332,8 @@ class Wege:
 
     def _raum(self, g, haltungen):
         """Drei Masken, None, wenn der Griff aus der Karte hinausführt: Hier darf nichts stehen, hier muss alles gesehen sein,
-        und das füllt nur die grobe Hülle, mit der MoveIt plant. Ihre Finger sind bis 12 mm größer als die wirklichen.
+        und das füllt nur die grobe Hülle, mit der MoveIt plant, samt einer Zelle Rand: Zwischen ihren Punkten kann eine Ecke
+        liegen. Ihre Finger sind bis 12 mm größer als die wirklichen.
         """
         arm, vor = self.umsicht.world.arm, erreichbar.HERAN + 1
         ding = held_surface(self.ziel, g.position[2] - self.scene.table_top_z, 0.008, np.radians(g.pitch_deg))
@@ -337,7 +349,7 @@ class Wege:
         if not all(drin):
             return None
         huelle, nah = self.karte.raum(zellen[1], 0.0), self.karte.raum(zellen[0], LUFT_UNGESEHEN)
-        return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, huelle & ~nah
+        return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, self.karte.raum(zellen[1], karten.ZELLE) & ~nah
 
     def moegliche(self, karte, anzahl):
         """Griffe, denen nichts Belegtes im Weg ist: [(Zahl der ungesehenen Zellen, Nummer, Griff, Winkel, ihre Maske)].
@@ -449,6 +461,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 stelle = messung.center[:2]                         # halb gesehen sagt immerhin, wo er ungefähr steht
         if out.messung is None:
             out.grund = 'der Gegenstand ist nicht ganz zu sehen' if messung.ok else messung.reason
+            if not out.etwas_da and leer_gesehen(karte, stelle, world.cfg['messen']['suchradius']):
+                break
             masken = [griffraum(karte, stelle)]
             continue
         frei = karte.ohne(out.ziel)
@@ -473,6 +487,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             out.grund = f'auf dem Weg zum Griff sind {wahl[0][0]} Zellen nicht zu sehen'
         elif not out.erreichbar:
             out.grund = f'von hier aus kein Griff: {wege.gruende}'
+            if genau or out.blicke >= NOCHMAL:                          # aus der Ferne gemessen kann er knapp danebenliegen
+                break
         else:
             out.grund = 'kein Weg zum Griff' if abgelehnt else 'für jeden Griff steht etwas im Weg'
     return out

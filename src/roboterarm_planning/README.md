@@ -166,13 +166,13 @@ Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/
 
 | Reihe | gelungen | kleinster Abstand zur wahren Fläche |
 | --- | --- | --- |
-| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 20 mm |
-| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 22 mm |
-| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 20 von 20 | 20 mm |
-| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 31 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 28 mm, zu Fremdem 8 mm |
-| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 29 mm |
+| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 18 mm |
+| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 21 mm |
+| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 19 von 20 | 23 mm |
+| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 35 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 28 mm, zu Fremdem 17 mm |
+| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 32 mm |
 
-Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sechs zwischen fremden Dingen.
+Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Meist reichten zwei Blicke, höchstens vier. Der eine Griff fehlt an einer 0,94 m hohen, frei stehenden Platte: Hinter ihr ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sechs zwischen fremden Dingen.
 
 Bei den vollgestellten Flächen weiß der Arm nichts von den fremden Dingen, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
 

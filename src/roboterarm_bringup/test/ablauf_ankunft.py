@@ -179,7 +179,7 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     from roboterarm_nachmessen import tiefe, umgebung, umsehen
     from roboterarm_nachmessen.ablauf import JOINTS
     from roboterarm_planning import flaeche, griff, griffablauf, szene
-    from roboterarm_planning.pruefung import clearances, held_surface
+    from roboterarm_planning.pruefung import clearances, fill_in, held_surface
     world, z, aus = looker.world, Zeuge(), {}
     steht, gemeldet = np.array(a['steht']), np.array(a['gemeldet'])
     wahr = als_flaeche(a['wahr']).in_szene(ausgang, reserve=0.0)
@@ -205,7 +205,7 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
         werte = [bis]
         for d in weg:
             nur = replace(wahr, obstacles=tuple(replace(b, center=(b.center[0] + d, *b.center[1:])) for b in koerper))
-            werte += [v for bahn in bahnen for p, q in zip(bahn, bahn[1:]) for w in np.linspace(p, q, 3)
+            werte += [v for bahn in bahnen for w in fill_in(bahn, 1.0)
                       for v in clearances(world.geometry, nur, JOINTS, w, bis, skip=fuss, attached=gehalten).values()]
         aus[name] = min(aus.get(name, bis * 1000), round(min(werte) * 1000, 1))
 
