@@ -15,6 +15,8 @@ mujoco = pytest.importorskip('mujoco')
 import xacro  # noqa: E402
 import yaml  # noqa: E402
 
+from roboterarm_nachmessen import tiefe, umgebung  # noqa: E402
+from roboterarm_planning import szene  # noqa: E402
 from roboterarm_robstride import joints  # noqa: E402
 from roboterarm_sim.arm import FakeArm  # noqa: E402
 
@@ -171,3 +173,23 @@ def test_kein_modul_des_standardwegs_laedt_mujoco():
     funde = [str(datei.relative_to(SRC)) for datei in SRC.rglob('*.py')
              if 'roboterarm_mujoco' not in datei.parts and muster.search(datei.read_text(encoding='utf-8'))]
     assert funde == []
+
+
+def test_fremde_dinge_stehen_in_der_physik_aber_nicht_in_der_szene_der_planung(monkeypatch):
+    """Der Arm muss sie selbst sehen. Stößt er dagegen, meldet MuJoCo es wie einen Stoß an den Tisch."""
+    dinge = [tiefe.Cylinder('vase_1', 0.5, -0.2, -0.3, 0.04, 0.25), tiefe.Box('paket_2', (0.6, 0.1, -0.2), (0.1, 0.2, 0.2), 0.4)]
+    monkeypatch.setenv(umgebung.FREMDES_ENV, umgebung.als_text(dinge))
+    planung = szene.load()
+    assert not any('vase' in b.name or 'paket' in b.name for b in planung.obstacles)
+    spec = mujoco.MjSpec()
+    modell._szene_anbauen(spec, planung, modell.lade_werte())
+    m = spec.compile()
+    vase, paket = m.geom(modell.SZENE + 'fremd_vase_1'), m.geom(modell.SZENE + 'fremd_paket_2')
+    assert vase.type == mujoco.mjtGeom.mjGEOM_CYLINDER and vase.size[:2] == pytest.approx([0.04, 0.125])
+    assert vase.pos == pytest.approx([0.5, -0.2, -0.175])
+    assert paket.type == mujoco.mjtGeom.mjGEOM_BOX and paket.size == pytest.approx([0.05, 0.1, 0.1])
+    assert paket.quat == pytest.approx([math.cos(0.2), 0.0, 0.0, math.sin(0.2)]) and paket.contype > 0
+    monkeypatch.delenv(umgebung.FREMDES_ENV)
+    spec = mujoco.MjSpec()
+    modell._szene_anbauen(spec, planung, modell.lade_werte())
+    assert not any('fremd' in g.name for g in spec.geoms)

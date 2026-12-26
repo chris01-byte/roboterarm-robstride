@@ -26,14 +26,15 @@ class World:
 
     def __init__(self, cfg=None, hub=0.0):
         from roboterarm_kalibrierung import aufbau
-        from roboterarm_planning import szene
+        from roboterarm_planning import greifer_offen, szene
         from roboterarm_planning.pruefung import ArmGeometry, stl_triangles
         self.cfg = cfg or config()
         xml = aufbau.urdf()
         from roboterarm_kalibrierung.modell import Arm
         self.arm = Arm(xml)
         self.geometry = ArmGeometry(xml, share('roboterarm_description') / 'meshes' / 'visual')
-        self.gripper_mesh = stl_triangles(share('roboterarm_description') / 'meshes' / 'visual' / 'link6.stl')
+        # fully open, as it is whenever the arm looks for something to grasp
+        self.gripper_mesh = greifer_offen.offen(stl_triangles(share('roboterarm_description') / 'meshes' / 'visual' / 'link6.stl'))
         self.scene = szene.load(hub=hub)
         self.camera = tiefe.from_config(self.cfg)
         self._layers = {}

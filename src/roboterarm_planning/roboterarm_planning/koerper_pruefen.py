@@ -8,7 +8,7 @@ Prüft das Format und den kleinsten Abstand zwischen Arm und Körper in:
   Arbeit am Tisch   Suchblicke, nähere Blicke, Griffe und Vorgriffe vor einer Dose auf dem Tisch der Prüfszene
 
 Jede Haltung zählt zweimal:
-  Oberfläche        die Netze der Glieder, genau, der Greifer halb offen wie im Armmodell
+  Oberfläche        die Netze der Glieder, genau, der Greifer halb offen wie im Armmodell und ganz offen
   Umriss            die Kollisionskörper des URDF, mit denen MoveIt plant: der Greifer ganz offen, bis 7 cm je Seite.
                     Berührt der Umriss, plant MoveIt weder hin noch weg.
 

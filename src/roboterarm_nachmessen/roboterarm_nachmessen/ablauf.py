@@ -62,10 +62,11 @@ class Looker:
         if hatte_karte and not any(b.name == karte.Karte.name for b in self.tables):
             self.planer.remove([karte.Karte.name])
 
-    def umsehen(self, hint, kind, lift=None):
+    def umsehen(self, hint, kind, lift=None, hint_error=None):
         """Look around until a grasp of the object at hint (x, y) is planned over ground the camera has seen: umsehen.Fund.
 
         lift: how far the arm lifts the object at first, for example to weigh it, m. None: as far as it holds it afterwards.
+        hint_error: how far off hint can be at most, m, if that is known, see messen.measure.
         The planned steps are in found.plan (griffablauf.Outcome), nothing of them is driven yet. The scene then holds the
         map of what the camera saw. The object itself is not part of it but stands there as body ziel. Without a grasp
         found.grund says why, and found.meldung what to tell the person.
@@ -97,7 +98,7 @@ class Looker:
                 return None
             found.halten = hold[id(out.grasp)]
             return out
-        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan)
+        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error)
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
         return found
 

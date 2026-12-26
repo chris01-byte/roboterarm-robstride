@@ -12,6 +12,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/koerper_pruefen.py` | Prüft ein Körpermodell gegen den Arm: feste Haltungen, Kalibrierlagen, Arbeit am Tisch. Ohne ROS. |
 | `roboterarm_planning/szene.py` | Baut die Szene aus Körpermodell, Tisch und Boden, ohne ROS. |
 | `roboterarm_planning/flaeche.py`, `flaeche_lesen.py` | Die gemessene Abstellfläche: prüft die Messung des Roboters und setzt sie in die Szene ([Vertrag](../../contracts/flaeche.md)). Nur das Lesen braucht ROS. |
+| `roboterarm_planning/karte.py` | Karte der Umgebung in Zellen von 5 mm: Was die Handkamera frei gesehen hat, ist frei, alles andere gesperrt. Ohne ROS. Wie der Arm sie füllt: [Umsehen](../roboterarm_nachmessen/README.md#umsehen). |
 | `roboterarm_planning/erreichbar.py` | Ist ein Gegenstand von hier aus greifbar? Schnell, ohne ROS. |
 | `roboterarm_planning/standplatz.py`, `config/standplatz.yaml` | Wie weit vor einer Fläche der Roboter stehen soll, je Höhe und Tiefe. Gerechnet mit `tools/greifraum/standplatz.py`. |
 | `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. Für runde Gegenstände `candidates`, für eine gedrehte Schachtel `box_candidates`. |
@@ -22,7 +23,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
 | `test/test_planung.py` | 100 Prüfungen, ohne ROS. |
-| `test/test_flaeche.py` | 34 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
+| `test/test_flaeche.py` | 33 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
 | `test/test_flaeche_lesen.py` | 8 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
 | `test/test_gewicht.py` | 37 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
@@ -124,8 +125,8 @@ Der Arm greift von Tisch, Küchenzeile oder Kommode, ohne ihre Höhe vorher zu k
 
 1. **Messen.** Der Roboter steht und meldet Kante, Drehung und Höhe ([Vertrag](../../contracts/flaeche.md)). Ohne gute Messung bleibt der Arm hängen und sagt, warum.
 2. **Einsetzen.** Die Fläche kommt mit Reserve in die Planung. Darunter gilt alles als zu, bis zum Boden.
-3. **Hinsehen, greifen.** Suchblick, nachmessen, Griff und Weg sucht der Arm wie immer selbst. Die Handkamera sieht die Fläche dabei auch; passt ihre Höhe nicht, bleibt er stehen.
-4. **Wegtragen.** An Tischen bis 0,79 m nimmt der Arm den Gegenstand in „Tragen am Tisch“. Darüber läge der Greifer dort in der Platte. Er hebt ihn dann 8 cm an und hält still, der Roboter fährt gerade zurück, und erst 0,68 m vor der Kante geht der Arm nach „Tragen“ (`griffablauf.traegt_am_tisch`).
+3. **Umsehen, greifen.** Was auf der Fläche und darüber ist, sieht der Arm selbst ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Hinter die Kante kommt er nur, wo die Handkamera freien Raum gesehen hat. Passt schon beim ersten Blick die Höhe der Fläche nicht, bleibt er stehen.
+4. **Wegtragen.** An Tischen bis 0,79 m nimmt der Arm den Gegenstand in „Tragen am Tisch“, wenn dort nichts steht. Sonst hebt er ihn 8 cm an, zwischen hohen Dingen auch nur 4 cm, und hält still. Der Roboter fährt gerade zurück, und erst 0,68 m vor der Kante geht der Arm nach „Tragen“. Dass dieser Rückweg frei ist, steht schon fest, bevor er zugreift.
 
 ### Der Standplatz
 
@@ -145,7 +146,7 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 
 - **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,91 m auf 40 cm. Dann reicht der Arm bis 20 cm.
 - **Unter 0,55 m und über 1,05 m** ist nicht gerechnet. Für niedrige Flächen müsste der Hub herunter: 20 cm tiefer ist ein Couchtisch von 0,55 m für den Arm wie einer von 0,75 m.
-- **Ein Schrankfach** von 33 × 33 cm, 35 cm tief, erreicht der Arm von 40 cm aus bei Böden in 0,75, 0,90 und 1,05 m Höhe, bis 18 cm tief. Das ist nur gerechnet, und die Wände muss er dafür erst sehen lernen.
+- **Ein Schrankfach** von 33 × 33 cm, 35 cm tief, erreicht der Arm von 40 cm aus bei Böden in 0,75, 0,90 und 1,05 m Höhe, bis 18 cm tief. Das ist nur gerechnet. Wände und Böden sieht er inzwischen, aber einen Weg hinein hat er noch nicht geplant.
 - **Bis Tisch 0,79 m und 28 cm Abstand** hatte der Arm am 25.12.2026 eine Lücke, 38 cm vor der Schulter. Dort nimmt er seitdem einen Vorgriff von 8 statt 10 cm.
 
 ### Ergebnis

@@ -165,8 +165,8 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
         versucht.append((name, hoehe, check, body, grasps))
         return SimpleNamespace(ok=geplant, grasp=grasps[0][0])
 
-    def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen):
-        assert all(b.name != 'karte' for b in scene.obstacles) and (ort, art) == ((0.4, 0.0), 'dose')
+    def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen, daneben):
+        assert all(b.name != 'karte' for b in scene.obstacles) and (ort, art, daneben) == ((0.4, 0.0), 'dose', 0.02)
         mit_karte.bahnen = [bahn(FREI)]
         assert fahren([0.5] * 6, mit_karte.world.scene) and len(mit_karte.gefragt[-1]) == 2
         fund.plan = planen(fund)
@@ -174,7 +174,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
     monkeypatch.setattr(ablauf.umsehen, 'Umsicht', lambda world: 'Vorrat')
     monkeypatch.setattr(ablauf.umsehen, 'erkunden', erkunden)
     monkeypatch.setattr(ablauf.griffablauf, 'plan_grasp', plan_grasp)
-    assert mit_karte.umsehen((0.4, 0.0), 'dose', 0.03) is fund and bool(fund.plan) is geplant
+    assert mit_karte.umsehen((0.4, 0.0), 'dose', 0.03, 0.02) is fund and bool(fund.plan) is geplant
     assert mit_karte.world.scene.obstacles[-1] is neu and ['ziel'] in mit_karte.bekommen
     (name, hoehe, check, body, [(erster, dort)]), = versucht
     assert (name, hoehe, check, body) == ('ziel', -0.2, mit_karte.enough_room, DOSE) and dort is winkel[erreichbar.HERAN]

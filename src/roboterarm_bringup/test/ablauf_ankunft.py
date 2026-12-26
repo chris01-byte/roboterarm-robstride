@@ -88,7 +88,7 @@ def voll(anzahl=50):
         rng = np.random.default_rng(1000 + a['nr'])
         winkel = float(rng.uniform(0, 2 * math.pi))
         gemeldet = [round(s + 0.015 * f(winkel), 4) for s, f in zip(a['steht'], (math.cos, math.sin))]
-        aus.append(a | {'gemeldet': gemeldet, 'fremd': int(rng.integers(1 << 30))})
+        aus.append(a | {'gemeldet': gemeldet, 'genau': 0.015, 'fremd': int(rng.integers(1 << 30))})
     return aus
 
 
@@ -200,7 +200,7 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
             z.ok(False, 'Fläche', str(grund))
             return
         try:
-            fund = looker.umsehen(gemeldet, art)
+            fund = looker.umsehen(gemeldet, art, hint_error=a.get('genau'))
         except flaeche.Unbrauchbar as grund:
             z.ok(False, 'Höhe', str(grund))
             return

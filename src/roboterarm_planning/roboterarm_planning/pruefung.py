@@ -11,6 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import greifer_offen
+
 
 def _rot(axis, angle):
     x, y, z = np.asarray(axis, float) / np.linalg.norm(axis)
@@ -89,7 +91,11 @@ def _upright_surface(body, below, spacing):
 
 
 class ArmGeometry:
-    """Kinematic chain and surface points of every link, read from the expanded URDF."""
+    """Kinematic chain and surface points of every link, read from the expanded URDF.
+
+    The gripper counts twice, half open as in the CAD file and fully open (greifer_offen.py): Open it is 43 mm wider, half
+    open it reaches 10 mm further ahead. So the check holds for whatever the jaws are doing.
+    """
 
     def __init__(self, urdf_xml, mesh_root, prefix='arm_'):
         root = ET.fromstring(urdf_xml)
@@ -108,8 +114,11 @@ class ArmGeometry:
         for link in root.findall('link'):
             mesh = link.find('visual/geometry/mesh')
             if mesh is not None:
-                name = mesh.get('filename').split('/')[-1]
-                self.points[link.get('name')] = surface_points(stl_triangles(Path(mesh_root) / name))
+                triangles = stl_triangles(Path(mesh_root) / mesh.get('filename').split('/')[-1])
+                points = surface_points(triangles)
+                if link.get('name') == prefix + 'link6':
+                    points = np.vstack([points, surface_points(greifer_offen.offen(triangles))])
+                self.points[link.get('name')] = points
             for col in link.findall('collision'):
                 o = col.find('origin')
                 r = _rpy(*[float(v) for v in o.get('rpy', '0 0 0').split()])

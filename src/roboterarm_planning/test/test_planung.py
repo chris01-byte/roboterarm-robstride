@@ -524,17 +524,38 @@ def test_the_checker_finds_a_body_part_in_the_way(pruefer, tmp_path, capsys):
     assert 'FEHLER feste Haltungen, ruhe: arm_link1 berührt koerper_im_weg' in out
 
 
-def test_the_checker_sees_the_open_gripper_like_moveit(pruefer, tmp_path, capsys):
+def test_the_checker_sees_the_open_gripper_like_moveit(geometry, pruefer, tmp_path, capsys):
     import yaml
+
+    def pruefen(name, von, bis):
+        raw = yaml.safe_load(BEISPIEL.read_text(encoding='utf-8'))
+        raw['koerper'].append({'name': name, 'von': von, 'bis': bis})
+        path = tmp_path / f'{name}.yaml'
+        path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding='utf-8')
+        assert pruefer.main([str(path), '--ohne-arbeit']) == 1
+        return capsys.readouterr().out
     # vor den Fingern der hängenden Hand: dort sind nur die ganz offenen Finger, nicht die halb offenen
-    raw = yaml.safe_load(BEISPIEL.read_text(encoding='utf-8'))
-    raw['koerper'].append({'name': 'fingerweite', 'von': [0.055, -0.27, 0.36], 'bis': [0.065, -0.25, 0.40]})
-    path = tmp_path / 'fingerweite.yaml'
-    path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding='utf-8')
-    assert pruefer.main([str(path), '--ohne-arbeit']) == 1
-    out = capsys.readouterr().out
-    assert 'FEHLER feste Haltungen, ruhe: Umriss von arm_link6 berührt koerper_fingerweite' in out
+    assert 'FEHLER feste Haltungen, ruhe: arm_link6 berührt koerper_fingerweite' in \
+        pruefen('fingerweite', [0.055, -0.27, 0.36], [0.065, -0.25, 0.40])
+    # 6 mm unter den Fingerspitzen: Dort ist nur der einfache Körper, mit dem MoveIt plant
+    spitze = np.array(szene.load().foot) + geometry.world_points(dict(zip(JOINTS, [0.0] * 6)))['arm_link6'].min(axis=0)
+    out = pruefen('spitze', [0.02, -0.27, float(spitze[2]) - 0.008], [0.04, -0.25, float(spitze[2]) - 0.004])
+    assert 'FEHLER feste Haltungen, ruhe: Umriss von arm_link6 berührt koerper_spitze' in out
     assert 'ruhe: arm_link6 berührt' not in out
+
+
+def test_the_gripper_counts_half_open_and_fully_open(geometry):
+    """Offen ist er außen 141 mm breit, halb offen reicht er 10 mm weiter vor. MoveIts Körper umschließen beides."""
+    p = geometry.points['arm_link6']
+    vorn = p[p[:, 2] < -0.170]
+    assert np.ptp(p[p[:, 2] < -0.130][:, 0]) == pytest.approx(0.140, abs=0.002)
+    assert np.ptp(vorn[vorn[:, 2] < -0.198][:, 0]) == pytest.approx(0.075, abs=0.003), 'ganz vorn nur halb offen'
+    dazwischen = np.abs(vorn[:, 0])
+    assert dazwischen.min() == pytest.approx(0.021, abs=0.001) and not np.any(np.abs(dazwischen - 0.0) < 0.020)
+    drin = np.zeros(len(p), bool)
+    for r, t, (kind, dim) in geometry.bodies['arm_link6']:
+        drin |= np.all(np.abs((p - t) @ r) <= np.array(dim) / 2 + 2e-4, axis=1)
+    assert drin.all()
 
 
 @pytest.fixture(scope='module')

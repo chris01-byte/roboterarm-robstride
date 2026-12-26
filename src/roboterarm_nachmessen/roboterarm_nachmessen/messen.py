@@ -87,8 +87,12 @@ def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
     return n, float(n @ centroid)
 
 
-def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None):
-    """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame."""
+def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_error=None):
+    """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame.
+
+    hint_error: how far off the hint can be at most, m, if that is known. Then only a second object that close is a reason
+    for doubt. None: as the OAK reports it, see zweifel_abstand in nachmessen.yaml.
+    """
     m = cfg['messen']
     if gripper_filter is not None:
         points = points[~gripper_filter(points)]
@@ -129,7 +133,8 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None):
         return Measurement(False, 'kein Gegenstand an der Stelle', table_z=off)
     groups.sort()
     best, chosen = groups[0]
-    rivals = [(c, k) for c, k in groups[1:] if c < best + m['zweifel_abstand'] and sizes[k] >= m['zweifel'] * sizes[chosen]]
+    doubt = best + m['zweifel_abstand'] if hint_error is None else hint_error
+    rivals = [(c, k) for c, k in groups[1:] if c < doubt and sizes[k] >= m['zweifel'] * sizes[chosen]]
     if rivals:
         return Measurement(False, f'Zweifel: {len(rivals) + 1} Gegenstände an der Stelle', table_z=off,
                            details={'abstaende_mm': [round(1000 * c) for c, _ in groups]})
