@@ -252,6 +252,8 @@ def test_cells_of_a_volume(world):
         weg = np.argwhere(k.raum(nummern[:1], luft)) - nummern[0]
         soll = alle[luecke < luft - 1e-9]
         assert {tuple(w) for w in weg} == {tuple(s) for s in soll} and len(weg) == (anzahl or len(soll))
+    ohne_ecken = np.argwhere(k.raum(nummern[:1], 0.005, ueber_eck=False)) - nummern[0]
+    assert {tuple(w) for w in ohne_ecken} == {tuple(a) for a in alle if np.abs(a).max() <= 1 and np.abs(a).sum() < 3}
     assert (np.argwhere(k.raum(nummern[:1], 0.0)) == nummern[0]).all()
 
 

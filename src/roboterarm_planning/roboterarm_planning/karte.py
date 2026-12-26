@@ -230,11 +230,11 @@ class Karte:
         drin = np.all((nummer >= 0) & (nummer < self.form), axis=1)
         return nummer[drin], bool(drin.all())
 
-    def raum(self, nummern, luft):
-        """Maske wie zustand: diese Zellen und alle, die ihnen näher als luft kommen, auch über Eck.
+    def raum(self, nummern, luft, ueber_eck=True):
+        """Maske wie zustand: diese Zellen und alle, die ihnen näher als luft kommen.
 
         Es zählt die Lücke zwischen zwei Zellen, nicht der Abstand ihrer Mitten, denn ein Punkt kann überall in seiner Zelle
-        liegen. Die 26 Nachbarn stoßen alle an. Fehlten die acht über Eck, blieb dem Gegenstand dort gar kein Platz (27.12.2026).
+        liegen. Die 26 Nachbarn stoßen also alle an. ueber_eck=False: ohne die acht, die nur mit einer Ecke anstoßen.
         """
         maske = np.zeros(self.form, bool)
         maske[tuple(nummern.T)] = True
@@ -242,7 +242,7 @@ class Karte:
             rand = math.ceil(luft / ZELLE) + 2                                          # nur dort rechnen, wo etwas ist
             lo, hi = np.maximum(nummern.min(0) - rand, 0), nummern.max(0) + rand + 1
             teil = tuple(slice(a, b) for a, b in zip(lo, hi))
-            nachbarn = ndimage.binary_dilation(maske[teil], np.ones((3, 3, 3)))
+            nachbarn = ndimage.binary_dilation(maske[teil], ndimage.generate_binary_structure(3, 3 if ueber_eck else 2))
             maske[teil] = ndimage.distance_transform_edt(~nachbarn) * ZELLE < luft - 1e-9
         return maske
 

@@ -343,10 +343,15 @@ def test_what_only_the_coarse_hull_touches_may_stay_unseen(welt):
     ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + 0.0585), 0.0345, 0.113)
     m = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), 0.115, 0.065, 0.065, 0.0, scene.table_top_z)
     wege = umsehen.Wege(welt.umsicht, scene, k, ziel, umsehen.griffe(m, 'dose', scene.table_top_z))
-    _, n, _, haltungen, _ = wege.moegliche(k, 1)[0]
+    _, n, g, haltungen, _ = wege.moegliche(k, 1)[0]
     wege.ohne = set(range(len(wege.strecken))) - {n}
     _, gesehen, nur_huelle = wege._raeume[n]
     assert nur_huelle.any() and not (nur_huelle & gesehen).any()
+    # Auch um den gehaltenen Gegenstand. Er sitzt nicht auf den mm so im Greifer wie geplant, und genau über Eck stieß er an.
+    griffpunkt = welt.world.arm.links(haltungen[-1])[-1] @ welt.world.arm.grasp
+    haut = umsehen.held_surface(ziel, g.position[2] - scene.table_top_z, 0.008, math.radians(g.pitch_deg))
+    ueber_eck = k.raum(k.zellen(umsehen._bewegt(griffpunkt, haut))[0], karte.ZELLE) & ~gesehen
+    assert ueber_eck.any() and not (ueber_eck & ~nur_huelle).any()
 
     def mit(maske, wert):
         neu = k.kopie(k.gesperrt())

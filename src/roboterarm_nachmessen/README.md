@@ -64,7 +64,7 @@ Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues 
 | Kleine ungesehene Inseln mitten im Freien | frei | Was dort wäre, müsste schweben |
 | Hier müsste die Platte zu sehen sein, aber es kam kein Wert | sie ist hier zu Ende | Dahinter liegt nur der ferne Boden. Ein Blick darüber hinweg zeigt nichts, der Arm sucht einen steileren |
 
-**Gesehen sein muss** der Raum, durch den der wirkliche Arm mit dem Gegenstand kommt, und 5 mm darum herum; zu Belegtem bleiben 10 mm. Die Finger, mit denen MoveIt rechnet, sind bis 12 mm größer. Wo nur sie in Ungesehenes ragen, bekommt MoveIt den Platz frei, und die eigene Prüfung wacht weiter mit der ganzen Karte. Vorher hielt dort eine einzige ungesehene Zelle den Arm am leeren Tisch auf (26.12.2026).
+**Gesehen sein muss** der Raum, durch den der wirkliche Arm mit dem Gegenstand kommt, und 5 mm darum herum, nur genau über Eck nicht; zu Belegtem bleiben 10 mm. Die Finger, mit denen MoveIt rechnet, sind bis 12 mm größer. Wo nur sie in Ungesehenes ragen, bekommt MoveIt den Platz frei, und die eigene Prüfung wacht weiter mit der ganzen Karte. Vorher hielt dort eine einzige ungesehene Zelle den Arm am leeren Tisch auf (26.12.2026).
 
 **Die Karte gilt nur, solange der Roboter steht** und niemand etwas verrückt. Für den nächsten Griff beginnt sie neu.
 

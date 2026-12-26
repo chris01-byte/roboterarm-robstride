@@ -29,7 +29,8 @@ WENIG = 0.15                    # ein Blick, der weniger vom Fehlenden zeigt, lo
 JE_RAD = 0.1                    # so viel mehr muss ein Blick zeigen, wenn sich ein Gelenk dafür 1 rad weiter dreht, 2,5 s Fahrt
 LUFT = 0.0125                   # m um den Arm in der Haltung, etwas mehr als seine Bahnen lassen (ablauf.ABSTAND)
 # m: So weit neben dem Griffweg muss alles gesehen sein. Zu Belegtem bleiben 10 mm, hier reichen die direkten Nachbarn der
-# Zellen, durch die er fährt. Mit 10 mm fehlten am Ende oft ein, zwei Zellen, denen er gar nicht nahe kommt.
+# Zellen, durch die er fährt, ohne die acht über Eck. Mit 10 mm fehlten am Ende oft ein, zwei Zellen, denen er gar nicht nahe
+# kommt, und mit den acht am tiefsten Platz der Griffserie (27.12.2026).
 LUFT_UNGESEHEN = 0.005
 WANDERT = 0.010                 # m: So weit seitlich kommt der Roboter beim Zurückfahren höchstens ab, HomeMy rechnet mit 5 mm
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
@@ -352,7 +353,7 @@ class Wege:
     def _raum(self, g, haltungen):
         """Drei Masken, None, wenn der Griff aus der Karte hinausführt: Hier darf nichts stehen, hier muss alles gesehen sein,
         und das füllt nur die grobe Hülle, mit der MoveIt plant, samt einer Zelle Rand: Zwischen ihren Punkten kann eine Ecke
-        liegen. Ihre Finger sind bis 12 mm größer als die wirklichen.
+        liegen. Ihre Finger sind bis 12 mm größer als die wirklichen, und der Gegenstand sitzt nicht auf den mm im Greifer.
         """
         arm, vor = self.umsicht.world.arm, erreichbar.HERAN + 1
         ding = held_surface(self.ziel, g.position[2] - self.scene.table_top_z, 0.008, np.radians(g.pitch_deg))
@@ -360,14 +361,15 @@ class Wege:
         for bahn, traegt in ((haltungen[:vor], False), (haltungen[vor - 1:], True)):
             q = np.array(fill_in(bahn, 3.0))
             glieder, griffpunkt = arm.links(q), arm.links(q)[-1] @ arm.grasp
-            fein += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.fein.items()] + ([_bewegt(griffpunkt, ding)] if traegt else [])
-            huelle += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.grob.items()]
+            gehalten = [_bewegt(griffpunkt, ding)] if traegt else []
+            fein += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.fein.items()] + gehalten
+            huelle += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.grob.items()] + gehalten
         fein.append(self.umsicht.rueckweg(self.karte, haltungen[-1], ding))
         fein.append(_bewegt(arm.links(haltungen[vor - 1])[-1] @ arm.grasp, ding + [0.0, 0.0, rueckt(g)]))
         zellen, drin = zip(*(self.karte.zellen(np.vstack(p)) for p in (fein, huelle)))
         if not all(drin):
             return None
-        huelle, nah = self.karte.raum(zellen[1], 0.0), self.karte.raum(zellen[0], LUFT_UNGESEHEN)
+        huelle, nah = self.karte.raum(zellen[1], 0.0), self.karte.raum(zellen[0], LUFT_UNGESEHEN, ueber_eck=False)
         return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, self.karte.raum(zellen[1], karten.ZELLE) & ~nah
 
     def moegliche(self, karte, anzahl):
