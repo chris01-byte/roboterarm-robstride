@@ -1,0 +1,43 @@
+"""Wie weit vor einer Fläche der Roboter stehen soll. Ohne ROS."""
+import pytest
+
+from roboterarm_planning import standplatz
+
+
+@pytest.mark.parametrize('hoehe, tiefe, abstand', [
+    (0.60, 0.10, 0.28), (0.72, 0.15, 0.28), (0.75, 0.20, 0.28),         # Tische: so nah wie bisher
+    (0.79, 0.15, 0.31),
+    (0.85, 0.12, 0.40), (0.91, 0.10, 0.43), (0.94, 0.12, 0.43),         # Küchenzeile: weiter weg
+    (1.00, 0.08, 0.43), (1.05, 0.12, 0.40),                             # Regalboden in Schulterhöhe
+])
+def test_the_higher_the_surface_the_further_away(hoehe, tiefe, abstand):
+    assert standplatz.bester(hoehe, tiefe) == abstand
+
+
+@pytest.mark.parametrize('hoehe, tiefe', [(0.75, 0.35), (0.55, 0.22), (0.91, 0.30), (0.45, 0.10), (1.20, 0.10)])
+def test_out_of_reach_is_out_of_reach(hoehe, tiefe):
+    assert standplatz.bester(hoehe, tiefe) is None
+
+
+def test_between_two_heights_only_what_works_at_both():
+    unten, oben, mitte = (standplatz.bereich(h, 0.40) for h in (0.85, 0.91, 0.88))
+    assert mitte == (max(unten[0], oben[0]), min(unten[1], oben[1]))
+    links, rechts, dazwischen = (standplatz.bereich(0.75, a) for a in (0.40, 0.43, 0.415))
+    assert dazwischen == (max(links[0], rechts[0]), min(links[1], rechts[1]))
+
+
+def test_the_margin_covers_what_the_head_camera_gets_wrong():
+    """Steht der Gegenstand 10 cm hinter der Kante, darf er an jeder Fläche von 0,65 bis 0,95 m 6 cm weiter hinten stehen."""
+    for cm in range(65, 96):
+        hoehe = cm / 100
+        abstand = standplatz.bester(hoehe, 0.10)
+        assert standplatz.spielraum(hoehe, abstand, 0.10) >= 0.06 - 1e-9, hoehe
+
+
+def test_the_table_is_complete():
+    t = standplatz.tabelle()
+    for hoehe, arten in t['bereiche'].items():
+        assert set(arten) == {'waagrecht', 'geneigt'}
+        for waagrecht, geneigt in zip(arten['waagrecht'], arten['geneigt'], strict=True):
+            assert waagrecht is None or geneigt is not None, hoehe
+        assert len(arten['waagrecht']) == len(t['abstaende'])

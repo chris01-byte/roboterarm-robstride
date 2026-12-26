@@ -110,3 +110,12 @@ def test_steht_der_regler_nicht_am_ende_der_bahn_bewegt_sich_nichts(am_regler, s
 def test_ein_abbruch_auf_dem_rueckweg_wird_gemeldet(am_regler):
     am_regler.ausgang = 6
     assert not am_regler.drive_back(bahn(0.0, 0.3))
+
+
+def test_ein_gedrehter_quader_kommt_gedreht_bei_moveit_an():
+    """Die gemessene Fläche steht selten genau gerade vor dem Arm."""
+    lage = planer.collision_object(szene.Box('tisch', (0.7, 0.1, -0.5), (0.8, 2.4, 0.9), 0.1)).primitive_poses[0]
+    assert (lage.orientation.z, lage.orientation.w) == pytest.approx((np.sin(0.05), np.cos(0.05)))
+    assert (lage.position.x, lage.position.y, lage.position.z) == (0.7, 0.1, -0.5)
+    gerade = planer.collision_object(TISCH).primitive_poses[0].orientation
+    assert (gerade.x, gerade.y, gerade.z, gerade.w) == (0.0, 0.0, 0.0, 1.0)

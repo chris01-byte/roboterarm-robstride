@@ -44,8 +44,17 @@ class Looker:
         self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
-        self.skip = {('arm_base_link', b.name) for b in world.scene.obstacles}
-        self.tables = [b for b in world.scene.obstacles if b.name == 'tisch']
+        self._scene_changed()
+
+    def _scene_changed(self):
+        self.skip = {('arm_base_link', b.name) for b in self.world.scene.obstacles}
+        self.tables = [b for b in self.world.scene.obstacles if b.name == 'tisch']
+
+    def use(self, scene):
+        """Plan and check with this scene from now on, for example with the measured surface (Flaeche.in_szene)."""
+        self.world.scene = scene
+        self._scene_changed()
+        self.planer.add(self.tables)                    # MoveIt replaces the body of that name
 
     def _on_joints(self, msg):
         if all(n in msg.name for n in JOINTS):

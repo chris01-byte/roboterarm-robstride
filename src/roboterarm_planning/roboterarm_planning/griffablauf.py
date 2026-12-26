@@ -17,6 +17,11 @@ SEEDS = (
     [math.radians(v) for v in (0, 60, 0, 0, 90, 0)],
 )
 MAX_JUMP = math.radians(60)     # Vorgriff und Griff müssen auf demselben Lösungszweig liegen
+RUHE = [0.0] * 6                                                                    # Haltungen aus contracts/gelenke.md
+TRAGEN = [math.radians(v) for v in (0, 0, 0, 90, 90, 0)]
+TRAGEN_AM_TISCH = [math.radians(v) for v in (-55, 88, 134, 107, 161, 41)]
+AM_TISCH_BIS = -0.26            # m: „Tragen am Tisch“ gilt, solange die Fläche mindestens so weit unter der Schulter liegt
+HOCH_HALTEN = 0.08              # m: Über höheren Flächen hebt der Arm nur so hoch und hält still, bis der Roboter zurück ist
 # Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Liegt dort ein
 # Gelenk auf seiner Grenze, lehnt MoveIt das Nachstellen ab und der Greifpunkt bleibt daneben (A3).
 # 1° deckt den gemessenen Durchhang. 2° kosteten die vorderste Reihe der Griffkarte, dort steht J3
@@ -35,6 +40,15 @@ class Outcome:
     @property
     def end(self):
         return self.steps[-1][1].end if self.steps else None
+
+
+def traegt_am_tisch(scene):
+    """True, wenn der Arm den Gegenstand nach dem Anheben in „Tragen am Tisch“ nimmt.
+
+    Über einer Küchenzeile läge der Greifer dort in der Platte. Dann hebt er ihn um HOCH_HALTEN und hält still, der
+    Roboter fährt gerade zurück, und erst frei vor der Fläche geht der Arm nach „Tragen“.
+    """
+    return scene.table_top_z <= AM_TISCH_BIS + 1e-6
 
 
 def clear_of_limits(q, limits, margin=LIMIT_MARGIN):

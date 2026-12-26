@@ -35,6 +35,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 
 Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung.
 
+Über einer Küchenzeile steht die Schulter kaum höher als der Gegenstand. Dann bleiben nur flachere Blicke, 40 oder 30° abwärts, sie kommen in `blick.py` zuletzt an die Reihe. An 36 gewürfelten Stellen zwischen 0,80 und 0,95 m Höhe fand die Kamera den Gegenstand immer, nach dem zweiten Blick höchstens 1,1 mm daneben, und die Fläche auf 1,8 mm (26.12.2026).
+
 ## Wie der Arm fährt
 
 Jede freie Fahrt von `Looker.drive` lässt 10 mm Luft zu Tisch, Körper des Roboters und Gegenständen (`ABSTAND` in `ablauf.py`). Der Grund: Geprüft wird die geplante Bahn, der Arm hängt aber am Greifpunkt bis 5,5 mm darunter. Mit echtem Kontakt in MuJoCo streifte er auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).

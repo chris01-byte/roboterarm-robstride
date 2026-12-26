@@ -90,3 +90,17 @@ def test_beim_griff_zaehlen_alle_stellungen_vom_vorgriff_nur_das_ende(looker):
     assert looker.enough_room('Vorgriff', knapp_unterwegs) and not looker.enough_room('Anfahrt', knapp_unterwegs)
     assert not looker.enough_room('Vorgriff', bahn([[0.3] * 6, NAH[0]]))
     assert looker.enough_room('Anheben', bahn(FREI))
+
+
+def test_mit_der_gemessenen_flaeche_plant_und_prueft_er_ab_sofort(looker):
+    """Der alte Tisch darf nirgends übrig bleiben, weder in der Planung noch in der eigenen Prüfung."""
+    hoch, bekommen = szene.Box('tisch', (0.8, 0.0, -0.6), (0.8, 2.4, 0.9), 0.05), []
+    looker.planer.add = lambda bodies: bekommen.extend(bodies)
+    looker.use(SimpleNamespace(obstacles=[BODEN, hoch]))
+    assert bekommen == [hoch] and looker.world.scene.obstacles == [BODEN, hoch]
+    assert ('arm_base_link', 'tisch') in looker.skip
+    looker.bahnen = [bahn(FREI)]
+    dicker = []
+    joints = looker.planer.joints
+    looker.planer.joints = lambda q, extra=(), **k: dicker.extend(extra) or joints(q, extra=extra, **k)
+    assert looker.drive([0.5] * 6)[0] and dicker == [szene.grown(hoch, ablauf.ABSTAND)]

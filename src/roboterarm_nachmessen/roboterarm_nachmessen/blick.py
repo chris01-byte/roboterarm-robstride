@@ -10,10 +10,15 @@ JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 # (distance m, degrees below horizontal, side: direction from the spot to the camera, 180 = from the robot)
 # Close to the shoulder the camera cannot look from the robot's side: the elbow would have to bend past
 # 120 degrees. Steeper views from above and views from the outer side (side above 180) help there.
+# Above a kitchen counter the shoulder is hardly higher than the object, and only flat views are left. They come last,
+# because the top of the object, which is what gets measured, looks narrower from there.
 FIRST_LOOK = [(0.30, 55, 180), (0.28, 70, 180), (0.28, 80, 180), (0.30, 55, 210), (0.28, 70, 210),
-              (0.28, 75, 240), (0.30, 55, 150), (0.32, 45, 180), (0.26, 80, 210), (0.30, 60, 260)]
+              (0.28, 75, 240), (0.30, 55, 150), (0.32, 45, 180), (0.26, 80, 210), (0.30, 60, 260),
+              (0.30, 40, 180), (0.30, 40, 210), (0.36, 40, 210), (0.30, 40, 150),
+              (0.30, 30, 180), (0.30, 30, 210), (0.36, 30, 180), (0.36, 30, 210)]
 SECOND_LOOK = [(0.20, 55, 180), (0.20, 70, 180), (0.20, 80, 180), (0.20, 60, 210), (0.20, 70, 240),
-               (0.22, 45, 180), (0.18, 80, 210), (0.22, 60, 260)]
+               (0.22, 45, 180), (0.18, 80, 210), (0.22, 60, 260),
+               (0.22, 40, 210), (0.22, 40, 150), (0.22, 30, 180), (0.22, 30, 210)]
 ROLLS_DEG = (0, 90, -90, 45, -45, 135, -135, 180)
 SEEDS_DEG = [(0, 35, 0, 90, 90, -20), (0, 60, 0, 30, 90, 0), (0, 80, 0, 0, 90, 0), (0, 90, 0, -30, 90, 30),
              (-20, 60, 30, 40, 0, 0), (-20, 60, 60, 40, 180, 0), (0, 50, 90, 60, 90, 0), (-40, 70, 0, 20, 150, -30)]

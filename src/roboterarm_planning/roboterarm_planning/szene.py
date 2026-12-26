@@ -8,6 +8,7 @@ the file given to load(), else the one in ROBOTERARM_KOERPER, else the example
 named in the scene file. Table, floor and test objects belong to the scene.
 Another table than the one in the file: load(tisch=...) or ROBOTERARM_TISCH.
 """
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,13 +24,22 @@ TISCH_ENV = 'ROBOTERARM_TISCH'      # „0.28 0.72“: Kante so weit vor der J1-
 
 @dataclass(frozen=True)
 class Box:
+    """size in its own frame, yaw turns it about the vertical axis, rad."""
     name: str
     center: tuple
     size: tuple
+    yaw: float = 0.0
+
+    def local(self, points):
+        """Points seen from the centre, along the axes of the box."""
+        p = np.atleast_2d(points) - np.array(self.center)
+        if self.yaw:
+            c, s = math.cos(self.yaw), math.sin(self.yaw)
+            p = p @ np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        return p
 
     def contains(self, points, margin=0.0):
-        p = np.atleast_2d(points) - np.array(self.center)
-        return np.all(np.abs(p) <= np.array(self.size) / 2 + margin, axis=1)
+        return np.all(np.abs(self.local(points)) <= np.array(self.size) / 2 + margin, axis=1)
 
 
 @dataclass(frozen=True)
@@ -49,7 +59,7 @@ def grown(body, by):
     """The same body, larger by this much on every side, under its own name luft_<name>."""
     name = f'luft_{body.name}'
     if isinstance(body, Box):
-        return Box(name, body.center, tuple(s + 2 * by for s in body.size))
+        return Box(name, body.center, tuple(s + 2 * by for s in body.size), body.yaw)
     return Cylinder(name, body.center, body.radius + by, body.height + 2 * by)
 
 
@@ -60,6 +70,8 @@ class Scene:
     table_front_x: float
     obstacles: tuple
     objects: dict           # name -> shape description from the file
+    foot: tuple = (0.0, 0.0, 0.0)       # the J1 foot in the robot frame, lift included
+    mirrored: bool = False              # the arm is the mirror image: its y points the other way
 
     def contains(self, points, margin=0.0):
         hit = np.zeros(len(np.atleast_2d(points)), bool)
@@ -108,4 +120,5 @@ def load(path=None, hub=None, koerper=None, arm=None, tisch=None):
     obstacles.append(Box('tisch', (t['vorderkante'] + t['tiefe'] / 2, (t['bis_innen'] - t['bis_aussen']) / 2,
                                    top - t['dicke'] / 2), (t['tiefe'], width, t['dicke'])))
     obstacles.append(Box('boden', (0.0, 0.0, -base - 0.005), (3.0, 3.0, 0.01)))
-    return Scene(-base, top, t['vorderkante'], tuple(obstacles), raw['gegenstaende'])
+    return Scene(-base, top, t['vorderkante'], tuple(obstacles), raw['gegenstaende'],
+                 tuple(float(v) for v in model.fuss(arm, hub)), model.arm(arm).gespiegelt)

@@ -11,6 +11,9 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/koerper.py` | Liest ein Körpermodell, lehnt fehlerhafte ab, rechnet es in den Armrahmen um. Ohne ROS. |
 | `roboterarm_planning/koerper_pruefen.py` | Prüft ein Körpermodell gegen den Arm: feste Haltungen, Kalibrierlagen, Arbeit am Tisch. Ohne ROS. |
 | `roboterarm_planning/szene.py` | Baut die Szene aus Körpermodell, Tisch und Boden, ohne ROS. |
+| `roboterarm_planning/flaeche.py`, `flaeche_lesen.py` | Die gemessene Abstellfläche: prüft die Messung des Roboters und setzt sie in die Szene ([Vertrag](../../contracts/flaeche.md)). Nur das Lesen braucht ROS. |
+| `roboterarm_planning/erreichbar.py` | Ist ein Gegenstand von hier aus greifbar? Schnell, ohne ROS. |
+| `roboterarm_planning/standplatz.py`, `config/standplatz.yaml` | Wie weit vor einer Fläche der Roboter stehen soll, je Höhe und Tiefe. Gerechnet mit `tools/greifraum/standplatz.py`. |
 | `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. Für runde Gegenstände `candidates`, für eine gedrehte Schachtel `box_candidates`. |
 | `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene und misst ihre Abstände, ohne ROS. |
 | `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. Mit `extra` stehen Körper nur für diese eine Planung im Weg. |
@@ -19,6 +22,9 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
 | `test/test_planung.py` | 100 Prüfungen, ohne ROS. |
+| `test/test_flaeche.py` | 34 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
+| `test/test_flaeche_lesen.py` | 8 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
+| `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
 | `test/test_gewicht.py` | 37 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
@@ -30,7 +36,7 @@ Welches Modell gilt: `szene.load(koerper=…)`, sonst die Umgebungsvariable `ROB
 
 Das Beispiel `koerper_beispiel.yaml` gibt genau die Quader der früheren Prüfszene: Sockel, die schlankere Glocke in sechs Stufen, die Säule und das L2-Gehäuse. Die Quader sind überall etwas größer als die echte Rundung. Die Säule steht 85 mm neben der J1-Achse. Der Tisch ist 0,75 m hoch und beginnt 0,25 m vor der Schulter.
 
-Einen anderen Tisch geben `szene.load(tisch=(0.28, 0.72))` oder für alle Prozesse `ROBOTERARM_TISCH="0.28 0.72"`: Kante 0,28 m vor der Schulter, Oberkante 0,72 m über dem Boden. Am Roboter fehlt das noch: Der Tisch steht fest in der Datei, statt aus der Messung des Roboters zu kommen (Masterplan D2).
+Einen anderen Tisch geben `szene.load(tisch=(0.28, 0.72))` oder für alle Prozesse `ROBOTERARM_TISCH="0.28 0.72"`: Kante 0,28 m vor der Schulter, Oberkante 0,72 m über dem Boden. Das ist für Prüfungen und Simulationen. Am Roboter kommt die Fläche aus seiner Messung, siehe „Jede Fläche“.
 
 Ein Körpermodell prüfen:
 
@@ -112,18 +118,47 @@ Ergebnis von `roboterarm_bringup/test/ablauf_planung.py` am 21.12.2026, mit den 
 
 Die Werte gelten für die Prüfszene und das Armmodell, nicht für den echten Arm.
 
-### Vom Standplatz des HomeMy
+## Jede Fläche
 
-HomeMy fährt allein an den Tisch und hält mit der Schulter 28 cm vor der Kante, in der Simulation 28,0 bis 29,5 cm (HomeMy, `contracts/ros/table-approach.md`). Den Gegenstand hat er dann 5 cm außerhalb der Schulter vor sich, mit bis zu 10 cm Fehler nach jeder Seite. Gerechnet am 25.12.2026 mit seinem Körpermodell, Hub ganz oben, Dose 65 mm, Raster 2 cm. So weit hinter der Kante ist überall ein Griff da:
+Der Arm greift von Tisch, Küchenzeile oder Kommode, ohne ihre Höhe vorher zu kennen (Wunsch des Besitzers vom 26.12.2026). Kein Möbel ist ein Sonderfall, überall läuft dasselbe:
 
-| Tischhöhe | seitlich 15 cm außen bis 5 cm innen | seitlich 25 cm außen bis 15 cm innen |
+1. **Messen.** Der Roboter steht und meldet Kante, Drehung und Höhe ([Vertrag](../../contracts/flaeche.md)). Ohne gute Messung bleibt der Arm hängen und sagt, warum.
+2. **Einsetzen.** Die Fläche kommt mit Reserve in die Planung. Darunter gilt alles als zu, bis zum Boden.
+3. **Hinsehen, greifen.** Suchblick, nachmessen, Griff und Weg sucht der Arm wie immer selbst. Die Handkamera sieht die Fläche dabei auch; passt ihre Höhe nicht, bleibt er stehen.
+4. **Wegtragen.** An Tischen bis 0,79 m nimmt der Arm den Gegenstand in „Tragen am Tisch“. Darüber läge der Greifer dort in der Platte. Er hebt ihn dann 8 cm an und hält still, der Roboter fährt gerade zurück, und erst 0,68 m vor der Kante geht der Arm nach „Tragen“ (`griffablauf.traegt_am_tisch`).
+
+### Der Standplatz
+
+Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenzeile ist die Schulter nur 15 cm höher als die Platte, und nahe Gegenstände lägen im Ellbogen. `standplatz.bester(hoehe, tiefe)` nennt den Abstand der Schulter zur Kante mit dem größten Spielraum. Gerechnet am 26.12.2026 mit dem Körpermodell des HomeMy, Hub ganz oben, Dose 65 mm, 15 cm außen bis 5 cm innen neben der Schulter:
+
+| Höhe der Fläche | Schulter bis Kante | dort greifbar mit waagrechter Hand |
 | --- | --- | --- |
-| 0,72 bis 0,79 m | bis 29 cm | bis 25 cm |
-| 0,65 m | bis 25 cm | bis 21 cm |
-| 0,60 m | bis 23 cm | bis 19 cm |
-| 0,55 m | bis 19 cm | bis 15 cm |
+| 0,55 m | 28 cm | nur schräg von oben, bis 16 cm hinter der Kante |
+| 0,60 m | 28 cm | bis 16 cm |
+| 0,65 m | 28 cm | bis 20 cm |
+| 0,70 m | 28 cm | bis 24 cm |
+| 0,75 m | 28 cm | bis 28 cm |
+| 0,80 m | 31 cm | bis 24 cm |
+| 0,85 m | 40 cm | bis 20 cm |
+| 0,91 bis 1,00 m | 43 cm | bis 16 cm |
+| 1,05 m | 40 cm | bis 16 cm |
 
-- **Steht er 30 cm vor der Kante,** sind es 2 cm weniger. Am Tisch von 0,75 m zählt der Abstand von der Schulter nach vorn: bis 57 cm in der Mitte, 55 cm im ganzen Feld.
-- **Näher als 5 cm an der Kante** fehlt manchmal ein Griff. An Tischen ab 0,75 m findet auch die Kamera nicht immer einen Suchblick, wenn die gemeldete Stelle näher als 9 cm an der Kante liegt.
-- **An Tischen ab 0,78 m** gab es in einem Bogen 38 cm vor der Schulter keinen Griff, also etwa 10 cm hinter der Kante: Für den Vorgriff 10 cm davor hätte sich der Ellbogen zu weit beugen müssen. Mit 8 cm geht es, die Lücke ist zu.
-- **Von einer Ankunft bis „Tragen am Tisch“** plant `ablauf_ankunft.py` in [`roboterarm_bringup`](../roboterarm_bringup/README.md).
+- **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,91 m auf 40 cm. Dann reicht der Arm bis 20 cm.
+- **Unter 0,55 m und über 1,05 m** ist nicht gerechnet. Für niedrige Flächen müsste der Hub herunter: 20 cm tiefer ist ein Couchtisch von 0,55 m für den Arm wie einer von 0,75 m.
+- **Ein Schrankfach** von 33 × 33 cm, 35 cm tief, erreicht der Arm von 40 cm aus bei Böden in 0,75, 0,90 und 1,05 m Höhe, bis 18 cm tief. Das ist nur gerechnet, und die Wände muss er dafür erst sehen lernen.
+- **Bis Tisch 0,79 m und 28 cm Abstand** hatte der Arm am 25.12.2026 eine Lücke, 38 cm vor der Schulter. Dort nimmt er seitdem einen Vorgriff von 8 statt 10 cm.
+
+### Ergebnis
+
+Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 26.12.2026, jeweils aus der hängenden Ruhe bis zum Wegfahren, mit den Messfehlern des L2:
+
+| Reihe | gelungen | kleinster Abstand zur wahren Fläche |
+| --- | --- | --- |
+| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 18 mm |
+| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 23 mm |
+| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 20 von 20 | 21 mm |
+| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 25 mm |
+
+Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle. Die Handkamera sah die Fläche auf 2 mm dort, wo der Roboter sie gemessen hatte. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen.
+
+Die Werte gelten für das Armmodell, nicht für den echten Arm.

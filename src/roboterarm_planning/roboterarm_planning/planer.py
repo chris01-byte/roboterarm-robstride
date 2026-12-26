@@ -67,7 +67,8 @@ def collision_object(body, operation=CollisionObject.ADD):
     else:
         shape.type, shape.dimensions = SolidPrimitive.CYLINDER, [float(body.height), float(body.radius)]
     obj.primitives.append(shape)
-    obj.primitive_poses.append(pose_msg(body.center))
+    yaw = getattr(body, 'yaw', 0.0)
+    obj.primitive_poses.append(pose_msg(body.center, (0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2))))
     return obj
 
 

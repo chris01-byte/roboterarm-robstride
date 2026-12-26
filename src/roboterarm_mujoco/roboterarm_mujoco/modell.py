@@ -399,7 +399,8 @@ def _szene_anbauen(spec, szene, werte):
     farben = {'tisch': [0.62, 0.46, 0.30, 1.0], 'boden': [0.42, 0.44, 0.47, 1.0]}
     for quader in szene.obstacles:
         geom = spec.worldbody.add_geom(name=SZENE + quader.name, type=mujoco.mjtGeom.mjGEOM_BOX,
-                                       size=[v / 2.0 for v in quader.size], pos=list(quader.center))
+                                       size=[v / 2.0 for v in quader.size], pos=list(quader.center),
+                                       quat=[math.cos(quader.yaw / 2), 0.0, 0.0, math.sin(quader.yaw / 2)])
         _kontakt(geom, werte, 'tisch', _wert(werte, 'kontakt', 'tisch_reibwert'), 1)
         geom.group, geom.rgba = 2, farben.get(quader.name, [0.80, 0.82, 0.85, 0.35])
 

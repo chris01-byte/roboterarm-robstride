@@ -40,18 +40,18 @@ from std_srvs.srv import SetBool, Trigger
 
 from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import ABSTAND, FIRST_LOOK, SECOND_LOOK, Looker, body_of, unknown_volume
-from roboterarm_planning import gewicht, griff, griffablauf, griffmeldung
+from roboterarm_planning import flaeche, gewicht, griff, griffablauf, griffmeldung
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import held_surface
 from roboterarm_robstride import joints, netz
 from roboterarm_sim import uhr
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
-RUHE = [0.0] * 6
-# Am Tisch trägt der Arm in der Haltung „Tragen am Tisch“ (SRDF tragen_am_tisch, contracts/gelenke.md): Gegenstand
-# aufrecht, Greifpunkt 14 cm über der Platte. „Tragen“ (0/0/0/90/90/0) legt den Greifer am Tisch in die Tischplatte;
-# dorthin erst, wenn der Roboter 0,22 m zurückgefahren ist. Das gehört zu Abschnitt D, hier fährt kein Roboter.
-TRAGEN_AM_TISCH = [math.radians(v) for v in (-55, 88, 134, 107, 161, 41)]
+RUHE = griffablauf.RUHE
+# Am Tisch trägt der Arm in der Haltung „Tragen am Tisch“ (contracts/gelenke.md): Gegenstand aufrecht, Greifpunkt 14 cm
+# über der Platte. „Tragen“ legt den Greifer am Tisch in die Tischplatte; dorthin erst, wenn der Roboter zurückgefahren
+# ist. Das gehört zu Abschnitt D, hier fährt kein Roboter.
+TRAGEN_AM_TISCH = griffablauf.TRAGEN_AM_TISCH
 ROUNDS = 10
 FORCE = 20.0            # N je Finger
 LIFT = 0.03             # C5: 30 mm anheben
@@ -199,16 +199,22 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
     planer.add([unknown])
     scene[:] = [unknown]
     looker.spin(1.0)
-    q, _ = looker.view_pose([hint[0], hint[1], table + 0.06], FIRST_LOOK, extra=[unknown])
+    umsicht = [unknown, flaeche.vorsicht(sc)]                   # bis die Handkamera die Höhe selbst gesehen hat
+    q, _ = looker.view_pose([hint[0], hint[1], table + 0.06], FIRST_LOOK, extra=umsicht)
     if not c.ok(q is not None, 'Suchblick gefunden'):
         c.melden(griffmeldung.NICHT_ERREICHBAR, art)
         return False
-    ok, text = looker.drive(q, extra=[unknown])
+    ok, text = looker.drive(q, extra=umsicht)
     if not c.ok(ok, 'Suchblick angefahren', text):
         return False
     first = looker.measure(hint, art)
     if not c.ok(first.ok, 'erste Messung', first.reason):
         c.melden(griffmeldung.NICHT_GEFUNDEN, art)
+        return False
+    try:
+        flaeche.kamera_stimmt(sc, first.table_z)
+    except flaeche.Unbrauchbar as grund:
+        c.ok(False, 'die Handkamera sieht die Fläche dort, wo sie gemessen wurde', str(grund))
         return False
     planer.remove(['unbekannt'])
     scene.clear()
@@ -348,8 +354,12 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
         return False
     c.melden(griffmeldung.GEGRIFFEN, art, gewogen)
 
-    ok, text = looker.drive(TRAGEN_AM_TISCH, attached=carried, margin=abstand)
-    if not c.ok(ok, 'Tragen am Tisch', text):
+    if griffablauf.traegt_am_tisch(sc):
+        ok, text = looker.drive(TRAGEN_AM_TISCH, attached=carried, margin=abstand)
+    else:                                                       # über einer Küchenzeile hält er ihn nur höher
+        oben = (*g.position[:2], g.position[2] + griffablauf.HOCH_HALTEN)
+        ok, text = looker.run(planer.pose(oben, g.quaternion, start=planer.start(looker.joints), linear=True), attached=carried)
+    if not c.ok(ok, 'Tragen am Tisch' if griffablauf.traegt_am_tisch(sc) else 'höher über der Fläche gehalten', text):
         return False
     c.spin(1.0)
     c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')

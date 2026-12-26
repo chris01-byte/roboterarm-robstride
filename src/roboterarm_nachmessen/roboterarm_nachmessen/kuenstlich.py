@@ -37,7 +37,7 @@ class World:
         self.scene = szene.load(hub=hub)
         self.camera = tiefe.from_config(self.cfg)
         self._layers = {}
-        self.fixed = [tiefe.Box(b.name, b.center, b.size) for b in self.scene.obstacles]
+        self.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in self.scene.obstacles]
 
     def objects(self, placements):
         """placements: (kind, name, x, y, yaw[, bottom z]) -> bodies, standing on the table unless z is given.

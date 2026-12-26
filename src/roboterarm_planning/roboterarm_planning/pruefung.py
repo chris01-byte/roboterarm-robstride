@@ -242,9 +242,9 @@ def too_near(geometry, scene, joint_names, positions, margin, extra=(), skip=(),
 
 def _distance(points, body):
     """Distance of points from the surface of a scene body, m, 0 inside."""
-    p = np.abs(points - np.array(body.center, float))
     if hasattr(body, 'size'):
-        return np.linalg.norm(np.maximum(p - np.array(body.size, float) / 2, 0.0), axis=1)
+        return np.linalg.norm(np.maximum(np.abs(body.local(points)) - np.array(body.size, float) / 2, 0.0), axis=1)
+    p = np.abs(points - np.array(body.center, float))
     return np.hypot(np.maximum(np.hypot(p[:, 0], p[:, 1]) - body.radius, 0.0), np.maximum(p[:, 2] - body.height / 2, 0.0))
 
 
@@ -252,7 +252,8 @@ def _bounds(body):
     """Axis-aligned bounds of a scene body."""
     c = np.array(body.center, float)
     if hasattr(body, 'size'):
-        half = np.array(body.size, float) / 2
+        cos, sin = abs(math.cos(body.yaw)), abs(math.sin(body.yaw))
+        half = np.array([[cos, sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]]) @ np.array(body.size, float) / 2
     else:
         half = np.array([body.radius, body.radius, body.height / 2])
     return c - half, c + half
