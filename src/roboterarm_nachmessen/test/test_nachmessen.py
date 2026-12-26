@@ -149,3 +149,16 @@ def test_a_free_view_is_found_near_the_shoulder_and_far_out(world, dx, y):
     to_target = target - cam[:3, 3]
     assert np.linalg.norm(to_target) == pytest.approx(distance, abs=0.002)
     assert math.degrees(math.acos(np.clip(cam[:3, 2] @ to_target / np.linalg.norm(to_target), -1, 1))) < 0.5
+
+
+def test_a_large_plate_is_not_taken_for_the_table(world):
+    """Der Teller füllt den größten Teil des Bilds und ist 17 mm hoch. Die Höhe des Tischs ist vorher auf 1 cm bekannt."""
+    x, y = spot(world)
+    oben = world.scene.table_top_z
+    teller = tiefe.Cylinder('teller', x + 0.02, y, oben, 0.14, 0.017)
+    _, pts, _ = world.view(look(world, x + 0.02, y, distance=0.15, down=85), [teller], np.random.default_rng(2))
+    wide, near = messen.table_plane(pts), messen.table_plane(pts, oben + 0.004)
+    assert wide[1] == pytest.approx(oben + 0.017, abs=0.002)
+    assert near[1] == pytest.approx(oben, abs=0.002)
+    # Liegt der Tisch wirklich woanders, wird er auch dort gefunden
+    assert messen.table_plane(pts[pts[:, 2] < oben + 0.008], oben - 0.03)[1] == pytest.approx(oben, abs=0.002)

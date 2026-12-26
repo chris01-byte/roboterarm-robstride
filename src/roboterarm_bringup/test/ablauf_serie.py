@@ -181,7 +181,7 @@ def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
     fall('nicht_gefunden', 'an der gemeldeten Stelle steht nichts', 'dose', voll, leer, None,
          lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith('umgesehen und gefunden'))
     fall('nicht_erreichbar', 'der Gegenstand steht zu weit hinten', 'dose', UNERREICHBAR, ort(UNERREICHBAR), None,
-         lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith(('umgesehen', 'den Weg', 'Griff geplant')))
+         lambda r, e: r is False and e['gruende'] and e['gruende'][0].startswith(('umgesehen', 'den Weg zu einem Griff')))
     for art in ('becher', 'schachtel'):
         fall('verloren', f'{art} rutscht nach dem Anheben heraus', art, PLAETZE[6], ort(PLAETZE[6]), 'verloren',
              lambda r, e: r == 'verloren' and not e['gruende'])

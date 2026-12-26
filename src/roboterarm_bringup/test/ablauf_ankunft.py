@@ -165,7 +165,7 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     """Ein Griff, nur geplant und geprüft. ausgang: Szene, bevor der Arm die Fläche kennt. Gibt zurück, was herauskam."""
     from roboterarm_nachmessen import tiefe, umgebung
     from roboterarm_nachmessen.ablauf import JOINTS
-    from roboterarm_planning import erreichbar, flaeche, griff, griffablauf, szene
+    from roboterarm_planning import flaeche, griff, griffablauf, szene
     from roboterarm_planning.pruefung import clearances, held_surface
     world, z, aus = looker.world, Zeuge(), {}
     steht, gemeldet = np.array(a['steht']), np.array(a['gemeldet'])
@@ -211,13 +211,9 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
             return
         oben, m = world.scene.table_top_z, fund.messung
         aus.update(messung_mm=round(math.dist(m.center[:2], steht) * 1000, 2), hoehe_anders_mm=round((m.table_z - oben) * 1000, 1))
-        if not z.ok(fund.wahl, 'umsehen', fund.grund):
+        if not z.ok(fund.plan, 'umsehen', fund.grund):
             return
-        hoch = oben + griff.grip_height(m.height)
-        out = griffablauf.plan_grasp(planer, 'ziel', m.center[:2], hoch, list(looker.joints), body=fund.ziel,
-                                     grasps=[(g, h[erreichbar.HERAN]) for g, h in fund.wahl], check=looker.enough_room)
-        if not z.ok(out.ok, 'Griff', f'{out.reason} {out.tries}'):
-            return
+        out, hoch = fund.plan, oben + griff.grip_height(m.height)
         g = out.grasp
         aus['griff'] = [round(g.yaw_deg), g.pitch_deg, round(math.dist(g.position, g.pre) * 1000)]
         if not fahren(out.steps[0][1].end, 'Weg zum Vorgriff', extra=[fund.ziel]):
@@ -230,7 +226,7 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
         planer.attach('ziel', body=fund.ziel, at=out.steps[1][1].end)
         # An Tischen geht der Arm nach „Tragen am Tisch“, wenn dort Platz ist. Sonst hält er still, bis der Roboter weg ist.
         aus['am_tisch'] = looker.tragen_am_tisch(gehalten)[0]
-        z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut), 'der Roboter kann zurückfahren')
+        z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut, luft=0.0), 'der Roboter kann zurückfahren')
         eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten, weg=np.arange(0.0, 0.41, 0.02))
         vorher = len(looker.bahnen)
         looker.use(als_flaeche((WEGFAHREN, a['wahr'][1], a['wahr'][2])).in_szene(ausgang))

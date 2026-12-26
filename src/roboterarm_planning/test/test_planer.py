@@ -9,7 +9,7 @@ pytest.importorskip('moveit_msgs')
 
 from moveit_msgs.msg import CollisionObject, MoveItErrorCodes  # noqa: E402
 
-from roboterarm_planning import planer, szene  # noqa: E402
+from roboterarm_planning import griff, griffablauf, karte, planer, szene  # noqa: E402
 
 TISCH = szene.Box('tisch', (0.5, 0.0, -0.4), (0.5, 1.2, 0.04))
 
@@ -119,3 +119,25 @@ def test_ein_gedrehter_quader_kommt_gedreht_bei_moveit_an():
     assert (lage.position.x, lage.position.y, lage.position.z) == (0.7, 0.1, -0.5)
     gerade = planer.collision_object(TISCH).primitive_poses[0].orientation
     assert (gerade.x, gerade.y, gerade.z, gerade.w) == (0.0, 0.0, 0.0, 1.0)
+
+
+def test_die_karte_ist_fuer_moveit_ein_koerper_aus_vielen_quadern():
+    k = karte.Karte(szene.load())
+    k.zustand[:, :60] = karte.FREI
+    k.zustand[10:14, 20:24, 0:15] = karte.BELEGT
+    k._quader = None
+    obj = planer.collision_object(k)
+    assert obj.id == 'karte' and len(obj.primitives) == len(obj.primitive_poses) == len(k.quader()) > 5
+    genommen = sum(np.prod(p.dimensions) for p in obj.primitives[:-4])
+    assert genommen == pytest.approx(k.gesperrt().sum() * karte.ZELLE ** 3)
+
+
+def test_ein_griff_mit_bekannten_winkeln_wird_nur_von_dort_aus_versucht():
+    """Zu jeder anderen Lösung desselben Griffs gehört ein anderer Weg, und den hat die Kamera nicht gesehen."""
+    gefragt = []
+    p = SimpleNamespace(ik_solution=lambda pos, quat, seed=None, avoid_collisions=True: gefragt.append((pos, tuple(seed))))
+    a, b = griff.candidates((0.4, 0.0), -0.2)[:2]
+    out = griffablauf.plan_grasp(p, 'ziel', (0.4, 0.0), -0.2, [0.0] * 6, grasps=[(a, np.arange(6.0)), b])
+    assert not out.ok
+    assert gefragt[0] == (a.position, tuple(np.arange(6.0)))
+    assert [g[0] for g in gefragt[1:]] == [b.position] * len(griffablauf.SEEDS)

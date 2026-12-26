@@ -1,6 +1,6 @@
 """Karte der Umgebung über einer Fläche: Was die Handkamera frei gesehen hat, ist frei. Alles andere gilt als belegt.
 
-Ohne ROS. Der Raum hinter der Vorderkante ist in Zellen von 1 cm geteilt. Am Anfang sind alle gesperrt. Jedes Tiefenbild
+Ohne ROS. Der Raum hinter der Vorderkante ist in Zellen von 5 mm geteilt. Am Anfang sind alle gesperrt. Jedes Tiefenbild
 macht die Zellen frei, durch die die Kamera hindurchgesehen hat, und merkt sich, wo sie etwas getroffen hat. So braucht der
 Arm nicht zu wissen, was da steht: Vase, Hängeschrank und die Wände eines Fachs sind dasselbe, nämlich nicht frei. Auch der
 Schatten hinter einem Gegenstand bleibt gesperrt, bis ein anderer Blick ihn zeigt.
@@ -14,19 +14,23 @@ from scipy import ndimage
 
 from .szene import Box
 
-ZELLE = 0.01                    # m
-TIEF, HOCH = 0.50, 0.75         # m hinter der Kante und über der Fläche: So groß ist der Raum, in dem der Arm arbeitet.
-SEITE = -0.65, 0.55             # m neben der Schulter, außen und zur Robotermitte
+# m. Mit 1 cm hielt der Arm überall gut 3 cm Abstand und fand zwischen eng stehenden Dingen 5 von 12 möglichen Griffen nicht.
+ZELLE = 0.005
+TIEF, HOCH = 0.42, 0.50         # m hinter der Kante und über der Fläche: So groß ist der Raum, in dem der Arm arbeitet.
+SEITE = -0.60, 0.40             # m neben der Schulter, außen und zur Robotermitte
 NIEDRIG = 0.03                  # m: Wo die Platte selbst zu sehen ist, steht darauf nichts. So weit darüber gilt das.
 PLATTE = 0.006                  # m, darunter gehört ein Punkt zur Fläche. Weiter weg mehr, siehe rauschen
 TREFFER, BEDECKT = 3, 0.10      # Bildpunkte in einer Zelle, und so viel ihrer Fläche müssen sie bedecken: Dann ist dort etwas.
 SCHARF = 0.7                    # ein Blick aus weniger als dem 0,7-fachen Abstand zählt mehr als der alte
 HALB = 0.87                     # halbe Raumdiagonale einer Zelle, in Zellen
-FENSTER = (3, 5, 9, 15, 21, 31, 45, 65, 95)     # Bildpunkte, so groß erscheint eine Zelle, je näher, desto größer
-LUECKE = 5                      # Bildpunkte: Schmalere Lücken an Kanten werden gefüllt. Wie breit sie wirklich sind, zeigt A8.
+FENSTER = (3, 5, 7, 9, 13, 17, 23, 31, 45, 65)  # Bildpunkte, so groß erscheint eine Zelle, je näher, desto größer
+# An Kanten fehlen einer Stereokamera immer Werte. Lücken bis 4 Bildpunkte werden gefüllt, breitere bis 12 nur, wenn das dort,
+# wo sie sind, höchstens LUECKE m sind. Wie breit sie bei der echten Kamera sind, zeigt A8.
+LUECKEN, LUECKE = (5, 7, 9, 11, 13), 0.006
 MITTELN = 4                     # Mehr Bilder machen das Rauschen nicht kleiner, der Rest ist in jedem Bild derselbe.
 GEHOERT_DAZU, SCHATTEN = 0.010, 0.025       # m um einen vermessenen Gegenstand, siehe ohne
-INSEL = 100                     # Zellen: Bis zu dieser Größe gilt „nichts schwebt“, siehe _inseln
+INSEL = 1e-4                    # m³, 100 Zellen von 1 cm: Bis zu dieser Größe gilt „nichts schwebt“, siehe _inseln
+VOR = 0.01                      # m vor der Kante: Was so nah davor ist, zählt zur vordersten Schicht
 AUSSEN = 1.5                    # m, so weit reicht die Sperre um die Karte herum
 UNBEKANNT, FREI, BELEGT = 0, 1, 2
 
@@ -49,13 +53,15 @@ class Karte:
         self.zustand = np.zeros(self.form, np.uint8)
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
         self.bilder = 0
-        self._weg = self._quader = None                             # gemerkt, bis sich die Karte ändert
+        self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
 
     # ---- Bilder eintragen --------------------------------------------------------------------------------------------
 
     def mitten(self):
-        """Mitte jeder Zelle im Rahmen des Arms, (n, 3)."""
-        return self.ort(np.stack(np.unravel_index(np.arange(self.zustand.size), self.form), axis=1))
+        """Mitte jeder Zelle im Rahmen des Arms, (n, 3). Sie ändert sich nie, also nur einmal gerechnet."""
+        if self._mitten is None:
+            self._mitten = self.ort(np.stack(np.unravel_index(np.arange(self.zustand.size), self.form), axis=1))
+        return self._mitten
 
     def ort(self, nummer):
         """Mitte der Zellen mit diesen Nummern (n, 3) im Rahmen des Arms."""
@@ -80,11 +86,11 @@ class Karte:
         weit = bild.ravel()[gueltig]
         treffer, platte, platte_weit = self._treffer(punkte[gueltig], weit, self._streuung(kamera, weit, bilder),
                                                      (weit / (kamera.fx * ZELLE)) ** 2)
-        frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, _luecken_fuellen(bild), bilder)
+        frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, _luecken_fuellen(bild, kamera.fx), bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
         unten = round(NIEDRIG / ZELLE)
-        daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)))
+        daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)), iterations=round(0.01 / ZELLE))
         frei[:, :, :unten] |= (platte & ~daneben)[:, :, None]
         entfernung[:, :, :unten] = np.minimum(entfernung[:, :, :unten], platte_weit[:, :, None])
         naeher = entfernung < SCHARF * self.abstand
@@ -109,10 +115,15 @@ class Karte:
 
         Es bleibt gesperrt, wenn es an die Fläche, an etwas Belegtes oder an den Rand der Karte stößt, außer nach vorn, wo
         der Roboter steht.
+
+        Die vorderste Schicht liegt auf der gemessenen Kante, und die stimmt nur auf 1 cm. Dort sieht die Kamera manchmal schon
+        am Tisch vorbei auf den fernen Boden. Frei ist sie, wo es die Schicht dahinter ist: Durch sie hindurch sah die Kamera.
         """
+        for i in range(round(VOR / ZELLE) - 1, -1, -1):
+            self.zustand[i][(self.zustand[i] == UNBEKANNT) & (self.zustand[i + 1] == FREI)] = FREI
         teile, anzahl = ndimage.label(self.zustand != FREI, np.ones((3, 3, 3)))
         groesse = np.bincount(teile.ravel(), minlength=anzahl + 1)
-        fest = groesse > INSEL
+        fest = groesse * ZELLE ** 3 > INSEL
         fest[np.unique(teile[self.zustand == BELEGT])] = True
         for rand in (teile[-1], teile[:, 0], teile[:, -1], teile[:, :, 0], teile[:, :, -1]):
             fest[np.unique(rand)] = True
@@ -183,7 +194,7 @@ class Karte:
         Punkte vor der Kante und unter der Fläche zählen nicht, bis auf 1 cm vor ihr: Der gehört zur vordersten Schicht.
         """
         p = self.lokal(punkte)
-        hier = p[(p[:, 0] > -ZELLE) & (p[:, 2] >= 0)]
+        hier = p[(p[:, 0] > -VOR) & (p[:, 2] >= 0)]
         nummer = np.floor(hier / ZELLE).astype(int)
         nummer[:, 0] = np.maximum(nummer[:, 0], 0)
         drin = np.all((nummer >= 0) & (nummer < self.form), axis=1)
@@ -194,10 +205,15 @@ class Karte:
         maske = np.zeros(self.form, bool)
         maske[tuple(nummern.T)] = True
         if luft > 0 and len(nummern):
-            lo, hi = np.maximum(nummern.min(0) - 3, 0), nummern.max(0) + 4              # nur dort rechnen, wo etwas ist
+            rand = math.ceil(luft / ZELLE) + 2                                          # nur dort rechnen, wo etwas ist
+            lo, hi = np.maximum(nummern.min(0) - rand, 0), nummern.max(0) + rand + 1
             teil = tuple(slice(a, b) for a, b in zip(lo, hi))
             maske[teil] = ndimage.distance_transform_edt(~maske[teil]) * ZELLE - ZELLE / 2 <= luft
         return maske
+
+    def nur_belegtes(self):
+        """Als wäre alles frei, was niemand gesehen hat. Nur zum Aussortieren von Griffen, nie zum Fahren."""
+        return self.kopie(self.zustand == BELEGT)
 
     def ohne(self, koerper):
         """Ohne einen Gegenstand, den der Arm vermessen hat und einzeln berücksichtigt, etwa den, den er greift.
@@ -253,7 +269,7 @@ class Karte:
         """Das Gesperrte als möglichst wenige Quader für MoveIt und die Sperre rundherum. Einige tausend plant es in 1 s."""
         if self._quader is not None:
             return self._quader
-        teile = [(np.array(lo) * ZELLE, np.array(hi) * ZELLE) for lo, hi in zusammenfassen(self.gesperrt())]
+        teile = [(lo * ZELLE, hi * ZELLE) for lo, hi in zip(*zusammenfassen(self.gesperrt()))]
         x, y, z = (v * ZELLE for v in self.form)
         a = AUSSEN
         teile += [(np.array(lo), np.array(hi)) for lo, hi in (((x, -a, 0), (x + a, y + a, z + a)), ((0, -a, 0), (x, 0, z + a)),
@@ -263,34 +279,41 @@ class Karte:
         return self._quader
 
 
-def _luecken_fuellen(bild):
-    """Schmale Lücken bekommen den kleinsten Wert ringsum, größere Löcher bleiben unbekannt (0).
+def _luecken_fuellen(bild, fx):
+    """Schmale Lücken bekommen den kleinsten Wert ringsum, größere Löcher bleiben unbekannt (0). fx: Brennweite, Bildpunkte.
 
     An jeder Kante eines Gegenstands fehlen einer Stereokamera ein paar Bildpunkte. Dort liegt entweder der Gegenstand oder
     das dahinter. Gerechnet wird mit dem Näheren, deshalb reicht der Blick zu den Nachbarn über die ganze Lücke.
     """
-    da = bild > 0
-    schmal = ndimage.binary_closing(np.pad(da, LUECKE), np.ones((LUECKE, LUECKE)))[LUECKE:-LUECKE, LUECKE:-LUECKE] & ~da
-    ringsum = ndimage.minimum_filter(np.where(da, bild, np.inf), 2 * LUECKE - 1, mode='nearest')
-    return np.where(schmal, ringsum, bild)
+    da, out = bild > 0, bild.copy()
+    fern = np.where(da, bild, np.inf)
+    for breit in LUECKEN:
+        schmal = ndimage.binary_closing(np.pad(da, breit), np.ones((breit, breit)))[breit:-breit, breit:-breit] & (out <= 0)
+        if schmal.any():
+            ringsum = ndimage.minimum_filter(fern, 2 * breit - 1, mode='nearest')
+            hier = schmal & ((breit == LUECKEN[0]) | (ringsum * (breit - 1) / fx <= LUECKE))
+            out[hier] = ringsum[hier]
+    return out
 
 
 def zusammenfassen(voll):
-    """Deckt alle gesetzten Zellen mit Quadern ab, keine Zelle doppelt: [(von, bis)], bis ausgeschlossen."""
-    offen, teile = voll.copy(), []
-    nx, ny, nz = voll.shape
-    for x, y, z in np.argwhere(voll):
-        if not offen[x, y, z]:
-            continue
-        z1 = z + 1
-        while z1 < nz and offen[x, y, z1]:
-            z1 += 1
-        y1 = y + 1
-        while y1 < ny and offen[x, y1, z:z1].all():
-            y1 += 1
-        x1 = x + 1
-        while x1 < nx and offen[x1, y:y1, z:z1].all():
-            x1 += 1
-        offen[x:x1, y:y1, z:z1] = False
-        teile.append(((x, y, z), (x1, y1, z1)))
-    return teile
+    """Deckt alle gesetzten Zellen mit Quadern ab, keine Zelle doppelt: (von, bis), je (n, 3), bis ausgeschlossen.
+
+    Erst Säulen übereinanderliegender Zellen, dann gleiche Säulen nebeneinander, dann gleiche Scheiben hintereinander.
+    """
+    rand = np.diff(np.pad(voll, ((0, 0), (0, 0), (1, 1))).astype(np.int8), axis=2)
+    (x, y, z0), z1 = np.nonzero(rand == 1), np.nonzero(rand == -1)[2]
+    x, z0, z1, y0, y1 = _verbinden((x, z0, z1), y, y + 1)
+    y0, y1, z0, z1, x0, x1 = _verbinden((y0, y1, z0, z1), x, x + 1)
+    return np.stack([x0, y0, z0], axis=1), np.stack([x1, y1, z1], axis=1)
+
+
+def _verbinden(gleich, von, bis):
+    """Verbindet Abschnitte, die aneinanderstoßen und in allen Spalten von gleich übereinstimmen."""
+    reihe = np.lexsort((von, *gleich))
+    gleich, von, bis = [g[reihe] for g in gleich], von[reihe], bis[reihe]
+    neu = np.ones(len(von), bool)
+    neu[1:] = (von[1:] != bis[:-1]) | np.any([g[1:] != g[:-1] for g in gleich], axis=0)
+    erste = np.flatnonzero(neu)
+    letzte = np.append(erste[1:], len(von)) - 1
+    return (*(g[erste] for g in gleich), von[erste], bis[letzte])

@@ -140,15 +140,6 @@ def test_too_close_or_too_far_from_the_edge(scene, abstand):
         Flaeche(abstand, 0.0, 0.75, GENAU).in_szene(scene)
 
 
-def test_until_the_camera_has_seen_it_the_surface_counts_as_higher(scene):
-    neu = Flaeche(0.28, math.radians(3), 0.78, GENAU).in_szene(scene)
-    block, hoeher = tisch(neu), flaeche.vorsicht(neu)
-    assert hoeher.name == 'vorsicht' and (hoeher.yaw, hoeher.size[:2], hoeher.center[:2]) == (block.yaw, block.size[:2], block.center[:2])
-    assert hoeher.center[2] + hoeher.size[2] / 2 == pytest.approx(neu.table_top_z + 0.020)
-    assert hoeher.center[2] - hoeher.size[2] / 2 == pytest.approx(neu.floor_z)
-    assert flaeche.UNGEWISS > flaeche.KAMERA, 'mehr, als die Handkamera durchgehen lässt'
-
-
 def test_the_hand_camera_has_the_last_word(scene):
     neu = Flaeche(0.28, 0.0, 0.78, GENAU).in_szene(scene)
     flaeche.kamera_stimmt(neu, neu.table_top_z + 0.009)

@@ -9,13 +9,17 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | Pfad | Inhalt |
 | --- | --- |
 | `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
+| `config/blicke.txt` | Vorrat an 5700 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
 | `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Oberseite vermessen |
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
-| `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar |
-| `roboterarm_nachmessen/ablauf.py` | Mit ROS: Blickstellung anfahren, Tiefenbilder holen, messen. `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
+| `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
+| `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
+| `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
+| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 19 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_nachmessen.py` | 20 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 30 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -36,6 +40,38 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung.
 
 Über einer Küchenzeile steht die Schulter kaum höher als der Gegenstand. Dann bleiben nur flachere Blicke, 40 oder 30° abwärts, sie kommen in `blick.py` zuletzt an die Reihe. An 36 gewürfelten Stellen zwischen 0,80 und 0,95 m Höhe fand die Kamera den Gegenstand immer, nach dem zweiten Blick höchstens 1,1 mm daneben, und die Fläche auf 1,8 mm (26.12.2026).
+
+## Umsehen
+
+Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand steht. Was sonst dort ist, sagt ihm niemand: Vasen, Flaschen, eine Wand, ein Hängeschrank. Deshalb gilt hinter der Kante **alles als gesperrt, bis die Handkamera dort freien Raum gesehen hat** ([`karte.py`](../roboterarm_planning/roboterarm_planning/karte.py)). Kein Hindernis ist ein Sonderfall, und an jeder Fläche läuft dasselbe:
+
+1. **Überblick.** Der erste Blick geht nur von vor der Kante, denn dahinter kennt der Arm noch nichts. Dabei prüft er auch, ob die Fläche so hoch liegt wie gemessen.
+2. **Messen.** Den Gegenstand vermisst er aus der Nähe, und nur, wenn er ganz zu sehen ist. Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit.
+3. **Nachsehen, wo er hin will.** Er sucht Griffe, als wäre alles Ungesehene frei. Dann sieht er dorthin, wo er für den besten hindurch müsste: heran, anheben und mit stillem Arm gerade zurück, wenn der Roboter wegfährt.
+4. **Planen.** Ist auf diesem Weg nichts mehr unbekannt, plant MoveIt ihn. Lehnt es ab, sucht der Arm nach einem anderen Griff.
+
+Nach höchstens sechs Blicken ist Schluss. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
+
+**Die Karte** hat Zellen von 5 mm, 42 cm tief, 1 m breit und 50 cm hoch. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
+
+| Fall | Regel | Warum |
+| --- | --- | --- |
+| Die Kamera sah durch eine Zelle hindurch | frei | Dahinter war etwas zu messen, also ist davor nichts |
+| Etwas getroffen | belegt | Bleibt es auch bei Zweifel, bis ein deutlich näherer Blick anderes zeigt |
+| Kein Messwert dahinter | gesperrt | Weiter als 1 m misst die Gemini laut Hersteller nicht. Glas gibt auch keinen Wert |
+| Schmale Lücken an Kanten, bis 6 mm | zählen wie das Nächste daneben | Die hat jede Stereokamera. Wie breit sie wirklich sind, zeigt A8 |
+| Schatten hinter dem Gegenstand, bis 25 mm | zählt nicht | Er selbst verdeckt den Blick, und die Finger gehen neben ihm vorbei |
+| Kleine ungesehene Inseln mitten im Freien | frei | Was dort wäre, müsste schweben |
+
+**Die Karte gilt nur, solange der Roboter steht** und niemand etwas verrückt. Nach jeder Fahrt beginnt sie neu.
+
+**Was sie nicht kann:**
+
+- **Glas und Spiegelndes** sieht eine Stereokamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, gilt es als frei. Das muss A8 mit echten Gläsern klären; helfen kann die OAK, die sie im Farbbild erkennt.
+- **Vor der Kante** nimmt der Arm an, dass neben dem Roboter Platz ist, siehe [Vertrag](../../contracts/flaeche.md).
+- **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
+
+Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Haltungen, in denen er sich selbst im Bild hätte, sind nicht darin.
 
 ## Wie der Arm fährt
 

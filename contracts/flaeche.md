@@ -22,7 +22,7 @@ Keine Nachricht heißt: keine brauchbare Kante. Der Arm hört nur zu, während e
 2. **Ohne gute Messung keine Bewegung.** Der Arm bleibt hängen und sagt den Grund: keine Messung, sie schwankt, unmögliche Höhe, zu schief, zu nah, zu ungenau.
 3. **Reserve.** Für die Planung rückt die Kante um die doppelte Ungenauigkeit zum Arm, mindestens 10 mm. Dazu kommen die 10 mm Luft jeder freien Fahrt.
 4. **Was niemand gemessen hat, gilt als belegt.** Unter der Fläche ist bis zum Boden alles zu, ob Unterschrank, Schublade oder Stuhl. Nach hinten und zur Seite gilt sie als groß.
-5. **Die Handkamera prüft nach.** Beim ersten Blick sieht sie die Fläche selbst. Liegt sie mehr als 10 mm höher oder tiefer als gemessen, bleibt der Arm stehen. Bis dahin nimmt er sie 2 cm höher an, falls vorn ein Tablett liegt.
+5. **Die Handkamera prüft nach.** Beim ersten Blick sieht sie die Fläche selbst. Liegt sie mehr als 10 mm höher oder tiefer als gemessen, bleibt der Arm stehen. Bis dahin ist er noch ganz vor der Kante, ein Fehler in der Höhe schadet also nicht.
 6. Fährt der Roboter, gilt die Messung nicht mehr.
 
 | Grenze | Wert |
@@ -36,6 +36,7 @@ Geschrieben in [`flaeche.py`](../src/roboterarm_planning/roboterarm_planning/fla
 
 ## Was damit noch fehlt
 
-- **Andere Dinge** auf der Fläche, Hängeschränke darüber und die Wände eines Fachs kennt der Arm damit nicht. Dafür braucht er eine Karte aus seinen eigenen Bildern, das ist der nächste Schritt.
+- **Andere Dinge** auf der Fläche, Hängeschränke darüber und Schränke daneben sagt ihm niemand. Er sieht sie selbst ([Umsehen](../src/roboterarm_nachmessen/README.md#umsehen)).
+- **Neben dem Roboter, vor der Kante,** nimmt der Arm an, dass Platz ist. Er schwenkt dort bis 45 cm nach außen. Steht der Roboter in einer Ecke, neben einer Wand oder einem Kühlschrank, der vorsteht, muss er das dem Arm noch sagen können.
 - **Flächen über 0,94 m** sieht der L2 des HomeMy nicht mehr von oben. Dort muss die Handkamera messen.
 - **Am Amadeus** ist offen, welcher Sensor die Kante misst.

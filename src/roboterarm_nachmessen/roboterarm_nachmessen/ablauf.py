@@ -14,7 +14,7 @@ import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning import gewicht, griffablauf, karte, szene
+from roboterarm_planning import erreichbar, gewicht, griffablauf, karte, szene
 from roboterarm_planning.pruefung import check_path, clearances, too_near
 
 from . import blick, messen, umsehen
@@ -62,12 +62,16 @@ class Looker:
         if hatte_karte and not any(b.name == karte.Karte.name for b in self.tables):
             self.planer.remove([karte.Karte.name])
 
-    def umsehen(self, hint, kind):
-        """Look around until the way to a grasp of the object at hint (x, y) is known, and measure it: umsehen.Fund.
+    def umsehen(self, hint, kind, lift=None):
+        """Look around until a grasp of the object at hint (x, y) is planned over ground the camera has seen: umsehen.Fund.
 
-        Afterwards the scene holds the map of what the camera saw. With a grasp the object itself is not part of it but
-        stands there as body ziel, so MoveIt and the own check know it alone. The map holds as long as the robot stands
-        still and nobody moves anything. After a drive of the robot it starts anew: call use() and umsehen() again.
+        lift: how far the arm lifts the object at first, for example to weigh it, m. None: as far as it holds it afterwards.
+        The planned steps are in found.plan (griffablauf.Outcome), nothing of them is driven yet. The scene then holds the
+        map of what the camera saw. The object itself is not part of it but stands there as body ziel. Without a grasp
+        found.grund says why, and found.meldung what to tell the person.
+
+        The map holds as long as the robot stands still and nobody moves anything. After a drive of the robot it starts
+        anew: call use() and umsehen() again.
         """
         if self.umsicht is None:
             self.umsicht = umsehen.Umsicht(self.world)
@@ -76,10 +80,25 @@ class Looker:
         def drive(q, mapped):
             self.use(mapped)
             return self.drive(q, tries=BLICK)[0]
-        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures)
-        self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
-        if found.wahl:
+
+        def plan(found):
+            self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
             self.planer.add([found.ziel])
+            grasps, hold = [], {}
+            for g, joints in found.wahl:
+                first = g if lift is None else replace(g, lift=(*g.position[:2], g.position[2] + lift))
+                grasps.append((first, joints[erreichbar.HERAN]))
+                hold[id(first)] = g.lift
+            center = found.messung.center[:2]
+            out = griffablauf.plan_grasp(self.planer, 'ziel', center, found.wahl[0][0].position[2], self.planer.start(self.joints),
+                                         body=found.ziel, grasps=grasps, check=self.enough_room)
+            if not out.ok:
+                self.planer.remove(['ziel'])
+                return None
+            found.halten = hold[id(out.grasp)]
+            return out
+        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan)
+        self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
         return found
 
     def tragen_am_tisch(self, attached, margin=ABSTAND):
@@ -105,8 +124,9 @@ class Looker:
         depths = [depth_of(m) for m in self._fresh(frames)]
         if not depths:
             raise RuntimeError('kein Tiefenbild nach dem Halt')
-        seen = np.sum([d > 0 for d in depths], axis=0) * 2 > len(depths)
-        depth = np.where(seen, np.nanmedian(np.where(np.stack(depths) > 0, depths, np.nan), axis=0), 0.0)
+        depths = np.stack(depths)
+        seen = (depths > 0).sum(axis=0) * 2 > len(depths)               # a pixel counts if most images have a value there
+        depth = np.nanmedian(np.where(~seen, 0.0, np.where(depths > 0, depths, np.nan)), axis=0)
         return (self.world.arm.camera(self.joints), depth, len(depths),
                 self.world.gripper_filter(self.world.arm.link6(self.joints)))
 
@@ -183,12 +203,12 @@ class Looker:
     def enough_room(self, step, result, margin=ABSTAND):
         """check for plan_grasp: Does the arm keep margin from table and robot body, start and end included?
 
-        Of the way to the pre-grasp only its end counts, because drive() plans that way itself. To the map half a cell
-        less will do: umsehen.py looked for the grasp with the full margin, and MoveIt's angles differ by a hair, which
-        can put a point into the next cell.
+        Of the way to the pre-grasp only its end counts, because drive() plans that way itself. To the map it only has to
+        stay out of every blocked cell: umsehen.py looked for the grasp with margin, more to what it saw than to what it
+        did not see, and MoveIt's angles differ by a hair, which can put a point into the next cell.
         """
         poses = [result.end] if step == 'Vorgriff' else result.positions
-        return not any(distance < margin - (karte.ZELLE / 2 if body == karte.Karte.name else 0.0) for q in poses for (_, body), distance
+        return not any(distance < (karte.ZELLE / 2 if body == karte.Karte.name else margin) for q in poses for (_, body), distance
                        in clearances(self.world.geometry, self.world.scene, JOINTS, q, margin, skip=self.skip).items())
 
     def run(self, result, extra=(), skip=(), attached=()):

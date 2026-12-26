@@ -2,15 +2,17 @@
 
 Braucht die ROS-Nachrichten, aber keinen laufenden Knoten: Planung und Abstände stellt der Test selbst.
 """
+from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 pytest.importorskip('rclpy')
 pytest.importorskip('moveit_msgs')
 
 from roboterarm_nachmessen import ablauf  # noqa: E402
-from roboterarm_planning import szene  # noqa: E402
+from roboterarm_planning import erreichbar, griff, griffablauf, karte, szene  # noqa: E402
 
 NAH, FREI = [[0.1] * 6, [0.5] * 6], [[0.2] * 6, [0.5] * 6]
 TISCH, BODEN = szene.Box('tisch', (0.5, 0.0, -0.4), (0.5, 1.2, 0.04)), szene.Box('boden', (0.0, 0.0, -1.0), (3.0, 3.0, 0.01))
@@ -104,3 +106,94 @@ def test_mit_der_gemessenen_flaeche_plant_und_prueft_er_ab_sofort(looker):
     joints = looker.planer.joints
     looker.planer.joints = lambda q, extra=(), **k: dicker.extend(extra) or joints(q, extra=extra, **k)
     assert looker.drive([0.5] * 6)[0] and dicker == [szene.grown(hoch, ablauf.ABSTAND)]
+
+
+@pytest.fixture
+def mit_karte(looker):
+    """Derselbe Looker vor dem Tisch der Prüfszene. bekommen, entfernt: was MoveIt in die Szene gestellt oder genommen wurde."""
+    looker.bekommen, looker.entfernt = [], []
+    looker.planer.add = lambda bodies: looker.bekommen.append([b.name for b in bodies])
+    looker.planer.remove = lambda names: looker.entfernt.extend(names)
+    looker.leer = szene.load()
+    looker.karte = karte.Karte(looker.leer)
+    looker.use(replace(looker.leer, obstacles=looker.leer.obstacles + (looker.karte,)))
+    return looker
+
+
+def test_die_karte_wird_mit_abstand_geplant_und_geht_mit_der_flaeche(mit_karte):
+    assert mit_karte.bekommen == [['tisch', 'karte']] and ('arm_base_link', 'karte') in mit_karte.skip
+    mit_karte.bahnen = [bahn(FREI)]
+    assert mit_karte.drive([0.5] * 6)[0]
+    assert mit_karte.gefragt == [['luft_tisch', 'luft_karte']]
+    assert [b.name for b in mit_karte.ohne_karte().obstacles] == [b.name for b in mit_karte.leer.obstacles]
+    mit_karte.use(mit_karte.leer)                                       # der Roboter steht woanders
+    assert mit_karte.entfernt == ['karte'] and mit_karte.bekommen[-1] == ['tisch']
+
+
+def test_beim_griff_darf_der_arm_nur_in_keine_gesperrte_zelle(looker, monkeypatch):
+    """Den Abstand prüft schon umsehen.py. MoveIts Winkel weichen um ein Haar ab, ein Punkt kann in die Nachbarzelle rutschen."""
+    halb = karte.ZELLE / 2
+    for koerper, weit, geht in (('karte', halb, True), ('karte', 0.0, False), ('tisch', 0.009, False), ('tisch', 0.010, True)):
+        monkeypatch.setattr(ablauf, 'clearances', lambda *a, **k: {('arm_link6', koerper): weit})
+        assert looker.enough_room('Anfahrt', bahn(FREI)) is geht, (koerper, weit)
+
+
+def test_nach_tragen_am_tisch_nur_wenn_dort_platz_ist(mit_karte):
+    haut = np.zeros((1, 3))
+    gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
+    platz, gefragt = [False], []
+    mit_karte.umsicht = SimpleNamespace(kommt_zurueck=lambda k, q, ding: gefragt.append((k, q, ding)) or platz[0])
+    ok, text = mit_karte.tragen_am_tisch(gehalten)
+    assert not ok and 'steht etwas' in text and mit_karte.gefahren == []
+    assert gefragt[0][0] is mit_karte.karte and gefragt[0][1] is griffablauf.TRAGEN_AM_TISCH and gefragt[0][2] is haut
+    platz[0] = True
+    mit_karte.bahnen = [bahn(FREI)]
+    assert mit_karte.tragen_am_tisch(gehalten)[0] and len(mit_karte.gefahren) == 1
+    hoch = replace(mit_karte.world.scene, table_top_z=griffablauf.AM_TISCH_BIS + 0.05)
+    mit_karte.use(hoch)
+    assert mit_karte.tragen_am_tisch(gehalten) == (False, 'die Fläche ist zu hoch dafür')
+
+
+@pytest.mark.parametrize('geplant', [True, False])
+def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln(mit_karte, monkeypatch, geplant):
+    neu, g = karte.Karte(mit_karte.leer), griff.candidates((0.4, 0.0), -0.2, 0.08)[0]
+    winkel = [np.full(6, float(i)) for i in range(erreichbar.HERAN + 3)]
+    fund = SimpleNamespace(karte=neu, ziel=DOSE, wahl=[(g, winkel)], messung=SimpleNamespace(center=np.array([0.4, 0.0, -0.26])))
+    versucht = []
+
+    def plan_grasp(planer, name, center, hoehe, start, check=None, body=None, grasps=None):
+        versucht.append((name, hoehe, check, body, grasps))
+        return SimpleNamespace(ok=geplant, grasp=grasps[0][0])
+
+    def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen):
+        assert all(b.name != 'karte' for b in scene.obstacles) and (ort, art) == ((0.4, 0.0), 'dose')
+        mit_karte.bahnen = [bahn(FREI)]
+        assert fahren([0.5] * 6, mit_karte.world.scene) and len(mit_karte.gefragt[-1]) == 2
+        fund.plan = planen(fund)
+        return fund
+    monkeypatch.setattr(ablauf.umsehen, 'Umsicht', lambda world: 'Vorrat')
+    monkeypatch.setattr(ablauf.umsehen, 'erkunden', erkunden)
+    monkeypatch.setattr(ablauf.griffablauf, 'plan_grasp', plan_grasp)
+    assert mit_karte.umsehen((0.4, 0.0), 'dose', 0.03) is fund and bool(fund.plan) is geplant
+    assert mit_karte.world.scene.obstacles[-1] is neu and ['ziel'] in mit_karte.bekommen
+    (name, hoehe, check, body, [(erster, dort)]), = versucht
+    assert (name, hoehe, check, body) == ('ziel', -0.2, mit_karte.enough_room, DOSE) and dort is winkel[erreichbar.HERAN]
+    assert erster.lift == pytest.approx((*g.position[:2], -0.17))       # zum Wiegen erst 3 cm
+    if geplant:
+        assert fund.halten == g.lift and 'ziel' not in mit_karte.entfernt
+    else:
+        assert mit_karte.entfernt == ['ziel']
+
+
+def test_mehrere_bilder_werden_zu_einem(looker, monkeypatch):
+    def bild(*mm):
+        return SimpleNamespace(encoding='16UC1', height=1, width=4, step=8, data=np.array(mm, np.uint16).tobytes())
+    monkeypatch.setattr(looker, '_fresh', lambda n: [bild(400, 0, 0, 500), bild(410, 0, 300, 502), bild(700, 0, 300, 0)])
+    looker.world.arm = SimpleNamespace(camera=lambda q: 'Lage', link6=lambda q: 'Glied')
+    looker.world.gripper_filter = lambda glied: glied
+    lage, tiefe, anzahl, finger = looker.pictures()
+    assert (lage, anzahl, finger) == ('Lage', 3, 'Glied')
+    assert np.allclose(tiefe, [[0.410, 0.0, 0.300, 0.501]])
+    monkeypatch.setattr(looker, '_fresh', lambda n: [])
+    with pytest.raises(RuntimeError, match='kein Tiefenbild'):
+        looker.pictures()

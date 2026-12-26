@@ -48,7 +48,7 @@ def test_at_first_everything_behind_the_edge_is_blocked(world):
     oben = scene.table_top_z
     assert k.gesperrt().all()
     assert k.contains([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE + 0.9, 0.0, oben + 0.05], [KANTE + 0.1, 1.5, oben + 0.05],
-                       [KANTE + 0.1, 0.0, oben + 0.9]]).all()          # auch neben, hinter und über der Karte
+                       [KANTE + 0.1, 0.0, oben + 0.7]]).all()          # auch neben, hinter und über der Karte
     assert not k.contains([[KANTE - 0.05, 0.0, oben + 0.05], [0.0, -0.4, oben - 0.2]]).any()       # von dort kam der Roboter
 
 
@@ -57,7 +57,7 @@ def test_what_the_camera_saw_through_is_free(world):
     k, lage, _ = blick_auf(world, scene, [], (KANTE + 0.15, 0.0, 0.05))
     for z in (0.02, 0.05, 0.10):
         assert zustand(k, scene, 0.15, 0.0, z) == karte.FREI
-    assert zustand(k, scene, 0.15, 0.0, 0.70) == karte.UNBEKANNT        # darüber sah sie nicht hin
+    assert zustand(k, scene, 0.15, 0.0, 0.45) == karte.UNBEKANNT        # darüber sah sie nicht hin
     frei = k.mitten()[~k.gesperrt().ravel()]
     hinein = (frei - lage[:3, 3]) @ lage[:3, 2]
     assert hinein.min() > 0                                             # nie hinter der Kamera
@@ -95,8 +95,12 @@ def test_narrow_gaps_are_filled_with_the_nearest_neighbour_and_wide_ones_are_not
     bild[:, 40:] = 0.30
     bild[:, 38:42] = 0.0                                                # wie an der Kante eines Gegenstands
     bild[20:35, 5:20] = 0.0                                             # ein Loch, etwa eine Glasscheibe
-    voll = karte._luecken_fuellen(bild)
+    bild[46:54, 60:68] = 0.0                                            # 8 Bildpunkte: bei 0,30 m 7 mm, bei 0,20 m 5 mm
+    nah = bild.copy()
+    nah[:, 42:][nah[:, 42:] > 0] = 0.20
+    voll = karte._luecken_fuellen(bild, 331.5)
     assert np.allclose(voll[10, 38:42], 0.30)
+    assert np.all(voll[50, 60:68] == 0.0) and np.allclose(karte._luecken_fuellen(nah, 331.5)[50, 60:68], 0.20)
     assert np.all(voll[24:31, 9:16] == 0.0)
     assert np.array_equal(voll[bild > 0], bild[bild > 0])
 
@@ -107,7 +111,7 @@ def test_a_flat_board_seen_from_afar_is_not_taken_for_the_table_top(world):
     brett = tiefe.Box('brett', (KANTE + 0.25, 0.0, scene.table_top_z + 0.01), (0.25, 0.30, 0.02), 0.2)
     k, _, _ = blick_auf(world, scene, [brett], (KANTE + 0.25, 0.0, 0.0), abstand=0.70, ab=35)
     drin = umgebung.koerper(brett).contains(k.mitten(), -0.002)
-    assert drin.sum() > 500 and k.gesperrt().ravel()[drin].all()
+    assert drin.sum() > 3000 and k.gesperrt().ravel()[drin].all()
 
 
 def test_a_near_view_outweighs_hits_from_afar(world):
@@ -132,12 +136,22 @@ def test_nothing_floats_but_what_is_attached_stays(world):
     k.zustand[20:22, 70:72, 0:12] = karte.UNBEKANNT                     # steht auf der Fläche
     k.zustand[30:32, 50:52, 20:22] = karte.UNBEKANNT                    # hängt an etwas Belegtem
     k.zustand[32, 51, 21] = karte.BELEGT
-    k.zustand[10:18, 20:28, 20:28] = karte.UNBEKANNT                    # schwebt, ist aber zu groß, um es zu glauben
+    k.zustand[8:22, 20:34, 20:34] = karte.UNBEKANNT                     # schwebt, ist aber zu groß, um es zu glauben
     k.zustand[0, 30:32, 20:22] = karte.UNBEKANNT                        # vorn grenzt es an den Roboter, nicht an etwas
     k._inseln()
     sperre = k.gesperrt()
     assert not sperre[20:22, 50:52, 20:22].any() and not sperre[0, 30:32, 20:22].any()
-    assert sperre[20:22, 70:72, 0:12].all() and sperre[30:32, 50:52, 20:22].all() and sperre[10:18, 20:28, 20:28].all()
+    assert sperre[20:22, 70:72, 0:12].all() and sperre[30:32, 50:52, 20:22].all() and sperre[8:22, 20:34, 20:34].all()
+
+
+def test_the_layer_on_the_edge_follows_the_one_behind_it(world):
+    k = karte.Karte(tisch(world))
+    k.zustand[1:, 40:80, 0:20] = karte.FREI
+    k.zustand[0, 60, 5] = karte.BELEGT
+    k._inseln()
+    vorn = k.zustand[0]
+    assert (vorn[40:80, 0:20] == karte.FREI).sum() == 40 * 20 - 1 and vorn[60, 5] == karte.BELEGT
+    assert (vorn[:40] == karte.UNBEKANNT).all() and (vorn[:, 20:] == karte.UNBEKANNT).all()
 
 
 def test_the_measured_object_is_taken_out_and_its_neighbour_is_not(world):
@@ -215,6 +229,8 @@ def test_cells_of_a_volume(world):
     assert drin and len(nummern) == 2 and nummern[1][0] == 0            # knapp vor der Kante zählt zur vordersten Schicht
     assert not k.zellen([[KANTE + 0.05, 0.0, oben + 0.8]])[1]           # über der Karte ist nichts mehr bekannt
     maske = k.raum(nummern[:1], 0.010)
-    i, j, h = np.argwhere(maske).T
-    assert maske[tuple(nummern[0])] and maske.sum() == 27 - 8           # die Nachbarn an Flächen und Kanten, nicht an Ecken
-    assert np.ptp(i) == np.ptp(j) == np.ptp(h) == 2
+    weg = (np.argwhere(maske) - nummern[0]) * karte.ZELLE
+    assert np.linalg.norm(weg, axis=1).max() - karte.ZELLE / 2 <= 0.010 and 0 in np.abs(weg).sum(axis=1)
+    alle = np.stack(np.meshgrid(*[np.arange(-4, 5)] * 3), axis=-1).reshape(-1, 3) * karte.ZELLE
+    assert len(weg) == (np.linalg.norm(alle, axis=1) - karte.ZELLE / 2 <= 0.010).sum()
+    assert np.array_equal(k.raum(nummern[:1], 0.0), maske & (np.indices(k.form).transpose(1, 2, 3, 0) == nummern[0]).all(-1))

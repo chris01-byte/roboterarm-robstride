@@ -20,7 +20,6 @@ RESERVE = 0.010, 0.030          # m: Um so viel rückt die Kante für die Planun
 SEITLICH = 0.35                 # m neben der Schulter arbeitet der Arm, dort zählt auch der Fehler der Drehung
 TIEFE, BREITE = 0.80, 2.40      # m, so groß gilt die Fläche. Wo sie endet, misst niemand.
 KAMERA = 0.010                  # m, so weit darf die Handkamera die Fläche anders sehen als der Roboter
-UNGEWISS = 0.020                # m, um so viel höher nimmt der Arm die Fläche an, bis die Handkamera sie gesehen hat
 
 
 class Unbrauchbar(ValueError):
@@ -84,18 +83,11 @@ def aus_messungen(messungen):
     return Flaeche(abstand, drehung, hoehe, tuple(float(v) for v in np.median(fehler, axis=0)))
 
 
-def vorsicht(scene):
-    """Ein Körper mehr für den Weg zum Suchblick: dieselbe Fläche, nur höher.
-
-    Bis dahin kennt der Arm ihre Höhe nur vom Roboter. Liegt vorn ein Tablett, stimmt sie auf Zentimeter nicht.
-    """
-    tisch = next(b for b in scene.obstacles if b.name == 'tisch')
-    x, y, z = tisch.center
-    return replace(tisch, name='vorsicht', center=(x, y, z + UNGEWISS / 2), size=(*tisch.size[:2], tisch.size[2] + UNGEWISS))
-
-
 def kamera_stimmt(scene, gesehen_z):
-    """Die Handkamera sieht die Fläche beim ersten Blick selbst. Passt ihre Höhe nicht, bleibt der Arm stehen."""
+    """Die Handkamera sieht die Fläche beim ersten Blick selbst. Passt ihre Höhe nicht, bleibt der Arm stehen.
+
+    Bis dahin ist er noch ganz vor der Kante (karte.py), ein Fehler in der Höhe schadet also nicht.
+    """
     daneben = gesehen_z - scene.table_top_z
     if not abs(daneben) <= KAMERA:
         raise Unbrauchbar(f'Die Handkamera sieht die Fläche {abs(daneben) * 100:.1f} cm '

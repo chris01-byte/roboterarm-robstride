@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from roboterarm_kalibrierung import aufbau, ausgleich, datei, geo, kuenstlich, lagen
+from roboterarm_kalibrierung.modell import _rotation_vectors as geo_many
 from roboterarm_planning.pruefung import check_path
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
@@ -49,6 +50,31 @@ def test_ik_round_trip(setup):
         assert found is not None
         assert {'link6': setup.arm.link6, 'grasp': setup.arm.grasp_point, 'camera': setup.arm.camera}[frame](found) \
             == pytest.approx(target, abs=1e-5)
+
+
+def test_many_poses_at_once_are_the_same_as_one_by_one(setup, poses):
+    poses = np.array(poses)
+    for i, link in enumerate(setup.arm.links(poses)[-1]):
+        assert link == pytest.approx(setup.arm.link6(poses[i]), abs=1e-12)
+    targets = np.array([setup.arm.grasp_point(q) for q in poses])
+    found = setup.arm.ik_many(targets, seeds=np.radians([(0, 35, 0, 90, 90, -20), (0, 60, 0, 0, 90, 0), (0, 80, 0, -70, 90, 0)]))
+    solved = np.isfinite(found).all(axis=1)
+    assert solved.sum() >= 0.8 * len(poses)
+    assert np.all((found[solved] >= setup.arm.lower) & (found[solved] <= setup.arm.upper))
+    assert setup.arm.links(found[solved])[-1] @ setup.arm.grasp == pytest.approx(targets[solved], abs=1e-5)
+    near = setup.arm.ik_many(targets, seeds=poses[:, None, :] + 0.1)                # each with its own seed
+    assert near == pytest.approx(poses, abs=1e-4)
+
+
+def test_many_poses_say_which_have_no_solution(setup, poses):
+    target = setup.arm.grasp_point(poses[0])
+    far = target.copy()
+    far[0, 3] += 2.0
+    found = setup.arm.ik_many([target, far], seeds=[poses[0]])
+    assert np.isfinite(found[0]).all() and np.isnan(found[1]).all()
+    half = geo.transform(geo.rot([0.0, 0.0, 1.0], math.pi) @ target[:3, :3], target[:3, 3])
+    vectors = geo_many(np.array([half[:3, :3] @ target[:3, :3].T, np.eye(3)]))
+    assert np.linalg.norm(vectors, axis=1) == pytest.approx([math.pi, 0.0], abs=1e-6)
 
 
 def test_pose_list(setup, poses):

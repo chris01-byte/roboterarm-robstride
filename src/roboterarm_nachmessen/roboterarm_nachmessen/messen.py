@@ -20,6 +20,7 @@ import numpy as np
 from scipy import ndimage
 
 KINDS_ROUND = ('dose', 'becher')
+NEAR_GUESS = 0.010              # m, so well the height of the table is known beforehand (flaeche.KAMERA)
 
 
 @dataclass
@@ -45,7 +46,18 @@ def median_of(results):
 
 
 def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
-    """Horizontal-ish plane with the most points near it: (normal, offset) with normal . p = offset."""
+    """Horizontal-ish plane with the most points near it: (normal, offset) with normal . p = offset.
+
+    z_guess: where the table should be. A large plate or board on it can fill more of the image than the table itself, so
+    a plane right there wins, if it has a fair share of the points. Only without one the search goes up to 5 cm away.
+    """
+    if z_guess is not None:
+        close = np.abs(points[:, 2] - z_guess)
+        near = points[close < NEAR_GUESS]
+        if len(near) >= max(300, 0.2 * np.sum(close < 0.05)):
+            found = table_plane(near, None, tol, iterations, rng)
+            if found is not None and np.sum(np.abs(near @ found[0] - found[1]) < tol) >= 0.5 * len(near):
+                return found
     rng = rng or np.random.default_rng(0)
     pts = points if z_guess is None else points[np.abs(points[:, 2] - z_guess) < 0.05]
     if len(pts) < 50:

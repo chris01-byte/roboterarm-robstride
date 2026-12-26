@@ -24,7 +24,6 @@ import json
 import math
 import sys
 import time
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +40,7 @@ from std_srvs.srv import SetBool, Trigger
 
 from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import ABSTAND, Looker
-from roboterarm_planning import erreichbar, flaeche, gewicht, griff, griffablauf, griffmeldung
+from roboterarm_planning import flaeche, gewicht, griff, griffablauf, griffmeldung
 from roboterarm_planning.planer import Planer
 from roboterarm_planning.pruefung import held_surface
 from roboterarm_robstride import joints, netz
@@ -191,7 +190,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
     name, start = art.capitalize(), np.array(c.objects['ziel'][2:4])
     looker.spin(1.0)
     try:
-        fund = looker.umsehen(hint, art)
+        fund = looker.umsehen(hint, art, LIFT)
     except flaeche.Unbrauchbar as grund:
         c.ok(False, 'die Handkamera sieht die Fläche dort, wo sie gemessen wurde', str(grund))
         return False
@@ -203,23 +202,13 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
     err = float(np.linalg.norm(second.center[:2] - start))
     entry.update(messung_mm=round(err * 1000, 2), breite_gemessen_mm=round(second.width * 1000, 1))
     c.ok(err < 0.005, 'Lage auf 5 mm', f'{err * 1000:.2f} mm, Breite {second.width * 1000:.1f} mm')
-    if not c.ok(fund.wahl, 'den Weg zu einem Griff gesehen', fund.grund or f'{len(fund.wahl)} Griffe'):
+    if not c.ok(fund.plan, 'den Weg zu einem Griff gesehen und geplant', fund.grund):
         c.melden(fund.meldung, art)
         return False
 
-    target = fund.ziel
+    target, out = fund.ziel, fund.plan
     scene[:] = [target]
     grip_z = table + griff.grip_height(second.height)
-    # Zuerst hebt er nur um LIFT und wiegt. halten: so hoch hält er danach still, wenn „Tragen am Tisch“ nicht geht.
-    grasps, halten = [], {}
-    for g, haltungen in fund.wahl:
-        halten.setdefault((g.yaw_deg, g.pitch_deg, g.pre), g.lift)
-        grasps.append((replace(g, lift=(*g.position[:2], g.position[2] + LIFT)), haltungen[erreichbar.HERAN]))
-    out = griffablauf.plan_grasp(planer, 'ziel', second.center[:2], grip_z, planer.start(looker.joints),
-                                 body=target, grasps=grasps, check=looker.enough_room)
-    if not c.ok(out.ok, 'Griff geplant', out.reason):
-        c.melden(griffmeldung.NICHT_ERREICHBAR, art)
-        return False
     g = out.grasp
     ctx['g'] = g
     ok, text = looker.drive(out.steps[0][1].end, extra=[target])
@@ -334,8 +323,8 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
         c.ok(True, 'Tragen am Tisch', text)
     else:                                                       # über einer Küchenzeile oder zwischen anderen Dingen
         print(f'         Nicht nach „Tragen am Tisch“: {text}.', flush=True)
-        ok, text = looker.run(planer.pose(halten[g.yaw_deg, g.pitch_deg, g.pre], g.quaternion,
-                                          start=planer.start(looker.joints), linear=True), attached=carried)
+        ok, text = looker.run(planer.pose(fund.halten, g.quaternion, start=planer.start(looker.joints),
+                                          linear=True), attached=carried)
         if not c.ok(ok, 'still über der Fläche gehalten', text):
             return False
     c.spin(1.0)

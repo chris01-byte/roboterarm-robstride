@@ -24,7 +24,8 @@ DINGE = {
 }
 FREMDES_ENV = 'ROBOTERARM_FREMDES'
 LUECKE = 0.02, 0.10             # m zwischen dem Gegenstand und einem Nachbarn, mindestens und bis
-TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: Dort stehen Nachbarn.
+DICHT = 0.6                     # so viele Nachbarn stehen gleich neben ihm, die übrigen irgendwo auf der Fläche
+TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: Dort stehen die übrigen.
 
 
 def als_text(dinge):
@@ -75,13 +76,17 @@ def wuerfeln(rng, scene, ort, halb):
         y = quer - rng.uniform(0.28, 0.45) if aussen else quer + rng.uniform(0.22, 0.45)
         aus.append(block('hochschrank', (0.0, wand or 0.6), (y - 0.6, y) if aussen else (y, y + 0.6), (-0.3, 1.3)))
     fest, nachbarn = [koerper(b) for b in aus], []
-    for n in range(int(rng.integers(1, 7))):
-        art = str(rng.choice(sorted(DINGE)))
+    for n in range(int(rng.integers(2, 7))):
+        art, dicht = str(rng.choice(sorted(DINGE))), rng.random() < DICHT
         for _ in range(30):
-            mass = _mass(rng, art)
-            ding = _hinstellen(f'{art}_{n + 1}', mass, *punkt(rng.uniform(0.02, TIEF), quer + rng.uniform(-SEITLICH, SEITLICH)),
-                               oben, float(rng.uniform(0, math.pi)))
-            if _passt(ding, ort, halb + rng.uniform(*LUECKE), fest + nachbarn, scene, (kante, c, s)):
+            mass, luecke, richtung = _mass(rng, art), rng.uniform(*LUECKE), rng.uniform(0, 2 * math.pi)
+            if dicht:                                       # rundherum, auch zwischen Gegenstand und Kante
+                weit = halb + luecke + (mass[1][0] if mass[0] else math.hypot(*mass[1][:2]) / 2)
+                wo = hinten + weit * math.cos(richtung), quer + weit * math.sin(richtung)
+            else:
+                wo = rng.uniform(0.02, TIEF), quer + rng.uniform(-SEITLICH, SEITLICH)
+            ding = _hinstellen(f'{art}_{n + 1}', mass, *punkt(*wo), oben, float(rng.uniform(0, math.pi)))
+            if _passt(ding, ort, halb + luecke, fest + nachbarn, scene, (kante, c, s)):
                 aus.append(ding)
                 nachbarn.append(koerper(ding))
                 break
@@ -116,7 +121,7 @@ def _passt(ding, ort, abstand, andere, scene, kante):
     rand, (vorn, c, s) = _rand(ding), kante
     if (rand @ np.array([c, s])).min() < vorn + 0.005:
         return False
-    if koerper(ding).contains([[*ort, scene.table_top_z + 0.005]]).any() or np.hypot(*(rand - ort).T).min() < abstand:
+    if koerper(ding).contains([[*ort, scene.table_top_z + 0.005]]).any() or np.hypot(*(rand - ort).T).min() < abstand - 1e-6:
         return False
     hoch = np.column_stack([rand, np.full(len(rand), scene.table_top_z + 0.005)])
     mitte = ding.center[:2] if isinstance(ding, tiefe.Box) else (ding.x, ding.y)
