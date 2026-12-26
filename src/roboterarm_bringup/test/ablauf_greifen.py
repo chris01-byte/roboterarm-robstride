@@ -231,8 +231,10 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
         return False
     planer.allow('ziel', 'arm_link6', True)
     ctx['near'] = True
-    ok, text = looker.run(planer.pose(g.position, g.quaternion, start=planer.start(looker.joints), linear=True),
-                          extra=[target], skip={('arm_link6', 'ziel')})
+    # Die geraden Stücke fährt er genau so, wie sie vor dem Griff geplant und geprüft wurden. Neu geplant säße der Gegenstand
+    # um Bruchteile eines mm anders im Greifer, und zwischen anderen Dingen lehnte MoveIt den Weg nach oben manchmal ab.
+    steps = dict(out.steps)
+    ok, text = looker.run(steps['Anfahrt'], extra=[target], skip={('arm_link6', 'ziel')})
     if not c.ok(ok, 'gerade zugestellt', text):
         return False
     looker.spin(1.0)
@@ -272,7 +274,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     # Der Gegenstand wandert jetzt mit dem Greifer. MoveIt plant mit ihm, die eigene Prüfung prüft ihn ebenso mit.
     carried = [('arm_grasp_point', 'ziel_gehalten', held_surface(target, grip_z - table, pitch=math.radians(g.pitch_deg)))]
     on_table = {('ziel_gehalten', 'tisch')}           # nur beim Anheben und Absetzen darf er den Tisch berühren
-    lift = planer.pose(g.lift, g.quaternion, start=planer.start(looker.joints), linear=True)
+    lift = steps['Anheben']
     if fault == 'nothalt':
         c.nothalt_in(0.5 * lift.duration if lift.ok else 0.1)       # mitten in der Fahrt
     ok, text = looker.run(lift, skip=on_table, attached=carried)
@@ -329,7 +331,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
         c.ok(True, 'Tragen am Tisch', text)
     else:                                                       # über einer Küchenzeile oder zwischen anderen Dingen
         print(f'         Nicht nach „Tragen am Tisch“: {text}.', flush=True)
-        hoch = planer.pose(fund.halten, g.quaternion, start=planer.start(looker.joints), linear=True)
+        hoch = steps['Halten']
         ok, text = looker.run(hoch, attached=carried)
         if not c.ok(ok, 'still über der Fläche gehalten', text):
             return False

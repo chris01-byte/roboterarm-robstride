@@ -246,12 +246,13 @@ def test_cells_of_a_volume(world):
                               [KANTE + 0.05, 0.0, oben - 0.1]])
     assert drin and len(nummern) == 2 and nummern[1][0] == 0            # knapp vor der Kante zählt zur vordersten Schicht
     assert not k.zellen([[KANTE + 0.05, 0.0, oben + 0.8]])[1]           # über der Karte ist nichts mehr bekannt
-    maske = k.raum(nummern[:1], 0.010)
-    weg = (np.argwhere(maske) - nummern[0]) * karte.ZELLE
-    assert np.linalg.norm(weg, axis=1).max() - karte.ZELLE / 2 <= 0.010 and 0 in np.abs(weg).sum(axis=1)
-    alle = np.stack(np.meshgrid(*[np.arange(-4, 5)] * 3), axis=-1).reshape(-1, 3) * karte.ZELLE
-    assert len(weg) == (np.linalg.norm(alle, axis=1) - karte.ZELLE / 2 <= 0.010).sum()
-    assert np.array_equal(k.raum(nummern[:1], 0.0), maske & (np.indices(k.form).transpose(1, 2, 3, 0) == nummern[0]).all(-1))
+    alle = np.stack(np.meshgrid(*[np.arange(-5, 6)] * 3), axis=-1).reshape(-1, 3)
+    luecke = np.linalg.norm(np.maximum(np.abs(alle) - 1, 0) * karte.ZELLE, axis=1)      # zwischen den Zellen, nicht den Mitten
+    for luft, anzahl in ((0.005, 27), (0.010, None)):                   # bei 5 mm genau die 26 Nachbarn, auch die über Eck
+        weg = np.argwhere(k.raum(nummern[:1], luft)) - nummern[0]
+        soll = alle[luecke < luft - 1e-9]
+        assert {tuple(w) for w in weg} == {tuple(s) for s in soll} and len(weg) == (anzahl or len(soll))
+    assert (np.argwhere(k.raum(nummern[:1], 0.0)) == nummern[0]).all()
 
 
 @pytest.mark.parametrize('tief, zu_ende', [(0.60, True), (1.40, False)])

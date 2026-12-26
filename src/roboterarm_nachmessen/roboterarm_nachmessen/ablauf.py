@@ -15,6 +15,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
 from roboterarm_planning import erreichbar, gewicht, griff, griffablauf, karte, szene
+from roboterarm_planning.planer import SAME_POINT
 from roboterarm_planning.pruefung import check_path, clearances, too_near
 
 from . import blick, messen, umsehen
@@ -260,9 +261,15 @@ class Looker:
         return not any(distance < (karte.ZELLE / 2 if body == karte.Karte.name else margin) for (_, body), distance in near)
 
     def run(self, result, extra=(), skip=(), attached=()):
-        """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path."""
+        """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path.
+
+        It may have been planned long before, like the steps in found.plan, but the arm has to stand where it begins.
+        """
         if not result.ok:
             return False, f'kein Weg ({result})'
+        beside = np.abs(np.subtract(self.planer.start(self.joints), result.positions[0])).max()
+        if not beside <= SAME_POINT:                    # also if the arm reports no angles (NaN)
+            return False, f'der Arm steht {np.degrees(beside):.1f}° neben dem Anfang dieser Bahn'
         hit = check_path(self.world.geometry, self.world.scene, JOINTS, result.positions, extra=extra,
                          skip=self.skip | set(skip), attached=attached)
         if hit is not None:

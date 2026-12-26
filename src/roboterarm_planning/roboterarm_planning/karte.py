@@ -231,14 +231,19 @@ class Karte:
         return nummer[drin], bool(drin.all())
 
     def raum(self, nummern, luft):
-        """Maske wie zustand: diese Zellen und alle, die ihnen näher als luft kommen."""
+        """Maske wie zustand: diese Zellen und alle, die ihnen näher als luft kommen, auch über Eck.
+
+        Es zählt die Lücke zwischen zwei Zellen, nicht der Abstand ihrer Mitten, denn ein Punkt kann überall in seiner Zelle
+        liegen. Die 26 Nachbarn stoßen alle an. Fehlten die acht über Eck, blieb dem Gegenstand dort gar kein Platz (27.12.2026).
+        """
         maske = np.zeros(self.form, bool)
         maske[tuple(nummern.T)] = True
         if luft > 0 and len(nummern):
             rand = math.ceil(luft / ZELLE) + 2                                          # nur dort rechnen, wo etwas ist
             lo, hi = np.maximum(nummern.min(0) - rand, 0), nummern.max(0) + rand + 1
             teil = tuple(slice(a, b) for a, b in zip(lo, hi))
-            maske[teil] = ndimage.distance_transform_edt(~maske[teil]) * ZELLE - ZELLE / 2 <= luft
+            nachbarn = ndimage.binary_dilation(maske[teil], np.ones((3, 3, 3)))
+            maske[teil] = ndimage.distance_transform_edt(~nachbarn) * ZELLE < luft - 1e-9
         return maske
 
     def nur_belegtes(self):

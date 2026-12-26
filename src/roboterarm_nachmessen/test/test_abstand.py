@@ -26,19 +26,22 @@ def bahn(positionen, ok=True):
 @pytest.fixture
 def looker(monkeypatch):
     """Looker ohne ROS. bahnen: was die Planung der Reihe nach liefert. gefragt: die zusätzlichen Körper je Planung.
-    pilz: ob Pilz dabei gefragt wurde. gefahren: was der Arm wirklich fuhr."""
+    pilz: ob Pilz dabei gefragt wurde. gefahren: was der Arm wirklich fuhr. beginn: wo der Arm steht, None: wie er meldet."""
     monkeypatch.setattr(ablauf, 'too_near', lambda *a, **k: ('arm_link6', 'tisch', 0.003) if a[3] is NAH else None)
     monkeypatch.setattr(ablauf, 'check_path', lambda *a, **k: None)
     monkeypatch.setattr(ablauf, 'clearances', lambda g, s, j, q, margin, **k: {('arm_link6', 'tisch'): 0.003} if q is NAH[0] else {})
     welt = SimpleNamespace(geometry=None, scene=SimpleNamespace(obstacles=[TISCH, BODEN]))
     out = ablauf.Looker(SimpleNamespace(create_subscription=lambda *a: None), None, welt)
-    out.joints, out.bahnen, out.gefragt, out.pilz, out.gefahren = [0.0] * 6, [], [], [], []
+    out.joints, out.bahnen, out.gefragt, out.pilz, out.gefahren, out.beginn = [0.0] * 6, [], [], [], [], None
 
     def joints(_q, start=None, extra=(), pilz=True):
         out.gefragt.append([b.name for b in extra])
         out.pilz.append(pilz)
-        return out.bahnen.pop(0), None
-    out.planer = SimpleNamespace(start=lambda q: q, joints=joints, execute=lambda r: out.gefahren.append(r) or 1)
+        geplant = out.bahnen.pop(0)
+        out.beginn = geplant.positions[0]
+        return geplant, None
+    out.planer = SimpleNamespace(start=lambda q: q if out.beginn is None else out.beginn, joints=joints,
+                                 execute=lambda r: out.gefahren.append(r) or 1)
     return out
 
 
@@ -85,6 +88,17 @@ def test_ohne_abstand_gilt_nur_die_beruehrung_wie_frueher(looker):
     erste = bahn(NAH)
     looker.bahnen = [erste]
     assert looker.drive([0.5] * 6, margin=0.0)[0] and looker.gefahren == [erste] and looker.gefragt == [[]]
+
+
+def test_eine_frueher_geplante_bahn_faehrt_er_nur_von_ihrem_anfang(looker):
+    """Die geraden Stücke zum Griff sind lange vorher geplant. Steht der Arm dann woanders, fährt er sie nicht."""
+    looker.beginn = [0.22] * 6
+    ok, text = looker.run(bahn(FREI))
+    assert not ok and 'neben dem Anfang' in text and looker.gefahren == []
+    looker.beginn = [float('nan')] * 6
+    assert not looker.run(bahn(FREI))[0] and looker.gefahren == []
+    looker.beginn = [0.205] * 6
+    assert looker.run(bahn(FREI))[0] and len(looker.gefahren) == 1
 
 
 def test_beim_griff_zaehlen_alle_stellungen_vom_vorgriff_nur_das_ende(looker):
@@ -166,7 +180,6 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
     mit_karte.umsicht = SimpleNamespace(nach_fahrt=nach_fahrt, passt=lambda scene: True, ueber_der_kante=lambda *a: -0.10)
     am_griff, gestellt = mit_karte.world.scene, []
     mit_karte.planer.add = gestellt.extend
-    mit_karte.planer.start = lambda q: [0.7] * 6
 
     def neu(weiter, drehung=0.0, hoeher=0.0):
         schulter = mit_karte.leer.table_front_x + weiter
@@ -175,6 +188,7 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
     for weiter, drehung, hoeher, gilt in ((0.32, 0.0, 0.0, True), (0.40, 0.03, 0.01, True), (0.32, 0.07, 0.0, False),
                                           (0.32, 0.0, 0.05, False)):
         mit_karte.use(am_griff)
+        mit_karte.beginn = [0.7] * 6
         gefragt.clear(), gestellt.clear(), mit_karte.gefahren.clear()
         mit_karte.bahnen = [bahn(FREI)]
         szene_neu = neu(weiter, drehung, hoeher)
@@ -187,10 +201,10 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
             assert k.gesperrt().all() and np.allclose(k.ursprung, karte.Karte(szene_neu).ursprung)
         assert mit_karte.world.scene.obstacles[-1] is eigene            # geprüft wird mit der eigenen
         assert gestellt[-1] is fuer_moveit and mit_karte.moveit_map is fuer_moveit
-    mit_karte.planer.start = lambda q: [float('nan')] * 6                # ohne Strom: eine klare Antwort, und niemand wird gefragt
+    mit_karte.beginn = [float('nan')] * 6                                # ohne Strom: eine klare Antwort, und niemand wird gefragt
     gefragt.clear()
     assert mit_karte.tragen(neu(0.32), gehalten) == (False, 'der Arm meldet keine Winkel') and gefragt == []
-    mit_karte.planer.start = lambda q: [0.7] * 6
+    mit_karte.beginn = [0.7] * 6
     mit_karte.use(mit_karte.leer)                                       # nie umgesehen: alles hinter der Kante ist gesperrt
     gefragt.clear()
     mit_karte.bahnen, mit_karte.gefahren[:] = [bahn(NAH)] * 15, []
@@ -214,6 +228,7 @@ def test_was_noch_ueber_der_flaeche_haengt_kommt_erst_gerade_zurueck(mit_karte, 
 
     def pose(position, quaternion, start, linear):
         gefragt.append((position, quaternion, linear))
+        mit_karte.beginn = strecke.positions[0]
         return strecke
     mit_karte.planer.pose = pose
     monkeypatch.setattr(ablauf, 'clearances', lambda g, s, j, q, margin, attached=(), **k: geprueft.append(attached) or (
