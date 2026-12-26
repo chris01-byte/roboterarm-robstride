@@ -95,10 +95,18 @@ def test_zurueck_ist_derselbe_weg_punkt_fuer_punkt(am_regler):
     (auftrag,) = am_regler.auftraege
     punkte = auftrag.trajectory.points
     assert [p.positions[0] for p in punkte] == [0.3, 0.1, 0.0]
-    assert [round(p.velocities[0], 6) for p in punkte] == [-0.2, -0.1, 0.0]
+    assert [round(p.velocities[0], 6) for p in punkte] == [0.0, -0.1, 0.0], 'an beiden Enden steht er still'
     assert [round(p.accelerations[0], 6) for p in punkte] == [0.4, 0.2, 0.0]
     assert [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in punkte] == pytest.approx([0.0, 0.75, 1.5])
     assert am_regler.anfragen == [], 'MoveIt wird nicht gefragt'
+
+
+def test_auch_wenn_die_bahn_schon_in_bewegung_beginnt_endet_der_rueckweg_im_stand(am_regler):
+    """MoveIt begann eine Bahn mit 0,0008 rad/s. Umgekehrt wies der Bahnregler sie ab, und die Schachtel blieb in der Luft."""
+    hin = bahn(0.0, 0.3)
+    hin.trajectory.joint_trajectory.points[0].velocities = [0.0008] * 6
+    assert am_regler.drive_back(hin)
+    assert not any(am_regler.auftraege[0].trajectory.points[-1].velocities)
 
 
 @pytest.mark.parametrize('soll', [None, [0.3] * 5 + [0.32]], ids=['Regler schweigt', 'Regler steht woanders'])

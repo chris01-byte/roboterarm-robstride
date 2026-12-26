@@ -90,9 +90,19 @@ Der Vorgriff bleibt mindestens 1° vor jeder Gelenkgrenze (`LIMIT_MARGIN`). Am V
 
 ## Unabhängige Prüfung
 
-MoveIt prüft mit den einfachen Kollisionskörpern. `pruefung.py` legt Punkte im Abstand von etwa 4 mm auf die genaue Oberfläche jedes Glieds und prüft jede Bahn in Schritten von höchstens 1° gegen die Szene. So fällt ein Fehler in den Kollisionskörpern oder in MoveIt auf. Was der Arm hält, prüft sie mit: `held_surface` legt Punkte auf den Gegenstand am Greifpunkt, `check_path(..., attached=...)` führt ihn mit dem Greifer mit.
+MoveIt prüft mit den einfachen Kollisionskörpern. `pruefung.py` legt Punkte im Abstand von etwa 4 mm auf die genaue Oberfläche jedes Glieds und prüft jede Bahn in Schritten von höchstens 1° gegen die Szene. Der Greifer zählt dabei doppelt: halb offen wie in der CAD-Datei und ganz offen, denn dann ist er 43 mm breiter (`greifer_offen.py`). So fällt ein Fehler in den Kollisionskörpern oder in MoveIt auf. Was der Arm hält, prüft sie mit: `held_surface` legt Punkte auf den Gegenstand am Greifpunkt, `check_path(..., attached=...)` führt ihn mit dem Greifer mit.
 
 `check_path` meldet nur Berührungen der geplanten Bahn. Der wirkliche Arm hängt aber etwas darunter. Deshalb nennt `clearances` die Abstände einer Stellung und `too_near` die engste Stelle einer Bahn, die näher als gefordert kommt. `roboterarm_nachmessen` fährt damit nur Bahnen, die 10 mm Luft lassen, siehe dort unter „Wie der Arm fährt“.
+
+### Wo der Arm ist und wohin der Regler zeigt
+
+Der Regler gleicht die Schwerkraft nicht aus. Am Greifpunkt hängt der Arm deshalb bis 5,5 mm unter seinem Sollwert, mit 0,4 kg im Greifer etwa 8 mm. MoveIt kennt nur einen von beiden Orten, und zwischen anderen Dingen kommt es auf diese Millimeter an. Deshalb wird immer geplant und geprüft, wo der Arm wirklich ist:
+
+- `Planer.trim` schiebt den Sollwert um den Durchhang nach, bis der Arm selbst dort steht, wo seine letzte Bahn endete. Dabei kommt er dem geprüften Ort nur näher. Hängt ein Gelenk weiter daneben, als es ein Motor an seiner Momentgrenze könnte (0,06 rad), klemmt etwas, und nichts bewegt sich.
+- Die nächste Bahn beginnt dort (`Planer.start`). Beim Fahren führt `execute` ohne Ruck vom Sollwert in sie hinein.
+- `drive_back` fährt die letzte Bahn denselben Weg zurück, etwa um einen Gegenstand wieder hinzustellen.
+
+Bevor der Roboter wegfährt, stellt der Arm noch einmal nach. In der Simulation steht er dann mit Last auf 0,5 mm dort, wo der Rückweg geprüft ist.
 
 ## Griffkarte
 
@@ -158,8 +168,11 @@ Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/
 | Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 18 mm |
 | gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 23 mm |
 | gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 20 von 20 | 21 mm |
+| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | @GELUNGEN@ von @MOEGLICH@ Griffen, die es dort gibt; in @KEINER@ weiteren Umgebungen gibt es keinen | @FLAECHE@, zu Fremdem @FREMD@ |
 | absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 25 mm |
 
-Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle. Die Handkamera sah die Fläche auf 2 mm dort, wo der Roboter sie gemessen hatte. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen.
+Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle. Die Handkamera sah die Fläche auf 2 mm dort, wo der Roboter sie gemessen hatte. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu @FAHRTEN@ zwischen fremden Dingen.
+
+Bei den vollgestellten Flächen weiß der Arm nichts von den fremden Dingen, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
 
 Die Werte gelten für das Armmodell, nicht für den echten Arm.

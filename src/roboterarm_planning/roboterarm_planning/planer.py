@@ -78,13 +78,18 @@ def collision_object(body, operation=CollisionObject.ADD):
 
 
 def reversed_trajectory(path):
-    """The same path point by point, driven from its end back to its start in the same time."""
+    """The same path point by point, driven from its end back to its start in the same time.
+
+    It is at rest at both ends. MoveIt sometimes starts a path with 0.001 rad/s, and the controller refuses a path that ends so.
+    """
     seconds = [_seconds(p) for p in path.points]
     out = JointTrajectory(joint_names=path.joint_names)
     for p, t in zip(reversed(path.points), reversed(seconds)):
         out.points.append(JointTrajectoryPoint(
             positions=p.positions, velocities=[-v for v in p.velocities], accelerations=p.accelerations,
             time_from_start=Duration(seconds=seconds[-1] - t).to_msg()))
+    for p in (out.points[0], out.points[-1]):
+        p.velocities = [0.0] * len(p.velocities)
     return out
 
 
