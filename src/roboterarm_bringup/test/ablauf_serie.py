@@ -47,6 +47,7 @@ from std_srvs.srv import SetBool
 
 from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import Looker
+from roboterarm_planning import flaeche
 from roboterarm_planning.griffmeldung import GEGRIFFEN
 from roboterarm_planning.planer import Planer
 from roboterarm_robstride import netz
@@ -172,7 +173,8 @@ def fehlerfaelle(c, looker, planer, world, report, sichern, auswahl=()):
         result = ein_griff(c, looker, planer, world, art, *ort(platz), 0.0, np.array(melde), entry, fault)
         entry['bestanden'] = bool(erwartet(result, entry)) and im_halt(c, looker, entry)
         c.ok(entry['bestanden'], f'{titel}: endet im Halt', '; '.join(entry['gruende'] + entry['stoesse']) or 'erkannt')
-        richtig_gemeldet(c, GEGRIFFEN if name in ('schwer', 'usb') else name, kg)
+        steht = flaeche.zum_roboter(sc, (*ort(platz), sc.table_top_z)) if name == 'nicht_erreichbar' else None
+        richtig_gemeldet(c, GEGRIFFEN if name in ('schwer', 'usb') else name, kg, steht)
         entry['meldung'] = c.gelesen
         report['fehlerfaelle'].append(entry)
         sichern()

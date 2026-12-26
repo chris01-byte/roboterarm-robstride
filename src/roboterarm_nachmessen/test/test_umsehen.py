@@ -176,9 +176,12 @@ def test_nothing_there_and_out_of_reach_have_their_own_reasons(welt):
     fund, war = umsehen_mit(welt, scene, ort, [])
     assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN
     assert 1 <= len(war) <= 2, 'ist die Stelle frei gesehen, sucht er nicht weiter'
+    assert fund.ort(scene) is None
     weit = np.array([scene.table_front_x + 0.42, -0.10])
     fund, war = umsehen_mit(welt, scene, weit, [dose(scene, weit)])
     assert not fund.wahl and fund.meldung == griffmeldung.NICHT_ERREICHBAR and len(war) <= umsehen.NOCHMAL
+    wirklich = [weit[0] + scene.foot[0], weit[1] + scene.foot[1], 0.75]
+    assert np.allclose(fund.ort(scene), wirklich, atol=0.010), 'der Roboter erfährt, wohin er neu anfahren soll'
 
 
 def test_a_spot_counts_as_empty_only_when_it_was_seen(welt):

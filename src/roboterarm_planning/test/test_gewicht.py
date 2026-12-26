@@ -124,4 +124,9 @@ def test_too_heavy_says_how_heavy_and_how_much_is_allowed():
 
 def test_without_weighing_there_is_no_weight_in_the_message():
     m = griffmeldung.meldung('nicht_gefunden', 'Becher')
-    assert m['gewicht_kg'] is None and m['erlaubt_kg'] is None and m['gewicht_mindestens'] is False
+    assert m['gewicht_kg'] is None and m['erlaubt_kg'] is None and m['gewicht_mindestens'] is False and m['ort'] is None
+
+
+def test_the_robot_learns_where_the_object_really_stands():
+    m = json.loads(json.dumps(griffmeldung.meldung('nicht_erreichbar', 'Dose', ort=np.array([0.81234, -0.3, 0.75]))))
+    assert m['ort'] == {'rahmen': 'base_footprint', 'x': 0.812, 'y': -0.3, 'z': 0.75}

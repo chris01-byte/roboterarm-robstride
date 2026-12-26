@@ -429,6 +429,10 @@ class Fund:
             return griffmeldung.ZUGESTELLT if self.etwas_da else griffmeldung.NICHT_GEFUNDEN
         return griffmeldung.ZUGESTELLT if self.erreichbar else griffmeldung.NICHT_ERREICHBAR
 
+    def ort(self, scene):
+        """Wo der Arm den Gegenstand gemessen hat, im Rahmen des Roboters, für arm/griff. None: nicht gemessen."""
+        return None if self.messung is None else flaeche.zum_roboter(scene, self.messung.center)
+
 
 def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: True, daneben=None):
     """Sieht sich um, bis der Weg zu einem Griff bekannt ist, und misst dabei den Gegenstand bei ort (x, y).

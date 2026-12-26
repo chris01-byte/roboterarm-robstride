@@ -16,6 +16,7 @@ Nach jedem Griff steht auf dem Thema `arm/griff`, wie er ausging. Das Programm d
 | `gewicht_kg` | gemessen, null ohne Wiegen |
 | `gewicht_mindestens` | true: Ein Motor stand an seiner Momentgrenze. Es kann mehr sein, oder etwas hält den Gegenstand fest |
 | `erlaubt_kg` | so viel darf der Arm heben, null ohne Wiegen |
+| `ort` | wo der Gegenstand wirklich steht, gemessen mit der Handkamera: `rahmen` (`base_footprint`), `x`, `y`, `z` in m, `z` ist die Höhe der Fläche. Nur bei `nicht_erreichbar` und `zugestellt`, und nur, wenn der Arm ihn ganz gesehen hat, sonst null (26.12.2026) |
 | `zeit` | Sekunden seit 1970 |
 
 | `ergebnis` | Heißt | Danach |
@@ -36,6 +37,7 @@ Weitere Ergebnisse können dazukommen. Wer eines nicht kennt, zeigt den `text`.
 - Jeder Griff wird gemeldet, auch der gelungene.
 - Bei `zu_schwer` versucht es niemand von selbst noch einmal. Der Gegenstand wird beim nächsten Mal nicht leichter.
 - Eine Meldung ist nie eine Bewegungsfreigabe.
+- `ort` gilt, solange der Roboter so steht wie beim Messen. Wer damit neu anfahren will, rechnet ihn um, bevor der Roboter wegfährt, und fährt erst zurück, dann neu heran (HomeMy, `contracts/ros/table-approach.md`, Regel 6).
 
 ## Wiegen beim Anheben
 

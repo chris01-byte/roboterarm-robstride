@@ -37,11 +37,6 @@ def tisch(scene):
     return next(b for b in scene.obstacles if b.name == 'tisch')
 
 
-def im_roboter(scene, punkte):
-    """Aus dem Rahmen des Arms zurück in den des Roboters."""
-    return np.asarray(punkte, float) * [1, -1 if scene.mirrored else 1, 1] + scene.foot
-
-
 # ---- Quader dürfen gedreht stehen --------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('grad', [0, 7, -40, 90, 133])
@@ -87,8 +82,11 @@ def test_the_surface_lies_where_the_robot_measured_it(beide, arm, hub, grad):
         assert liegt_drin(0.2, seitlich, 0.05), 'darunter ist alles zu'
         assert not liegt_drin(0.2, seitlich, hoehe + 0.001)
     assert neu.table_top_z == pytest.approx(hoehe - (1.057 - hub))
-    x, y, _ = im_roboter(neu, (neu.table_front_x, 0.0, 0.0))
+    x, y, z = flaeche.zum_roboter(neu, (neu.table_front_x, 0.0, neu.table_top_z))
     assert (np.array([x - abstand, y]) @ hinein[:2]) == pytest.approx(0.0, abs=1e-9), 'geradeaus vor der Schulter ist die Kante'
+    assert z == pytest.approx(hoehe) and y == pytest.approx(neu.foot[1])
+    links = flaeche.zum_roboter(neu, (0.0, 0.1, 0.0))[1] - neu.foot[1]
+    assert links == pytest.approx(-0.1 if arm == 'links' else 0.1), 'der linke Arm rechnet spiegelbildlich, der Roboter nicht'
     assert [b for b in neu.obstacles if b.name != 'tisch'] == [b for b in alt.obstacles if b.name != 'tisch']
 
 

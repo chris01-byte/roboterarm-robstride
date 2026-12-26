@@ -7,6 +7,8 @@ import json
 import time
 import uuid
 
+from .flaeche import RAHMEN
+
 GEGRIFFEN, ZU_SCHWER, NICHT_GEFUNDEN, NICHT_ERREICHBAR = 'gegriffen', 'zu_schwer', 'nicht_gefunden', 'nicht_erreichbar'
 ZUGESTELLT, LEER, VERLOREN, ABGEBROCHEN = 'zugestellt', 'leer', 'verloren', 'abgebrochen'
 ERGEBNISSE = (GEGRIFFEN, ZU_SCHWER, NICHT_GEFUNDEN, NICHT_ERREICHBAR, ZUGESTELLT, LEER, VERLOREN, ABGEBROCHEN)
@@ -37,8 +39,11 @@ def satz(ergebnis, gegenstand=None, gewicht=None):
     }[ergebnis]
 
 
-def meldung(ergebnis, gegenstand=None, gewicht=None, zeit=None):
-    """Der Inhalt von arm/griff als dict. gewicht: gewicht.Gewicht, falls gewogen wurde; zu_schwer braucht es."""
+def meldung(ergebnis, gegenstand=None, gewicht=None, zeit=None, ort=None):
+    """Der Inhalt von arm/griff als dict. gewicht: gewicht.Gewicht, falls gewogen wurde; zu_schwer braucht es.
+
+    ort: wo der Gegenstand steht, den der Arm nicht greifen konnte, im Rahmen des Roboters (umsehen.Fund.ort).
+    """
     if ergebnis == ZU_SCHWER and gewicht is None:
         raise ValueError('zu_schwer braucht das Gewicht')
     return {'schema_version': 1, 'id': uuid.uuid4().hex, 'ergebnis': ergebnis, 'gegenstand': gegenstand,
@@ -46,6 +51,7 @@ def meldung(ergebnis, gegenstand=None, gewicht=None, zeit=None):
             'gewicht_kg': None if gewicht is None else round(gewicht.kg, 2),
             'gewicht_mindestens': bool(gewicht and gewicht.mindestens),
             'erlaubt_kg': None if gewicht is None else gewicht.erlaubt_kg,
+            'ort': None if ort is None else {'rahmen': RAHMEN} | {k: round(float(v), 3) for k, v in zip('xyz', ort, strict=True)},
             'zeit': time.time() if zeit is None else zeit}
 
 
@@ -64,8 +70,8 @@ class Griffmeldung:
         if self._letzte is not None:
             self._thema.publish(self._letzte)
 
-    def melden(self, ergebnis, gegenstand=None, gewicht=None):
-        inhalt = meldung(ergebnis, gegenstand, gewicht)
+    def melden(self, ergebnis, gegenstand=None, gewicht=None, ort=None):
+        inhalt = meldung(ergebnis, gegenstand, gewicht, ort=ort)
         self._letzte = self._string(data=json.dumps(inhalt, ensure_ascii=False))
         self._senden()
         return inhalt

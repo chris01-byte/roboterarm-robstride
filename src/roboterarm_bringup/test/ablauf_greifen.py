@@ -130,8 +130,8 @@ class Check(Node):
     def place(self, x, y, art='dose', gier=0.0, kg=None):
         self.place_pub.publish(String(data=json.dumps([[art, 'ziel', x, y, gier] + ([] if kg is None else [None, kg])])))
 
-    def melden(self, ergebnis, art, gewogen=None):
-        self.gemeldet = self.griffmeldung.melden(ergebnis, art.capitalize(), gewogen)
+    def melden(self, ergebnis, art, gewogen=None, ort=None):
+        self.gemeldet = self.griffmeldung.melden(ergebnis, art.capitalize(), gewogen, ort)
 
     def nothalt_in(self, seconds):
         """Not-Halt: trennt nach so vielen Sekunden den Motorstrom, auch während das Skript auf eine Fahrt wartet."""
@@ -201,13 +201,13 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
         return False
     entry.update(blicke=fund.blicke, ungesehen=fund.unbekannt)
     if not c.ok(fund.messung is not None, 'umgesehen und gefunden', fund.grund or f'{fund.blicke} Blicke'):
-        c.melden(fund.meldung, art)
+        c.melden(fund.meldung, art, ort=fund.ort(world.scene))
         return False
     second, table = fund.messung, world.scene.table_top_z
     err = float(np.linalg.norm(second.center[:2] - start))
     entry.update(messung_mm=round(err * 1000, 2), breite_gemessen_mm=round(second.width * 1000, 1))
     if not c.ok(fund.plan, 'den Weg zu einem Griff gesehen und geplant', fund.grund):
-        c.melden(fund.meldung, art)
+        c.melden(fund.meldung, art, ort=fund.ort(world.scene))
         return False
     c.ok(err < 0.005, 'Lage auf 5 mm', f'{err * 1000:.2f} mm, Breite {second.width * 1000:.1f} mm')     # von weitem ungenauer
 
@@ -452,11 +452,16 @@ def finish(c, looker, planer, scene, home, ctx):
         c.spin(1.0)
 
 
-def richtig_gemeldet(c, ergebnis, kg=None):
-    """Steht das Ergebnis so auf arm/griff, wie Roboter und App es lesen? kg: das wahre Gewicht."""
+def richtig_gemeldet(c, ergebnis, kg=None, steht=None):
+    """Steht das Ergebnis so auf arm/griff, wie Roboter und App es lesen? kg: das wahre Gewicht. steht: wo der Gegenstand
+    vor dem Roboter wirklich steht, wenn der Arm ihn von hier aus nicht greifen kann; auf 1 cm muss das in der Meldung stehen."""
     m = c.gelesen or {}
     passt = m.get('ergebnis') == ergebnis and bool(m.get('text')) and (
         kg is None or abs((m.get('gewicht_kg') or 0.0) - kg) <= 0.10 or m.get('gewicht_mindestens'))
+    if steht is not None:
+        wo = m.get('ort') or {}
+        daneben = math.dist([wo.get(k, math.inf) for k in 'xyz'], steht)
+        c.ok(wo.get('rahmen') == 'base_footprint' and daneben <= 0.01, 'und wo er wirklich steht', f'{daneben * 1000:.1f} mm daneben')
     return c.ok(passt, f'gemeldet: {ergebnis}', m.get('text', 'nichts'))
 
 

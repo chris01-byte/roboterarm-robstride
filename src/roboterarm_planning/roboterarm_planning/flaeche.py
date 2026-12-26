@@ -22,6 +22,9 @@ TIEFE, BREITE = 0.80, 2.40      # m, so groß gilt die Fläche. Wo sie endet, mi
 KAMERA = 0.010                  # m, so weit darf die Handkamera die Fläche anders sehen als der Roboter
 
 
+RAHMEN = 'base_footprint'       # So heißt der Rahmen des Roboters, derselbe wie im Körpermodell
+
+
 class Unbrauchbar(ValueError):
     """Mit dieser Messung darf der Arm nicht planen. Der Text sagt einer Person, warum."""
 
@@ -56,6 +59,12 @@ class Flaeche:
         block = szene.Box('tisch', (*mitte, oben - self.hoehe / 2), (TIEFE + reserve, BREITE, self.hoehe), drehung)
         return replace(scene, table_top_z=oben, table_front_x=weg / math.cos(drehung),
                        obstacles=tuple(b for b in scene.obstacles if b.name != 'tisch') + (block,))
+
+
+def zum_roboter(scene, punkt):
+    """Ein Punkt aus dem Rahmen des Arms in dem des Roboters (RAHMEN): x vorn, y links, z über dem Boden. Kehrt in_szene um."""
+    x, y, z = (float(v) for v in punkt)
+    return x + scene.foot[0], (-y if scene.mirrored else y) + scene.foot[1], z - scene.floor_z
 
 
 def aus_messungen(messungen):

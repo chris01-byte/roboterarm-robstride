@@ -6,9 +6,9 @@ from geometry_msgs.msg import PoseWithCovarianceStamped
 from rclpy.time import Time
 
 from . import flaeche
+from .flaeche import RAHMEN
 
 THEMA = 'flaeche/kante'         # HomeMy: umgeleitet von l2/table_edge
-RAHMEN = 'base_footprint'       # derselbe wie im Körpermodell
 
 
 def werte(msg):
