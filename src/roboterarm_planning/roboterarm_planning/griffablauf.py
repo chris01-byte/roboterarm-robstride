@@ -107,18 +107,20 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
                 out.tries[out.reason] = out.tries.get(out.reason, 0) + 1
                 continue
             planer.attach(name, body=body, at=approach.end)
-            lift = planer.pose(g.lift, g.quaternion, start=approach.end, linear=True)
+            lift, hold = planer.pose(g.lift, g.quaternion, start=approach.end, linear=True), None
+            if lift.ok and g.hold is not None:
+                hold = planer.pose(g.hold, g.quaternion, start=lift.end, linear=True)
             planer.detach(name)
             if body is not None:                        # put it back where it stands
                 planer.remove([name])
                 planer.add([body])
-            if not lift.ok or not check('Anheben', lift):
+            if not lift.ok or not check('Anheben', lift) or hold is not None and not (hold.ok and check('Halten', hold)):
                 planer.allow(name, 'arm_link6', False)
                 out.reason = 'Anheben nicht möglich'
                 out.tries[out.reason] = out.tries.get(out.reason, 0) + 1
                 continue
             out.ok, out.reason, out.grasp = True, '', g
-            out.steps = [('Vorgriff', to_pre), ('Anfahrt', approach), ('Anheben', lift)]
+            out.steps = [('Vorgriff', to_pre), ('Anfahrt', approach), ('Anheben', lift)] + ([('Halten', hold)] if hold else [])
             if drive is None:
                 planer.allow(name, 'arm_link6', False)
                 return out

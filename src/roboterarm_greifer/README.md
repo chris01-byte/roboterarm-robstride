@@ -24,6 +24,7 @@ Konstruktion des Greifers: HomeMy-Repo, `hardware/gripper/85mm-xl330`. Die Kinem
 | `test/test_greifer.py` | 23 Prüfungen: Kinematik, Protokoll, Attrappe und `homemy_gripper` an der Attrappe über `dynamixel_sdk` |
 | `test/test_steuerung.py` | 18 Prüfungen: USB-Kabel, hängender Rechner, Wackelkontakt, zwei Adapter |
 | `test/test_gedaechtnis.py` | 34 Prüfungen: Stromausfall, Neustart, gedrehte Spindel, beschädigte Datei |
+| `test/test_offen.py` | 3 Prüfungen: Das geöffnete Greifernetz der Planung (`greifer_offen.py`) passt zur Kinematik hier |
 
 Schnittstellen und Regeln stehen im Vertrag [`contracts/zustaende.md`](../../contracts/zustaende.md), Abschnitt Greifer.
 

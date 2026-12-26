@@ -163,7 +163,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
 
     def plan_grasp(planer, name, center, hoehe, start, check=None, body=None, grasps=None):
         versucht.append((name, hoehe, check, body, grasps))
-        return SimpleNamespace(ok=geplant, grasp=grasps[0][0])
+        return SimpleNamespace(ok=geplant, grasp=grasps[0][0])          # mit dem Weg weiter nach oben, siehe hold
 
     def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen, daneben):
         assert all(b.name != 'karte' for b in scene.obstacles) and (ort, art, daneben) == ((0.4, 0.0), 'dose', 0.02)
@@ -178,7 +178,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
     assert mit_karte.world.scene.obstacles[-1] is neu and ['ziel'] in mit_karte.bekommen
     (name, hoehe, check, body, [(erster, dort)]), = versucht
     assert (name, hoehe, check, body) == ('ziel', -0.2, mit_karte.enough_room, DOSE) and dort is winkel[erreichbar.HERAN]
-    assert erster.lift == pytest.approx((*g.position[:2], -0.17))       # zum Wiegen erst 3 cm
+    assert erster.lift == pytest.approx((*g.position[:2], -0.17)) and erster.hold == g.lift      # zum Wiegen erst 3 cm
     if geplant:
         assert fund.halten == g.lift and 'ziel' not in mit_karte.entfernt
     else:

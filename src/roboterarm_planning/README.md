@@ -22,12 +22,12 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/gewicht.py`, `config/gewicht.yaml` | Wiegt beim Anheben, was im Greifer ist: aus den Momenten der Gelenke, einmal ohne und einmal mit Gegenstand. Ohne ROS. |
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
-| `test/test_planung.py` | 100 Prüfungen, ohne ROS. |
+| `test/test_planung.py` | 101 Prüfungen, ohne ROS. |
 | `test/test_flaeche.py` | 33 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
 | `test/test_flaeche_lesen.py` | 8 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
-| `test/test_gewicht.py` | 37 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
-| `test/test_planer.py` | Was in der Anfrage an MoveIt steht. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
+| `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
+| `test/test_planer.py` | Was in der Anfrage an MoveIt steht, und wie der Arm sich nach dem Durchhang einstellt. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
 ## Szene und Körpermodell
 
@@ -100,6 +100,7 @@ Der Regler gleicht die Schwerkraft nicht aus. Am Greifpunkt hängt der Arm desha
 
 - `Planer.trim` schiebt den Sollwert um den Durchhang nach, bis der Arm selbst dort steht, wo seine letzte Bahn endete. Dabei kommt er dem geprüften Ort nur näher. Hängt ein Gelenk weiter daneben, als es ein Motor an seiner Momentgrenze könnte (0,06 rad), klemmt etwas, und nichts bewegt sich.
 - Die nächste Bahn beginnt dort (`Planer.start`). Beim Fahren führt `execute` ohne Ruck vom Sollwert in sie hinein.
+- Auf den kurzen geraden Strecken am Gegenstand bleibt der Vorhalt bis zum Ende. Sonst fasst der Arm ihn 5 mm tiefer an als geplant, und beim Heben ragt er 5 mm höher als gerechnet.
 - `drive_back` fährt die letzte Bahn denselben Weg zurück, etwa um einen Gegenstand wieder hinzustellen.
 
 Bevor der Roboter wegfährt, stellt der Arm noch einmal nach. In der Simulation steht er dann mit Last auf 0,5 mm dort, wo der Rückweg geprüft ist.

@@ -30,7 +30,7 @@ GROUP = 'arm'
 FRAME = 'arm_base_link'
 TIP = 'arm_grasp_point'
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
-PILZ = 'pilz_industrial_motion_planner'
+PILZ, LINE = 'pilz_industrial_motion_planner', 'LIN'
 LINEAR_SCALING = 0.25       # 0,025 m/s auf der Geraden
 OMPL_ATTEMPTS = 3
 JOINT_SCALING = 0.8         # 0,4 rad/s, der Regler schießt bis etwa 20 % darüber
@@ -105,12 +105,17 @@ def straight(start, end):
         time_from_start=Duration(seconds=t).to_msg()) for p, t in ((start, 0.0), (end, seconds))])
 
 
-def lead_in(path, ahead, limits):
+def lead_in(path, ahead, limits, fade=True):
     """The same path, but it starts by ahead (rad per joint) beside its first point and runs into it without a jerk.
 
-    At its end both are the same. A path too short for that at TRIM_SPEED gets more time.
+    At its end both are the same. A path too short for that at TRIM_SPEED gets more time. fade=False: beside it all the way.
     """
     ahead, total = np.asarray(ahead, float), _seconds(path.points[-1])
+    if not fade:
+        out = copy.deepcopy(path)
+        for p in out.points:
+            p.positions = [float(v) for v in np.clip(np.array(p.positions) + ahead, *limits)]
+        return out
     if total <= 0.0:
         return straight(np.add(path.points[0].positions, ahead), path.points[-1].positions)
     out, slower = copy.deepcopy(path), max(1.0, PEAK * np.abs(ahead).max() / TRIM_SPEED / total)
@@ -178,7 +183,7 @@ class Planer:
         self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
         self.apply = node.create_client(ApplyPlanningScene, 'apply_planning_scene')
         self._reference = None
-        self._trimmed = None                            # (set point, where the arm stands with it) after trim()
+        self._trimmed = None                            # (set point, where the arm stands with it) after trim() and lines
         node.create_subscription(JointTrajectoryControllerState, 'arm_controller/controller_state',
                                  self._on_controller, 10)
 
@@ -445,11 +450,12 @@ class Planer:
     def execute(self, result, timeout=120.0):
         """Drive exactly this planned trajectory. Returns the MoveIt error code.
 
-        Planned is where the arm goes. If the set point is ahead of it after trim(), it runs into the path on the way.
+        Planned is where the arm goes. If the set point is ahead of it after trim(), it runs into the path on the way. Only
+        along a straight line it stays ahead: Those are short and close to things, and the arm sags the same all along them.
         """
         if not self.executor.wait_for_server(timeout_sec=10.0):
             return MoveItErrorCodes.FAILURE
-        path = self._from_set_point(result.trajectory.joint_trajectory)
+        path = self._from_set_point(result.trajectory.joint_trajectory, result.planner == LINE)
         goal = ExecuteTrajectory.Goal(trajectory=result.trajectory if path is result.trajectory.joint_trajectory else
                                       RobotTrajectory(joint_trajectory=path))
         handle = self._spin(self.executor.send_goal_async(goal), 10.0)
@@ -458,13 +464,18 @@ class Planer:
         done = self._spin(handle.get_result_async(), timeout)
         return MoveItErrorCodes.TIMED_OUT if done is None else done.result.error_code.val
 
-    def _from_set_point(self, path):
-        """path itself, or, after trim(), led into from where the controller points."""
+    def _from_set_point(self, path, line):
+        """path itself, or, after trim(), led into from where the controller points. line: it stays ahead to the end."""
         here = self.reference()
         if here is None or not path.points:
             return path
         ahead = np.subtract(here, path.points[0].positions)
-        return lead_in(path, ahead, self.limits) if 1e-4 < np.abs(ahead).max() <= SAG else path
+        if not 1e-4 < np.abs(ahead).max() <= SAG:
+            return path
+        led = lead_in(path, ahead, self.limits, fade=not line)
+        if line:
+            self._trimmed = list(led.points[-1].positions), list(path.points[-1].positions)
+        return led
 
     def drive_back(self, result, timeout=120.0):
         """Drive the path just driven back to its start, straight through the trajectory controller. True once it is there.
@@ -476,7 +487,8 @@ class Planer:
         here = self.reference()
         if here is None or not result.ok or np.abs(np.subtract(self.start(here), result.end)).max() > SAME_POINT:
             return False
-        return self._follow(self._from_set_point(reversed_trajectory(result.trajectory.joint_trajectory)), timeout)
+        back = reversed_trajectory(result.trajectory.joint_trajectory)
+        return self._follow(self._from_set_point(back, result.planner == LINE), timeout)
 
     def trim(self, q, measured, timeout=30.0):
         """Under its load the arm hangs below its set point. Move that up by as much, so that the arm itself stands in q.
@@ -536,7 +548,7 @@ class Planer:
         """
         if scaling is None:
             scaling = LINEAR_SCALING if linear else 1.0
-        goal, planner = self.pose_goal(position, quaternion), 'LIN' if linear else 'PTP'
+        goal, planner = self.pose_goal(position, quaternion), LINE if linear else 'PTP'
         result = self.plan(goal, start, planner=planner, execute=execute, scaling=scaling)
         if linear and not result.ok and not execute:
             result = self.plan(goal, start, planner=planner, scaling=scaling / 2)

@@ -86,18 +86,15 @@ class Looker:
         def plan(found):
             self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
             self.planer.add([found.ziel])
-            grasps, hold = [], {}
-            for g, joints in found.wahl:
-                first = g if lift is None else replace(g, lift=(*g.position[:2], g.position[2] + lift))
-                grasps.append((first, joints[erreichbar.HERAN]))
-                hold[id(first)] = g.lift
+            grasps = [(g if lift is None else replace(g, lift=(*g.position[:2], g.position[2] + lift), hold=g.lift),
+                       joints[erreichbar.HERAN]) for g, joints in found.wahl]
             center = found.messung.center[:2]
             out = griffablauf.plan_grasp(self.planer, 'ziel', center, found.wahl[0][0].position[2], self.planer.start(self.joints),
                                          body=found.ziel, grasps=grasps, check=self.enough_room)
             if not out.ok:
                 self.planer.remove(['ziel'])
                 return None
-            found.halten = hold[id(out.grasp)]
+            found.halten = out.grasp.hold or out.grasp.lift
             return out
         found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error)
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))

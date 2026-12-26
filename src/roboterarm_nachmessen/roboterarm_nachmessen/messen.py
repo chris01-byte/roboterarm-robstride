@@ -14,6 +14,7 @@ hand in section C, by the OAK in section D, to 5 cm) and measures it there:
 The top face is used because a camera looking down sees it whole, while the
 sides are only seen from one side.
 """
+import math
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -21,6 +22,7 @@ from scipy import ndimage
 
 KINDS_ROUND = ('dose', 'becher')
 NEAR_GUESS = 0.010              # m, so well the height of the table is known beforehand (flaeche.KAMERA)
+SMALL_REST = 0.17               # m: Of a table seen less wide than that, the tilt is not to be trusted, see _layer
 
 
 @dataclass
@@ -55,8 +57,8 @@ def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
         close = np.abs(points[:, 2] - z_guess)
         near = points[close < NEAR_GUESS]
         if len(near) >= max(300, 0.2 * np.sum(close < 0.05)):
-            found = table_plane(near, None, tol, iterations, rng)
-            if found is not None and np.sum(np.abs(near @ found[0] - found[1]) < tol) >= 0.5 * len(near):
+            found = _layer(near, tol)
+            if found is not None:
                 return found
     rng = rng or np.random.default_rng(0)
     pts = points if z_guess is None else points[np.abs(points[:, 2] - z_guess) < 0.05]
@@ -87,6 +89,33 @@ def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
     return n, float(n @ centroid)
 
 
+def _layer(points, tol):
+    """Plane through the level layer that holds the most of these points, None if that is less than half of them.
+
+    Between other things often only a small rest of the table is to be seen. A plane that may tilt as it likes takes in the
+    edge of a plate or board beside it, 1.6 degrees off, and at the object the table is then 6 mm too low (26.12.2026).
+    So the search starts level, and a rest less than SMALL_REST wide stays level.
+    """
+    level = np.array([0.0, 0.0, 1.0])
+    low, high = points[:, 2].min() - 2 * tol, points[:, 2].max() + 2 * tol
+    counts, edges = np.histogram(points[:, 2], np.arange(low, high, 1e-3))
+    n, off = level, float(edges[np.argmax(np.convolve(counts, np.ones(round(2e3 * tol)), 'same'))])
+    for _ in range(4):
+        inliers = points[np.abs(points @ n - off) < tol]
+        if len(inliers) < 0.5 * len(points):
+            return None
+        middle = inliers.mean(axis=0)
+        flat = inliers - middle
+        spread = np.linalg.eigvalsh(flat[:, :2].T @ flat[:, :2] / len(flat))[0]
+        if math.sqrt(12.0 * max(spread, 0.0)) < SMALL_REST:
+            n = level
+        else:
+            slope = np.linalg.lstsq(flat[:, :2], flat[:, 2], rcond=None)[0]
+            n = np.array([*-slope, 1.0]) / math.sqrt(1.0 + slope @ slope)
+        off = float(n @ middle)
+    return n, off
+
+
 def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_error=None):
     """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame.
 
@@ -101,6 +130,10 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         return Measurement(False, 'keine Tischebene')
     n, off = plane
     height = points @ n - off
+
+    def table_at(xy):
+        """Height of the table right there. Far from what was seen of it even a small tilt adds up."""
+        return float((off - n[:2] @ xy) / n[2])
     hint = np.asarray(hint, float)[:2]
     # look a bit beyond the search circle, so that an object only touched by it is measured whole
     reach = m['suchradius'] + m['rand']
@@ -108,7 +141,7 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     near = (height > m['ueber_tisch']) & (height < 0.35) & (dist < reach)
     pts, h, d = points[near], height[near], dist[near]
     if len(pts) < m['min_punkte']:
-        return Measurement(False, f'zu wenig Punkte an der Stelle ({len(pts)})', table_z=off)
+        return Measurement(False, f'zu wenig Punkte an der Stelle ({len(pts)})', table_z=table_at(hint))
     # group on a grid in the table plane
     cell = m['raster']
     origin = hint - reach
@@ -130,20 +163,20 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         if closest <= m['suchradius']:
             groups.append((closest, k))
     if not groups:
-        return Measurement(False, 'kein Gegenstand an der Stelle', table_z=off)
+        return Measurement(False, 'kein Gegenstand an der Stelle', table_z=table_at(hint))
     groups.sort()
     best, chosen = groups[0]
     doubt = best + m['zweifel_abstand'] if hint_error is None else hint_error
     rivals = [(c, k) for c, k in groups[1:] if c < doubt and sizes[k] >= m['zweifel'] * sizes[chosen]]
     if rivals:
-        return Measurement(False, f'Zweifel: {len(rivals) + 1} Gegenstände an der Stelle', table_z=off,
+        return Measurement(False, f'Zweifel: {len(rivals) + 1} Gegenstände an der Stelle', table_z=table_at(hint),
                            details={'abstaende_mm': [round(1000 * c) for c, _ in groups]})
     obj, oh = pts[point_label == chosen], h[point_label == chosen]
     top = np.percentile(oh, 99)
     in_band = oh > top - m['deckel_band']
     band = obj[in_band]
     if len(band) < 30:
-        return Measurement(False, 'Oberseite nicht zu sehen', table_z=off)
+        return Measurement(False, 'Oberseite nicht zu sehen', table_z=table_at(hint))
     top = float(np.median(oh[in_band]))                               # the face itself, not its noise
     # the near half of the top is covered by more pixels than the far half; work on an even grid instead
     cells, cell = _face_cells(band[:, :2], m['deckel_raster'])
@@ -157,8 +190,9 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         yaw = 0.0
     else:
         center, width, length, yaw = _rectangle(cells, cell)
-    return Measurement(True, '', np.array([center[0], center[1], off]), float(top), float(width), float(length),
-                       float(yaw), off, len(obj), {'deckel': len(band)})
+    here = table_at(np.asarray(center[:2]))
+    return Measurement(True, '', np.array([center[0], center[1], here]), float(top), float(width), float(length),
+                       float(yaw), here, len(obj), {'deckel': len(band)})
 
 
 def _face_cells(xy, cell):

@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft. Am echten Arm ist noch nichts aufgenommen.
 | `roboterarm_kalibrierung/aufnahme.py` | Lagen anfahren, Bilder aufnehmen, Ecken mitteln |
 | `roboterarm_kalibrierung/kalibrieren_node.py` | Das Programm für B4 und B5, Knoten `kalibrieren` |
 | `roboterarm_kalibrierung/kamera_node.py` | Kamera-Attrappe für die Simulation, Knoten `gemini_attrappe` |
-| `test/test_kalibrierung.py` | 11 Prüfungen, ohne ROS und ohne Hardware, eine davon mit OpenCV |
+| `test/test_kalibrierung.py` | 13 Prüfungen, ohne ROS und ohne Hardware, eine davon mit OpenCV |
 
 ## Was die Rechnung bestimmt
 

@@ -151,6 +151,27 @@ def test_a_free_view_is_found_near_the_shoulder_and_far_out(world, dx, y):
     assert math.degrees(math.acos(np.clip(cam[:3, 2] @ to_target / np.linalg.norm(to_target), -1, 1))) < 0.5
 
 
+def test_a_small_rest_of_the_table_does_not_tilt_towards_the_board_beside_it():
+    """Frei angepasst kippte die Ebene dort um 1,6 Grad, und die Fläche schien 1 bis 3 cm tiefer zu liegen."""
+    rng, oben = np.random.default_rng(4), -0.31
+    rest = np.column_stack([rng.uniform(0.40, 0.46, 9000), rng.uniform(-0.2, 0.0, 9000), rng.normal(oben, 0.001, 9000)])
+    brett = np.column_stack([rng.uniform(0.46, 0.60, 5000), rng.uniform(-0.2, 0.0, 5000), rng.normal(oben + 0.007, 0.001, 5000)])
+    dose = np.column_stack([rng.uniform(0.47, 0.52, 800), rng.uniform(-0.12, -0.07, 800), rng.normal(oben + 0.115, 0.001, 800)])
+    m = messen.measure(np.vstack([rest, brett, dose]), (0.495, -0.095), 'dose', kuenstlich.World().cfg, z_guess=oben + 0.004)
+    assert m.table_z == pytest.approx(oben, abs=0.001) and m.height == pytest.approx(0.115, abs=0.002)
+    n, off = messen.table_plane(np.vstack([rest, brett]), oben + 0.004)
+    assert n[2] == 1.0 and off == pytest.approx(oben, abs=0.001)
+
+
+def test_a_tilted_table_is_measured_at_the_object_not_below_the_shoulder():
+    rng, neig = np.random.default_rng(5), math.radians(0.6)
+    xy = rng.uniform((0.3, -0.4), (0.8, 0.3), (40000, 2))
+    platte = np.column_stack([xy, -0.30 + math.tan(neig) * (xy[:, 0] - 0.5) + rng.normal(0, 0.001, len(xy))])
+    dose = np.column_stack([rng.uniform(0.6, 0.65, 800), rng.uniform(-0.12, -0.07, 800), rng.normal(-0.185, 0.001, 800)])
+    m = messen.measure(np.vstack([platte, dose]), (0.62, -0.09), 'dose', kuenstlich.World().cfg, z_guess=-0.302)
+    assert m.table_z == pytest.approx(-0.30 + math.tan(neig) * (m.center[0] - 0.5), abs=0.001) and m.center[2] == m.table_z
+
+
 def test_a_large_plate_is_not_taken_for_the_table(world):
     """Der Teller füllt den größten Teil des Bilds und ist 17 mm hoch. Die Höhe des Tischs ist vorher auf 1 cm bekannt."""
     x, y = spot(world)

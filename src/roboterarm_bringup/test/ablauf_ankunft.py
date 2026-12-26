@@ -174,6 +174,7 @@ class Zeuge:
 
 def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     """Ein Griff, nur geplant und geprüft. ausgang: Szene, bevor der Arm die Fläche kennt. Gibt zurück, was herauskam."""
+    from ablauf_greifen import LIFT
     from roboterarm_nachmessen import tiefe, umgebung
     from roboterarm_nachmessen.ablauf import JOINTS
     from roboterarm_planning import flaeche, griff, griffablauf, szene
@@ -213,7 +214,7 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
             z.ok(False, 'Fläche', str(grund))
             return
         try:
-            fund = looker.umsehen(gemeldet, art, hint_error=a.get('genau'))
+            fund = looker.umsehen(gemeldet, art, LIFT, a.get('genau'))
         except flaeche.Unbrauchbar as grund:
             z.ok(False, 'Höhe', str(grund))
             return
@@ -232,14 +233,18 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
         if not fahren(out.steps[0][1].end, 'Weg zum Vorgriff', extra=[fund.ziel]):
             return
         eng([looker.bahnen[-1].positions], [ding], 'luft_mm', 0.10)
-        looker.bahnen += [schritt for _, schritt in out.steps[1:]]
-        looker.joints = np.array(out.end)
+        heran, anheben, weiter = (schritt for _, schritt in out.steps[1:])
+        looker.bahnen += [heran, anheben]
+        looker.joints = np.array(anheben.end)
         haut = held_surface(fund.ziel, hoch - oben, pitch=math.radians(g.pitch_deg))
         gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
-        planer.attach('ziel', body=fund.ziel, at=out.steps[1][1].end)
+        planer.attach('ziel', body=fund.ziel, at=heran.end)
         # An Tischen geht der Arm nach „Tragen am Tisch“, wenn dort Platz ist. Sonst hält er still, bis der Roboter weg ist.
         ab = len(looker.bahnen) - 1                                 # ab dem Anheben hat er den Gegenstand dabei
         aus['am_tisch'] = looker.tragen_am_tisch(gehalten)[0]
+        if not aus['am_tisch']:
+            looker.bahnen.append(weiter)
+            looker.joints = np.array(weiter.end)
         eng([b.positions for b in looker.bahnen[ab:]], fremd, 'fremd_mm', gehalten=gehalten)
         z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut, luft=0.0), 'der Roboter kann zurückfahren')
         eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten, weg=np.arange(0.0, 0.41, 0.02))

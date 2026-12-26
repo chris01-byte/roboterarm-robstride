@@ -236,6 +236,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     if not c.ok(ok, 'gerade zugestellt', text):
         return False
     looker.spin(1.0)
+    entry['griff_daneben_mm'] = round(math.dist(world.arm.grasp_point(c.truth)[:3, 3], g.position) * 1000, 1)
     leer = looker.stand()                                       # für das Wiegen, noch ohne Gegenstand
     before = np.array(c.objects['ziel'][2:4])
     offset = across(world, c.truth, before)
@@ -260,6 +261,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     entry.update(breite_mm=round(res.position * 1000, 1), kraft_n=round(res.effort, 1),
                  zentriert_mm=round(float(np.linalg.norm(after - before)) * 1000, 2))
     low, high = between_the_jaws(world, art, g)
+    c.ok(entry['griff_daneben_mm'] < 3.0, 'Greifpunkt auf 3 mm wie geplant', f"{entry['griff_daneben_mm']} mm")
     c.ok(low <= res.position <= high and abs(res.effort - FORCE) <= 0.15 * FORCE, 'Breite und Kraft',
          f'{res.position * 1000:.1f} mm bei {low * 1000 + 2:.0f}{f" bis {high * 1000 - 2:.0f}" if high - low > 0.0041 else ""} mm, '
          f'{res.effort:.1f} N bei {FORCE:.0f} N, '
@@ -305,8 +307,9 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
         planer.detach('ziel')
         planer.remove(['ziel'])
         return 'verloren'
-    # Mit der Last hängt der Arm weiter durch. Nachstellen wie am Vorgriff, und beim Tragen so viel mehr Abstand halten.
-    durchhang = waage.durchhang(lift.end, voll.winkel)
+    # Mit der Last hängt der Arm weiter durch. Nachstellen wie am Vorgriff, und beim Tragen so viel mehr Abstand halten:
+    # Auf freien Fahrten läuft der Vorhalt aus, und er hängt an ihrem Ende wieder ganz durch.
+    durchhang = waage.durchhang(planer.reference() or lift.end, voll.winkel)
     ok, text = looker.nachstellen(lift.end, voll.winkel)
     if not c.ok(ok, 'gegen den Durchhang mit Last nachgestellt', f'{durchhang * 1000:.1f} mm, {text}'):
         return False
@@ -345,6 +348,8 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     ok, text = looker.drive_back()                              # er stellt ihn wieder hin, wo er stand
     if not c.ok(ok, 'zurück über den Platz', text):
         return False
+    c.spin(1.0)
+    c.ok(*mit_text(looker.nachstellen(lift.end, looker.stand().winkel), 'dort noch einmal nachgestellt'))
     if not abstellen(c, looker, planer, scene, ctx, target, carried, wide, art):
         return False
     entry['versetzt_mm'] = round(float(np.linalg.norm(np.array(c.objects['ziel'][2:4]) - start)) * 1000, 2)

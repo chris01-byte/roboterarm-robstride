@@ -38,6 +38,7 @@ class Grasp:
     lift: tuple             # position after lifting
     width: float = None     # room a box needs between the jaws, m; None: as measured, for round objects
     side: float = None      # side of the box the jaws close over, m
+    hold: tuple = None      # where the arm lifts it from there, to stand still while the robot drives back; None: nowhere
 
     @property
     def quaternion(self):

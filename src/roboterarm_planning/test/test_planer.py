@@ -200,6 +200,26 @@ def test_die_bahn_beginnt_am_sollwert_und_endet_wie_geplant(dauer, wird):
     assert max(max(x.positions) for x in knapp.points) <= 0.31
 
 
+def test_auf_der_geraden_bleibt_der_vorhalt_bis_zum_ende(haengt, monkeypatch):
+    """Sonst hinge der Arm am Gegenstand 5 mm tiefer, fasste ihn dort an, und beim Heben ragte er 5 mm zu hoch."""
+    fertig = SimpleNamespace(result=SimpleNamespace(error_code=SimpleNamespace(val=MoveItErrorCodes.SUCCESS)))
+    haengt.executor = SimpleNamespace(wait_for_server=lambda timeout_sec: True, send_goal_async=lambda goal: haengt.auftraege.append(
+        goal) or SimpleNamespace(accepted=True, get_result_async=lambda: fertig))
+    monkeypatch.setattr(planer.ExecuteTrajectory, 'Goal', lambda trajectory: trajectory)
+    gerade = bahn(0.3, 0.35, 0.4)
+    gerade.planner = planer.LINE
+    haengt.trim([0.3] * 6, haengt.ist)
+    haengt.soll = [0.32] * 6
+    haengt.execute(gerade)
+    punkte = haengt.auftraege[-1].joint_trajectory.points
+    assert [p.positions[0] for p in punkte] == pytest.approx([0.32, 0.37, 0.42])
+    assert [list(p.velocities) for p in punkte] == [list(p.velocities) for p in gerade.trajectory.joint_trajectory.points]
+    haengt.soll = [0.42] * 6
+    assert haengt.start([0.4] * 6) == pytest.approx([0.4] * 6), 'die nächste Bahn beginnt am geplanten Ende'
+    assert haengt.drive_back(gerade)                                    # und genauso zurück
+    assert [p.positions[0] for p in haengt.auftraege[-1].trajectory.points] == pytest.approx([0.42, 0.37, 0.32])
+
+
 def test_wer_schon_da_ist_rueckt_sanft_ein(haengt):
     neu = planer.lead_in(bahn(0.3).trajectory.joint_trajectory, [0.02] * 6, haengt.limits)
     assert [list(p.positions) for p in neu.points] == [pytest.approx([0.32] * 6), [0.3] * 6]
@@ -268,6 +288,27 @@ def test_die_karte_ist_fuer_moveit_ein_koerper_aus_vielen_quadern():
     assert obj.id == 'karte' and len(obj.primitives) == len(obj.primitive_poses) == len(k.quader()) > 5
     genommen = sum(np.prod(p.dimensions) for p in obj.primitives[:-4])
     assert genommen == pytest.approx(k.gesperrt().sum() * karte.ZELLE ** 3)
+
+
+@pytest.mark.parametrize('oben_frei', [True, False])
+def test_auch_das_hochhalten_nach_dem_wiegen_ist_vorher_geplant(oben_frei):
+    """Sonst stünde der Arm nach dem Wiegen mit dem Gegenstand da und fände den Weg nach oben nicht."""
+    g = griff.candidates((0.4, 0.0), -0.2, 0.03)[0]
+    from dataclasses import replace
+    g, geplant = replace(g, hold=(*g.position[:2], g.position[2] + 0.08)), []
+
+    def pose(ort, drehung, start=None, linear=False):
+        geplant.append(tuple(ort))
+        return SimpleNamespace(ok=oben_frei or tuple(ort) != g.hold, end=[len(geplant)] * 6)
+    p = SimpleNamespace(ik_solution=lambda *a, **k: [0.0] * 6, limits=(np.full(6, -3.0), np.full(6, 3.0)), pose=pose,
+                        joints=lambda q, start=None: (SimpleNamespace(ok=True, end=list(q)), None),
+                        allow=lambda *a: None, attach=lambda *a, **k: None, detach=lambda *a: None)
+    out = griffablauf.plan_grasp(p, 'ziel', (0.4, 0.0), -0.2, [0.0] * 6, grasps=[(g, [0.0] * 6)])
+    assert geplant == [g.position, g.lift, g.hold] and out.ok is oben_frei
+    if oben_frei:
+        assert [name for name, _ in out.steps] == ['Vorgriff', 'Anfahrt', 'Anheben', 'Halten'] and out.end == [3] * 6
+    else:
+        assert out.reason == 'Anheben nicht möglich'
 
 
 def test_ein_griff_mit_bekannten_winkeln_wird_nur_von_dort_aus_versucht():
