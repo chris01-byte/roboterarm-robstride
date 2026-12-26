@@ -114,6 +114,8 @@ Am 21.12.2026 im Gleichtakt, auf einem Rechner mit 4 Kernen: alle sechs ohne Feh
 
 Am 24.12.2026 `ablauf_serie.py` mit `physik:=mujoco`: 90 von 90 Griffen, auf den Fahrten stößt der Arm nirgends an, und jeder Fehlerfall endet im Halt. Einzelheiten: [`docs/mujoco_bericht.md`](../../docs/mujoco_bericht.md), Abschnitt C6.
 
+Seit dem 26.12.2026 sieht sich der Arm vor jedem Griff um. Mit diesem Ablauf bestanden in MuJoCo alle Fehlerfälle der Serie, der Not-Halt, ein Griff am tiefsten Platz und sieben vollgestellte Umgebungen aus `ablauf_ankunft.py --reihe voll`, ohne einen Stoß. Die 90 Griffe der Serie sind damit noch nicht wiederholt. Ihre zwei tiefsten Plätze liegen jetzt 29 statt 33 cm hinter der Kante, weiter hinten sieht die Handkamera auf diesem Tisch nicht genug.
+
 | Messwert aus `ablauf_sim.py` | Wert |
 | --- | --- |
 | Größte Abweichung in „Bereit“ | 0,6° |

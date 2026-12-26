@@ -53,7 +53,8 @@ from roboterarm_robstride import netz
 from roboterarm_sim import uhr
 
 ARTEN = ('dose', 'becher', 'schachtel')
-# cm hinter der Tischkante und cm seitlich, alle greifbar laut Griffkarte der Dose (ablauf_planung.py)
+# cm hinter der Tischkante und cm seitlich, alle greifbar laut Griffkarte der Dose (ablauf_planung.py). Greifen könnte der Arm
+# bis 33 cm, aber auf dem 60 cm tiefen, frei stehenden Tisch sieht die Handkamera dort nicht genug.
 PLAETZE = ((12, -25), (12, -5), (12, 15), (19, -15), (19, 5), (26, -25), (26, -5), (26, 15), (29, -10), (29, 0))
 UNERREICHBAR = (45, -15)
 MINDESTENS = 0.90
