@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Fast DDS für den Arm: nur auf diesem Rechner, ohne gemeinsamen Speicher (docs/netzwerk.md).
-     Eingestellt wird es von roboterarm_robstride/netz.py. Die Puffer mit 4 MB braucht es für Kamerabilder. -->
+     Eingestellt wird es von roboterarm_robstride/netz.py. Die Puffer mit 4 MB braucht es für Kamerabilder.
+     Jedes Programm meldet sich jede Sekunde statt alle 3 s: Startet eines nach einem Absturz neu, hören sich alle nach
+     höchstens 1,2 statt 3,1 s wieder. -->
 <dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <profiles>
     <transport_descriptors>
@@ -20,6 +22,14 @@
           <transport_id>nur_dieser_rechner</transport_id>
         </userTransports>
         <useBuiltinTransports>false</useBuiltinTransports>
+        <builtin>
+          <discovery_config>
+            <leaseAnnouncement>
+              <sec>1</sec>
+              <nanosec>0</nanosec>
+            </leaseAnnouncement>
+          </discovery_config>
+        </builtin>
       </rtps>
     </participant>
   </profiles>

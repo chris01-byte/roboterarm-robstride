@@ -39,6 +39,15 @@ def test_the_profile_listens_only_on_this_computer_and_uses_no_shared_memory():
     assert {int(transport.find(f'd:{p}BufferSize', ns).text) for p in ('send', 'receive')} == {4 * 1024 * 1024}
 
 
+def test_after_a_restart_the_programs_find_each_other_within_a_second():
+    """So oft meldet sich jedes Programm. Mit den 3 s von Fast DDS dauerte es nach fast jedem zweiten Neustart über 1,2 s."""
+    wurzel = ET.parse(netz.profil()).getroot()
+    ns = {'d': wurzel.tag[1:].split('}')[0]}
+    takt, = wurzel.iterfind('.//d:participant/d:rtps/d:builtin/d:discovery_config/d:leaseAnnouncement', ns)
+    sekunden, nano = (int(teil.text) for teil in takt)
+    assert 0.5 <= sekunden + nano * 1e-9 <= 1.0
+
+
 def test_the_environment_beats_settings_that_would_undo_the_profile(monkeypatch):
     monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
     monkeypatch.setenv('ROS_LOCALHOST_ONLY', '1')
