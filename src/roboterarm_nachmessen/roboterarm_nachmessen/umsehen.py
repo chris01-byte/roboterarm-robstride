@@ -31,6 +31,7 @@ LUFT = 0.0125                   # m um den Arm in der Haltung, etwas mehr als se
 # m: So weit neben dem Griffweg muss alles gesehen sein. Zu Belegtem bleiben 10 mm, hier reichen die direkten Nachbarn der
 # Zellen, durch die er fährt. Mit 10 mm fehlten am Ende oft ein, zwei Zellen, denen er gar nicht nahe kommt.
 LUFT_UNGESEHEN = 0.005
+WANDERT = 0.010                 # m: So weit seitlich kommt der Roboter beim Zurückfahren höchstens ab, HomeMy rechnet mit 5 mm
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
 BLICKE = 8                      # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
 NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
@@ -254,16 +255,22 @@ class Umsicht:
                 gut.append((zeigt, i))
         return gut
 
-    def rueckweg(self, karte, q, ding=None):
-        """Punkte, durch die der Arm kommt, wenn er in q stillhält und der Roboter gerade zurückfährt, bis er frei ist.
-
-        ding: Oberfläche eines gehaltenen Gegenstands im Rahmen arm_grasp_point.
-        """
+    def _oberflaeche(self, q, ding=None, huelle=False):
+        """Punkte auf dem Arm in q. ding: Oberfläche eines gehaltenen Gegenstands im Rahmen arm_grasp_point. huelle: für die
+        Körper, mit denen MoveIt plant."""
         glieder = self.world.arm.links(q)
-        teile = [_bewegt(glieder[i - 1], p) for i, p in self.fein.items()]
+        teile = [_bewegt(glieder[i - 1], p) for i, p in (self.grob if huelle else self.fein).items()]
         if ding is not None:
             teile.append(_bewegt(glieder[-1] @ self.world.arm.grasp, ding))
-        alle = np.vstack(teile)
+        return np.vstack(teile)
+
+    def ueber_der_kante(self, karte, q, ding=None):
+        """So weit ragt der Arm in q über die Kante, m. Negativ: So weit bleibt er davor."""
+        return float(karte.lokal(self._oberflaeche(q, ding))[:, 0].max())
+
+    def rueckweg(self, karte, q, ding=None, huelle=False):
+        """Punkte, durch die der Arm kommt, wenn er in q stillhält und der Roboter gerade zurückfährt, bis er frei ist."""
+        alle = self._oberflaeche(q, ding, huelle)
         tief = max(float(karte.lokal(alle)[:, 0].max()), 0.0)
         return np.vstack([alle - [d, 0.0, 0.0] for d in np.arange(0.0, tief + karten.ZELLE, karten.ZELLE)])
 
@@ -271,6 +278,18 @@ class Umsicht:
         """Kann der Roboter mit stillem Arm in q gerade zurückfahren, ohne dass etwas im Weg oder ungesehen ist?"""
         zellen, drin = karte.zellen(self.rueckweg(karte, q, ding))
         return drin and not (karte.raum(zellen, luft) & karte.gesperrt()).any()
+
+    def nach_fahrt(self, karte, weg, q, ding=None):
+        """Die Karte, wenn der Roboter mit stillem Arm in q um weg gerade zurückgefahren ist: (für die eigene Prüfung, für MoveIt).
+
+        Ganz gerade fährt er nicht, also wird alles Gesperrte um WANDERT größer. Frei bleibt der Rest der Gasse, durch die der
+        Arm dabei kam: Die hat er vor dem Griff frei gesehen (kommt_zurueck). Dort darf MoveIts Hülle auch in Ungesehenes ragen.
+        """
+        neu = karte.verschoben(weg)
+        gasse, huelle = (neu.raum(neu.zellen(self.rueckweg(neu, q, ding, grob))[0], luft)
+                         for grob, luft in ((False, LUFT_UNGESEHEN), (True, karten.ZELLE)))
+        gesperrt = neu.dicker(WANDERT).gesperrt() & (neu.gesperrt() | ~gasse)
+        return neu.kopie(gesperrt), neu.kopie(gesperrt & ~(huelle & (neu.zustand != karten.BELEGT)))
 
     def frei(self, nummer):
         """Hält der Arm in dieser Haltung Abstand zu Körper, Fläche und allem, was niemand gesehen hat?

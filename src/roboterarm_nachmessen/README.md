@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 22 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 37 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_karte.py`, `test/test_umsehen.py` | 43 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -66,7 +66,9 @@ Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues 
 
 **Gesehen sein muss** der Raum, durch den der wirkliche Arm mit dem Gegenstand kommt, und 5 mm darum herum; zu Belegtem bleiben 10 mm. Die Finger, mit denen MoveIt rechnet, sind bis 12 mm größer. Wo nur sie in Ungesehenes ragen, bekommt MoveIt den Platz frei, und die eigene Prüfung wacht weiter mit der ganzen Karte. Vorher hielt dort eine einzige ungesehene Zelle den Arm am leeren Tisch auf (26.12.2026).
 
-**Die Karte gilt nur, solange der Roboter steht** und niemand etwas verrückt. Nach jeder Fahrt beginnt sie neu.
+**Die Karte gilt nur, solange der Roboter steht** und niemand etwas verrückt. Für den nächsten Griff beginnt sie neu.
+
+**Nach dem Griff kommt sie einmal mit.** Der Roboter fährt mit still gehaltenem Gegenstand gerade zurück. Dann misst der Arm die Kante neu, und die Karte rückt um die gefahrene Strecke weg (`Looker.tragen`). Ganz gerade fährt der Roboter nicht, deshalb gilt alles Gesperrte als 1 cm dicker, nur die Gasse nicht, durch die der Arm gerade kam. Hängt der Gegenstand noch über der Fläche oder weniger als 2 cm davor, zieht der Arm ihn zuerst gerade weiter zurück, als führe der Roboter noch ein Stück. So kommt er auch nach „Tragen“, wenn hinter dem Roboter wenig Platz ist. Hat sich der Roboter um mehr als 3° gedreht oder ist die Fläche 2 cm höher oder tiefer als vorher, gilt die Karte nicht mehr, und hinter der Kante ist wieder alles gesperrt.
 
 **Was sie nicht kann:**
 

@@ -277,6 +277,44 @@ def test_the_way_back_belongs_to_the_grasp(welt):
     assert all(g.lift[2] - g.position[2] < 0.05 for _, _, g, _, _ in neu if g.pitch_deg == alle[0][2].pitch_deg)
 
 
+def test_after_the_drive_back_the_arm_still_knows_what_it_saw(welt):
+    """Der Roboter ist zurückgefahren, der Gegenstand hängt noch über der Fläche. Die Gasse, durch die er kam, bleibt frei, alles
+    andere wird um 1 cm dicker. MoveIts Hülle darf in Ungesehenes ragen, aber in nichts, was dort wirklich steht."""
+    scene, ort = vor(welt, 0.92, tief=0.16)
+    ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + 0.0585), 0.0345, 0.113)
+    m = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), 0.115, 0.065, 0.065, 0.0, scene.table_top_z)
+    alles_frei = karte.Karte(scene)
+    alles_frei.zustand[:] = karte.FREI
+    wege = umsehen.Wege(welt.umsicht, scene, alles_frei, ziel, umsehen.griffe(m, 'dose', scene.table_top_z))
+    _, _, g, haltungen, _ = wege.moegliche(alles_frei, 1)[0]
+    q, haut = haltungen[-1], umsehen.held_surface(ziel, 0.06)
+
+    def raum(k, luft, huelle=False):
+        return k.raum(k.zellen(welt.umsicht.rueckweg(k, q, haut, huelle))[0], luft)
+    k = karte.Karte(scene)                                              # nur die Gasse ist frei gesehen, dicht daneben steht etwas
+    gasse = raum(k, umsehen.LUFT_UNGESEHEN)
+    k.zustand[gasse] = karte.FREI
+    daneben = raum(k, 0.015) & ~raum(k, 0.010)
+    k.zustand[daneben] = karte.BELEGT
+    weg = 0.10
+    eigene, moveit = welt.umsicht.nach_fahrt(k, weg, q, haut)
+    neu = k.verschoben(weg)
+    assert np.allclose(eigene.ursprung, neu.ursprung) and np.allclose(moveit.ursprung, neu.ursprung)
+    rest, frei = raum(neu, umsehen.LUFT_UNGESEHEN), ~eigene.gesperrt()
+    assert rest.any() and rest.sum() < gasse.sum()                      # er hängt noch darüber, aber nicht mehr so weit
+    assert (frei & gasse & rest).any() and not (frei & ~gasse).any()
+    assert not (~frei & gasse & rest).any()                             # weiter gerade zurück ginge es
+    hinten = gasse & ~raum(neu, umsehen.LUFT_UNGESEHEN + 0.015)         # wo er schon war, zählt der größere Abstand
+    assert hinten.any() and (~frei & hinten).any()
+    huelle = raum(neu, karte.ZELLE, huelle=True)
+    offen = ~moveit.gesperrt() & ~frei                                  # nur das bekommt MoveIt zusätzlich
+    assert offen.any() and not (offen & ~huelle).any()
+    assert not (~moveit.gesperrt() & (neu.zustand == karte.BELEGT)).any()
+    # Ohne Karte ist hinter der Kante alles gesperrt, auch die Gasse
+    blind, _ = welt.umsicht.nach_fahrt(karte.Karte(scene), 0.0, q, haut)
+    assert blind.gesperrt().all()
+
+
 def test_a_view_past_the_end_of_the_table_counts_for_nothing(welt):
     """Über einen frei stehenden Tisch hinweg ist nur der ferne Boden, und ohne Messwert dahinter wird davor nichts frei."""
     scene, ort = vor(welt, 0.75, tief=0.26)

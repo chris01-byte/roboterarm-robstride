@@ -14,7 +14,7 @@ import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning import erreichbar, gewicht, griffablauf, karte, szene
+from roboterarm_planning import erreichbar, gewicht, griff, griffablauf, karte, szene
 from roboterarm_planning.pruefung import check_path, clearances, too_near
 
 from . import blick, messen, umsehen
@@ -26,6 +26,9 @@ body_of = blick.body_of
 # Abstand streifte er in MuJoCo auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).
 ABSTAND = 0.010
 MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem Tisch und Gegenstand, dann ohne
+# Nach dem Zurückfahren, siehe tragen(). rad, m: So weit dürfen Drehung und Höhe der Fläche anders sein als vorher. Und m:
+# So weit vor der Kante beginnt der Arm eine freie Fahrt, 1 cm mehr als MoveIts Hülle an den Fingern zu groß ist.
+GERADE, DAVOR = (np.radians(3.0), 0.02), 0.022
 BLICK = 2, 1                 # beim Umsehen seltener: Geht es zu einem Blick nicht, gibt es noch andere
 
 
@@ -43,6 +46,7 @@ class Looker:
         self.world = world
         self.depth = None
         self.joints = None
+        self.moveit_map = None                          # what MoveIt got instead of the map in the scene
         self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
         self.umsicht = None                             # der Vorrat an Blicken, erst geladen, wenn er gebraucht wird
         self.last = None                                # the last path driven to its end
@@ -60,7 +64,7 @@ class Looker:
         moveit_map: MoveIt gets this map instead of the one in the scene, see umsehen.Wege.fuer_moveit.
         """
         hatte_karte = any(b.name == karte.Karte.name for b in self.tables)
-        self.world.scene = scene
+        self.world.scene, self.moveit_map = scene, moveit_map
         self._scene_changed()
         self.planer.add([moveit_map if moveit_map is not None and b.name == karte.Karte.name else b
                          for b in self.tables])         # MoveIt replaces the body of that name
@@ -76,11 +80,10 @@ class Looker:
         map of what the camera saw. The object itself is not part of it but stands there as body ziel. Without a grasp
         found.grund says why, and found.meldung what to tell the person.
 
-        The map holds as long as the robot stands still and nobody moves anything. After a drive of the robot it starts
-        anew: call use() and umsehen() again.
+        The map holds as long as the robot stands still and nobody moves anything. For another grasp after a drive it starts
+        anew: call use() and umsehen() again. Only tragen() takes it along, when the robot has driven straight back.
         """
-        if self.umsicht is None or not self.umsicht.passt(self.world.scene):
-            self.umsicht = umsehen.Umsicht(self.world)
+        self._umsicht_bereit()
         scene = self.ohne_karte()
 
         def drive(q, mapped):
@@ -104,6 +107,10 @@ class Looker:
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
         return found
 
+    def _umsicht_bereit(self):
+        if self.umsicht is None or not self.umsicht.passt(self.world.scene):
+            self.umsicht = umsehen.Umsicht(self.world)
+
     def nachstellen(self, q, measured=None):
         """Let the arm, which hangs a little below its set point, really stand in q, the end of its last path: (done, text).
 
@@ -125,6 +132,34 @@ class Looker:
         if mapped is not None and not self.umsicht.kommt_zurueck(mapped, griffablauf.TRAGEN_AM_TISCH, attached[0][2]):
             return False, 'dort steht etwas, oder niemand hat hingesehen'
         return self.drive(griffablauf.TRAGEN_AM_TISCH, attached=attached, margin=margin)
+
+    def tragen(self, scene, attached, margin=ABSTAND):
+        """Take the held object to „Tragen“, after the robot has driven straight back and stands still: (done, text).
+
+        scene: with the edge measured anew (Flaeche.in_szene), however far away it is now. What the camera saw has moved away
+        with it, so the arm still goes only where it saw free space. Without a map, or if the robot has turned or stands at
+        another surface, everything behind the edge is blocked. What still hangs over the surface comes straight back first, as
+        if the robot drove on. If not done, the arm keeps still in front of the edge or above. attached: as in check_path.
+        """
+        start, ding = self.planer.start(self.joints), attached[0][2]
+        if not np.all(np.isfinite(start)):
+            return False, 'der Arm meldet keine Winkel'
+        alt, vorher = next((b for b in self.tables if b.name == karte.Karte.name), None), self.world.scene
+        tisch, jetzt = (next(b for b in s.obstacles if b.name == 'tisch') for s in (vorher, scene))
+        weg = scene.table_front_x - vorher.table_front_x
+        if alt is None or abs(jetzt.yaw - tisch.yaw) > GERADE[0] or abs(scene.table_top_z - vorher.table_top_z) > GERADE[1]:
+            alt, weg = karte.Karte(scene), 0.0
+        self._umsicht_bereit()
+        eigene, moveit_map = self.umsicht.nach_fahrt(alt, weg, start, ding)
+        self.use(replace(scene, obstacles=scene.obstacles + (eigene,)), moveit_map)
+        zu_weit = self.umsicht.ueber_der_kante(eigene, start, ding) + DAVOR
+        if zu_weit > 0:                                 # if there is no straight way, a free one may do
+            punkt = self.world.arm.links(start)[-1].reshape(4, 4) @ self.world.arm.grasp
+            zurueck = self.planer.pose(punkt[:3, 3] - [zu_weit, 0.0, 0.0], griff.quat_from_matrix(punkt[:3, :3]),
+                                       start=start, linear=True)
+            if zurueck.ok and self.enough_room('Zurückziehen', zurueck, margin, attached):
+                self.run(zurueck, attached=attached)
+        return self.drive(griffablauf.TRAGEN, attached=attached, margin=margin)
 
     def ohne_karte(self):
         """The present scene without a map."""
@@ -212,7 +247,7 @@ class Looker:
         return too_near(self.world.geometry, self.world.scene, JOINTS, result.positions, margin, extra=extra,
                         skip=self.skip | set(skip), attached=attached)
 
-    def enough_room(self, step, result, margin=ABSTAND):
+    def enough_room(self, step, result, margin=ABSTAND, attached=()):
         """check for plan_grasp: Does the arm keep margin from table and robot body, start and end included?
 
         Of the way to the pre-grasp only its end counts, because drive() plans that way itself. To the map it only has to
@@ -220,8 +255,9 @@ class Looker:
         did not see, and MoveIt's angles differ by a hair, which can put a point into the next cell.
         """
         poses = [result.end] if step == 'Vorgriff' else result.positions
-        return not any(distance < (karte.ZELLE / 2 if body == karte.Karte.name else margin) for q in poses for (_, body), distance
-                       in clearances(self.world.geometry, self.world.scene, JOINTS, q, margin, skip=self.skip).items())
+        near = (pair for q in poses for pair in clearances(self.world.geometry, self.world.scene, JOINTS, q, margin,
+                                                           skip=self.skip, attached=attached).items())
+        return not any(distance < (karte.ZELLE / 2 if body == karte.Karte.name else margin) for (_, body), distance in near)
 
     def run(self, result, extra=(), skip=(), attached=()):
         """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path."""

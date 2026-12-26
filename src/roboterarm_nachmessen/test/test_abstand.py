@@ -12,7 +12,7 @@ pytest.importorskip('rclpy')
 pytest.importorskip('moveit_msgs')
 
 from roboterarm_nachmessen import ablauf  # noqa: E402
-from roboterarm_planning import erreichbar, griff, griffablauf, karte, szene  # noqa: E402
+from roboterarm_planning import erreichbar, flaeche, griff, griffablauf, karte, szene  # noqa: E402
 
 NAH, FREI = [[0.1] * 6, [0.5] * 6], [[0.2] * 6, [0.5] * 6]
 TISCH, BODEN = szene.Box('tisch', (0.5, 0.0, -0.4), (0.5, 1.2, 0.04)), szene.Box('boden', (0.0, 0.0, -1.0), (3.0, 3.0, 0.01))
@@ -152,6 +152,81 @@ def test_nach_tragen_am_tisch_nur_wenn_dort_platz_ist(mit_karte):
     hoch = replace(mit_karte.world.scene, table_top_z=griffablauf.AM_TISCH_BIS + 0.05)
     mit_karte.use(hoch)
     assert mit_karte.tragen_am_tisch(gehalten) == (False, 'die Fläche ist zu hoch dafür')
+
+
+def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
+    """Der Arm nimmt die Karte um die gefahrene Strecke mit. Steht der Roboter gedreht oder vor etwas anderem, gilt sie nicht."""
+    haut, gefragt = np.zeros((1, 3)), []
+    gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
+    eigene, fuer_moveit = karte.Karte(mit_karte.leer), karte.Karte(mit_karte.leer)
+
+    def nach_fahrt(k, weg, q, ding):
+        gefragt.append((k, weg, tuple(q), ding))
+        return eigene, fuer_moveit
+    mit_karte.umsicht = SimpleNamespace(nach_fahrt=nach_fahrt, passt=lambda scene: True, ueber_der_kante=lambda *a: -0.10)
+    am_griff, gestellt = mit_karte.world.scene, []
+    mit_karte.planer.add = gestellt.extend
+    mit_karte.planer.start = lambda q: [0.7] * 6
+
+    def neu(weiter, drehung=0.0, hoeher=0.0):
+        schulter = mit_karte.leer.table_front_x + weiter
+        return flaeche.Flaeche(schulter + mit_karte.leer.foot[0], drehung, mit_karte.leer.table_top_z - mit_karte.leer.floor_z
+                               + hoeher).in_szene(mit_karte.leer, reserve=0.0)
+    for weiter, drehung, hoeher, gilt in ((0.32, 0.0, 0.0, True), (0.40, 0.03, 0.01, True), (0.32, 0.07, 0.0, False),
+                                          (0.32, 0.0, 0.05, False)):
+        mit_karte.use(am_griff)
+        gefragt.clear(), gestellt.clear(), mit_karte.gefahren.clear()
+        mit_karte.bahnen = [bahn(FREI)]
+        szene_neu = neu(weiter, drehung, hoeher)
+        assert mit_karte.tragen(szene_neu, gehalten)[0] and len(mit_karte.gefahren) == 1
+        (k, weg, q, ding), = gefragt
+        assert q == (0.7,) * 6 and ding is haut                         # von dort, wo er steht, nicht wohin der Regler zeigt
+        assert (k is mit_karte.karte) is gilt
+        assert weg == pytest.approx(szene_neu.table_front_x - am_griff.table_front_x) if gilt else weg == 0.0
+        if not gilt:
+            assert k.gesperrt().all() and np.allclose(k.ursprung, karte.Karte(szene_neu).ursprung)
+        assert mit_karte.world.scene.obstacles[-1] is eigene            # geprüft wird mit der eigenen
+        assert gestellt[-1] is fuer_moveit and mit_karte.moveit_map is fuer_moveit
+    mit_karte.planer.start = lambda q: [float('nan')] * 6                # ohne Strom: eine klare Antwort, und niemand wird gefragt
+    gefragt.clear()
+    assert mit_karte.tragen(neu(0.32), gehalten) == (False, 'der Arm meldet keine Winkel') and gefragt == []
+    mit_karte.planer.start = lambda q: [0.7] * 6
+    mit_karte.use(mit_karte.leer)                                       # nie umgesehen: alles hinter der Kante ist gesperrt
+    gefragt.clear()
+    mit_karte.bahnen, mit_karte.gefahren[:] = [bahn(NAH)] * 15, []
+    assert not mit_karte.tragen(neu(0.32), gehalten)[0] and mit_karte.gefahren == []
+    assert gefragt[0][0].gesperrt().all() and gefragt[0][1] == 0.0
+
+
+@pytest.mark.parametrize('ueber, geplant, platz, gerade', [
+    (0.040, True, True, True), (-0.015, True, True, True),              # noch darüber, und davor, aber zu knapp
+    (-0.030, True, True, False),                                        # frei davor: gleich nach „Tragen“
+    (0.040, False, True, False), (0.040, True, False, False)])          # gerade geht es nicht: vielleicht findet er einen freien Weg
+def test_was_noch_ueber_der_flaeche_haengt_kommt_erst_gerade_zurueck(mit_karte, monkeypatch, ueber, geplant, platz, gerade):
+    haut, gefragt, geprueft = np.zeros((1, 3)), [], []
+    gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
+    mit_karte.umsicht = SimpleNamespace(nach_fahrt=lambda k, *rest: (k, k), passt=lambda scene: True,
+                                        ueber_der_kante=lambda k, q, ding: ueber)
+    lage = np.eye(4)
+    lage[:3, 3] = 0.6, -0.1, 0.05
+    mit_karte.world.arm = SimpleNamespace(links=lambda q: [lage[None]] * 6, grasp=np.eye(4))
+    strecke = bahn([[0.3] * 6, [0.4] * 6], ok=geplant)
+
+    def pose(position, quaternion, start, linear):
+        gefragt.append((position, quaternion, linear))
+        return strecke
+    mit_karte.planer.pose = pose
+    monkeypatch.setattr(ablauf, 'clearances', lambda g, s, j, q, margin, attached=(), **k: geprueft.append(attached) or (
+        {} if platz else {('ziel_gehalten', 'tisch'): 0.004}))
+    mit_karte.bahnen = [bahn(FREI)]
+    assert mit_karte.tragen(mit_karte.leer, gehalten)[0]
+    assert (mit_karte.gefahren[0] is strecke) is gerade and len(mit_karte.gefahren) == 1 + gerade
+    if ueber < -ablauf.DAVOR:
+        assert gefragt == []
+        return
+    (position, drehung, linear), = gefragt
+    assert linear and np.allclose(position, [0.6 - ueber - ablauf.DAVOR, -0.1, 0.05]) and np.allclose(drehung, [0, 0, 0, 1])
+    assert all(a is gehalten for a in geprueft) and bool(geprueft) is geplant
 
 
 @pytest.mark.parametrize('geplant', [True, False])

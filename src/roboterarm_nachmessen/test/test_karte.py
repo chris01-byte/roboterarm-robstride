@@ -221,6 +221,24 @@ def test_the_map_works_as_a_body_of_the_scene(world):
         world.arm.grasp_point(np.array(drueber))[0, 3] > KANTE + karte.TIEF
 
 
+@pytest.mark.parametrize('grad', [0.0, 8.0])
+def test_the_map_stays_at_the_surface_when_the_robot_drives_back(world, grad):
+    """Der Roboter fährt zurück: Alles rückt im Rahmen des Arms gleich weit weg, und der Rest ist weiter gesperrt."""
+    scene = tisch(world, math.radians(grad))
+    k = karte.Karte(scene)
+    k.zustand[10:40, 60:140, :50] = karte.FREI
+    k.mitten(), k.quader(), k.distance([[0.5, 0.0, 0.0]])              # was sie sich gemerkt hat, darf nicht mitkommen
+    weg = np.array([0.31, 0.0, 0.0])
+    neu = k.verschoben(weg[0])
+    punkte = np.random.default_rng(4).uniform([0.2, -0.7, scene.table_top_z - 0.05], [1.0, 0.5, scene.table_top_z + 0.4], (4000, 3))
+    assert np.allclose(neu.distance(punkte + weg), k.distance(punkte)) and np.ptp(k.distance(punkte)) > 0.05
+    assert np.allclose(neu.mitten(), k.mitten() + weg)
+    for alt, versetzt in zip(k.quader(), neu.quader()):
+        assert np.allclose(np.array(versetzt.center), alt.center + weg) and versetzt.size == alt.size and versetzt.yaw == alt.yaw
+    neu.zustand[:] = karte.FREI
+    assert (k.zustand == karte.UNBEKANNT).any()                         # die alte bleibt, wie sie war
+
+
 def test_cells_of_a_volume(world):
     scene = tisch(world)
     k, oben = karte.Karte(scene), scene.table_top_z

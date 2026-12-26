@@ -212,6 +212,12 @@ class Karte:
         neu.abstand, neu._weg, neu._quader = self.abstand.copy(), None, None
         return neu
 
+    def verschoben(self, weg):
+        """Dieselbe Karte, nachdem der Roboter um weg (m) gerade zurückgefahren ist: Sie bleibt an der Fläche stehen."""
+        neu = self.kopie(self.gesperrt())
+        neu.ursprung, neu._mitten = self.ursprung + [weg, 0.0, 0.0], None
+        return neu
+
     def zellen(self, punkte):
         """Nummern der Zellen, in denen diese Punkte liegen, (n, 3), und ob keiner außerhalb der Karte im Gesperrten liegt.
 

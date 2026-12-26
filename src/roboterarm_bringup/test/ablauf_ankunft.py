@@ -48,7 +48,9 @@ import numpy as np
 ARTEN = ('dose', 'becher', 'schachtel')
 L2_FEHLER = 0.0044, math.radians(0.7), 0.0006       # Standardabweichung, die der L2 mitschickt: Kante, Drehung, Höhe
 MITTE = -0.05               # m neben der Schulter: Dorthin bringt der Roboter den Gegenstand
-WEGFAHREN = 0.68            # m von der Schulter zur Kante, erst dort geht der Arm nach „Tragen“
+# m von der Mitte des Roboters zur Kante, dort geht der Arm nach „Tragen“: So weit fährt er zurück, und so weit, wenn hinter
+# ihm kein Platz ist. Dabei kommt er um bis zu WANDERT zur Seite ab (HomeMy, contracts/ros/table-approach.md, Regel 5).
+WEGFAHREN, WANDERT = (0.68, 0.60), 0.005
 MINDESTENS, MINDESTENS_VOLL = 0.95, 0.80
 LUFT_FLAECHE = 0.003        # m: So nahe darf eine Bahn der wahren Fläche kommen, der Gegenstand ausgenommen
 TISCHTIEF = 0.60                # m, so tief ist die Platte in Wahrheit, frei stehend
@@ -200,11 +202,12 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     if fremd:
         aus['moeglich'] = moeglich(looker, wahr, fremd, art, steht, gier)
 
-    def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=(0.0,)):
-        """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: so weit ist der Roboter weg."""
+    def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=((0.0, 0.0),)):
+        """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: So weit ist der Roboter
+        zurückgefahren und dabei zur Seite gekommen."""
         werte = [bis]
-        for d in weg:
-            nur = replace(wahr, obstacles=tuple(replace(b, center=(b.center[0] + d, *b.center[1:])) for b in koerper))
+        for x, y in weg:
+            nur = replace(wahr, obstacles=tuple(replace(b, center=(b.center[0] + x, b.center[1] + y, b.center[2])) for b in koerper))
             werte += [v for bahn in bahnen for w in fill_in(bahn, 1.0)
                       for v in clearances(world.geometry, nur, JOINTS, w, bis, skip=fuss, attached=gehalten).values()]
         aus[name] = min(aus.get(name, bis * 1000), round(min(werte) * 1000, 1))
@@ -254,12 +257,20 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
             looker.joints = np.array(weiter.end)
         eng([b.positions for b in looker.bahnen[ab:]], fremd, 'fremd_mm', gehalten=gehalten)
         z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut, luft=0.0), 'der Roboter kann zurückfahren')
-        eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten, weg=np.arange(0.0, 0.41, 0.02))
-        vorher = len(looker.bahnen)
-        looker.use(als_flaeche((WEGFAHREN, a['wahr'][1], a['wahr'][2])).in_szene(ausgang))
-        fahren(griffablauf.TRAGEN, 'Tragen nach dem Zurückfahren', attached=gehalten)
-        eng([b.positions for b in looker.bahnen[vorher:]], looker.tables, 'flaeche_mm')
-        del looker.bahnen[vorher:]
+        eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten,
+            weg=[(x, y) for x in np.arange(0.0, 0.41, 0.02) for y in (-WANDERT, WANDERT)])
+        still, am_griff, vorher = looker.joints, (looker.world.scene, looker.moveit_map), len(looker.bahnen)
+        for weit in WEGFAHREN:
+            looker.use(*am_griff)
+            looker.joints = still
+            daneben = np.random.default_rng([a['nr'], round(weit * 100)]).normal(0.0, L2_FEHLER)
+            neu = als_flaeche((weit + daneben[0], a['wahr'][1] + math.degrees(daneben[1]), a['wahr'][2] + daneben[2]))
+            geht, text = looker.tragen(neu.in_szene(ausgang), gehalten)
+            z.ok(geht, f'Tragen, {weit * 100:.0f} cm vor der Kante', text)
+            for koerper, name in (([platte], 'flaeche_mm'), (fremd, 'fremd_mm')):
+                eng([b.positions for b in looker.bahnen[vorher:]], koerper, name, gehalten=gehalten,
+                    weg=[(weit - a['wahr'][0], y) for y in (-WANDERT, WANDERT)])
+            del looker.bahnen[vorher:]
 
     try:
         ablauf()

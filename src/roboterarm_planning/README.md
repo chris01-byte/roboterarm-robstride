@@ -137,7 +137,8 @@ Der Arm greift von Tisch, Küchenzeile oder Kommode, ohne ihre Höhe vorher zu k
 1. **Messen.** Der Roboter steht und meldet Kante, Drehung und Höhe ([Vertrag](../../contracts/flaeche.md)). Ohne gute Messung bleibt der Arm hängen und sagt, warum.
 2. **Einsetzen.** Die Fläche kommt mit Reserve in die Planung. Darunter gilt alles als zu, bis zum Boden.
 3. **Umsehen, greifen.** Was auf der Fläche und darüber ist, sieht der Arm selbst ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Hinter die Kante kommt er nur, wo die Handkamera freien Raum gesehen hat. Passt schon beim ersten Blick die Höhe der Fläche nicht, bleibt er stehen.
-4. **Wegtragen.** An Tischen bis 0,79 m nimmt der Arm den Gegenstand in „Tragen am Tisch“, wenn dort nichts steht. Sonst hebt er ihn 8 cm an, zwischen hohen Dingen auch nur 4 cm, und hält still. Der Roboter fährt gerade zurück, und erst 0,68 m vor der Kante geht der Arm nach „Tragen“. Dass dieser Rückweg frei ist, steht schon fest, bevor er zugreift.
+4. **Wegtragen.** An Tischen bis 0,79 m nimmt der Arm den Gegenstand in „Tragen am Tisch“, wenn dort nichts steht. Sonst hebt er ihn 8 cm an, zwischen hohen Dingen auch nur 4 cm, und hält still. Dass der Roboter so gerade zurückfahren kann, steht schon fest, bevor der Arm zugreift.
+5. **Nach „Tragen“.** Der Roboter steht wieder, 0,68 m vor der Kante, ohne Platz hinter sich 0,60 m. Der Arm misst die Kante neu und plant mit der Karte von vorhin. Hängt der Gegenstand noch über der Fläche, zieht er ihn erst gerade weiter zurück.
 
 ### Der Standplatz
 
@@ -162,18 +163,20 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 
 ### Ergebnis
 
-Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 26.12.2026, jeweils aus der hängenden Ruhe bis zum Wegfahren, mit den Messfehlern des L2:
+Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 26.12.2026, jeweils aus der hängenden Ruhe bis „Tragen“ nach dem Wegfahren, einmal 0,68 und einmal 0,60 m vor der Kante, mit den Messfehlern des L2 und 5 mm Abweichung zur Seite:
 
 | Reihe | gelungen | kleinster Abstand zur wahren Fläche |
 | --- | --- | --- |
-| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 18 mm |
-| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 21 mm |
-| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 19 von 20 | 23 mm |
-| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 35 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 28 mm, zu Fremdem 17 mm |
-| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 32 mm |
+| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 17 mm |
+| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 22 mm |
+| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 19 von 20 | 21 mm |
+| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 35 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 24 mm, zu Fremdem 14 mm |
+| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 24 mm |
 
 Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Meist reichten zwei Blicke, höchstens vier. Der eine Griff fehlt an einer 0,94 m hohen, frei stehenden Platte: Hinter ihr ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sieben zwischen fremden Dingen.
 
 Bei den vollgestellten Flächen weiß der Arm nichts von den fremden Dingen, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
+
+Nach dem Wegfahren ging es auch, wenn der Roboter zu nah stehen blieb: In 14 ausgesuchten Umgebungen kam der Arm auch 0,56 und 0,52 m vor der Kante noch nach „Tragen“, obwohl der Gegenstand dort bis 8 cm über der Fläche hing.
 
 Die Werte gelten für das Armmodell, nicht für den echten Arm.
