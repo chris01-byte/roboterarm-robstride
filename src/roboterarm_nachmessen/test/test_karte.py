@@ -234,3 +234,28 @@ def test_cells_of_a_volume(world):
     alle = np.stack(np.meshgrid(*[np.arange(-4, 5)] * 3), axis=-1).reshape(-1, 3) * karte.ZELLE
     assert len(weg) == (np.linalg.norm(alle, axis=1) - karte.ZELLE / 2 <= 0.010).sum()
     assert np.array_equal(k.raum(nummern[:1], 0.0), maske & (np.indices(k.form).transpose(1, 2, 3, 0) == nummern[0]).all(-1))
+
+
+@pytest.mark.parametrize('tief, zu_ende', [(0.60, True), (1.40, False)])
+def test_the_map_learns_where_the_table_ends(tief, zu_ende):
+    """Der Arm kennt nur die Kante. Wo ein Blick auf die Platte treffen müsste und nichts kommt, ist sie zu Ende."""
+    welt = kuenstlich.World()
+    scene = flaeche.Flaeche(0.28, 0.0, 0.75).in_szene(welt.scene, reserve=0.0)
+    platte = next(b for b in scene.obstacles if b.name == 'tisch')
+    vorn = platte.center[0] - platte.size[0] / 2
+    wahr = [tiefe.Box('tisch', (vorn + tief / 2, *platte.center[1:]), (tief, *platte.size[1:]), 0.0),
+            tiefe.Box('boden', (0.0, 0.0, scene.table_top_z - 0.80), (6.0, 6.0, 0.10), 0.0)]
+    k = karte.Karte(scene)
+    assert not k.ohne_grund.any()
+    lage = np.eye(4)
+    ab = math.radians(48)
+    lage[:3, :3] = np.column_stack([[0, -1, 0], [-math.sin(ab), 0, -math.cos(ab)], [math.cos(ab), 0, -math.sin(ab)]])
+    lage[:3, 3] = vorn - 0.10, -0.05, scene.table_top_z + 0.38
+    k.sehen(welt.camera, lage, tiefe.render(welt.camera, lage, wahr, rng=np.random.default_rng(1)), 3)
+
+    def da(x):
+        feld, drin = k.grundfeld([[vorn + x, -0.05, scene.table_top_z]])
+        assert drin.all()
+        return bool(k.ohne_grund[tuple(feld[0])])
+    assert not da(0.30) and not da(0.55), 'dort liegt die Platte'
+    assert da(0.68) is zu_ende

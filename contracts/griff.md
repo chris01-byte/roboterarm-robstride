@@ -24,7 +24,7 @@ Nach jedem Griff steht auf dem Thema `arm/griff`, wie er ausging. Das Programm d
 | `zu_schwer` | er wiegt mehr, als der Arm darf | der Arm hat ihn an seinem Platz wieder abgestellt und losgelassen |
 | `nicht_gefunden` | an der gemeldeten Stelle steht nichts Passendes | der Arm hat nichts berührt |
 | `nicht_erreichbar` | von hier aus gibt es keinen Griff, auch wenn sonst nichts da wäre | der Arm hat nichts berührt |
-| `zugestellt` | der Arm fand keinen Weg, auf dem er sicher nichts anderes berührt | der Arm hat nichts berührt. Jemand muss Platz machen |
+| `zugestellt` | der Arm fand keinen Weg, auf dem er sicher nichts anderes berührt: Etwas steht im Weg, oder er kann nicht sehen, ob dort Platz ist | der Arm hat nichts berührt. Jemand muss Platz machen oder den Gegenstand weiter nach vorn stellen |
 | `leer` | beim Schließen war nichts zwischen den Backen | der Greifer ist leer |
 | `verloren` | der Gegenstand ist aus dem Greifer gerutscht | der Arm hält an. Jemand muss nachsehen |
 | `abgebrochen` | aus einem anderen Grund, zum Beispiel Not-Halt | wo der Gegenstand steht, ist nicht sicher |

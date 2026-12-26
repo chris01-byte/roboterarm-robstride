@@ -29,7 +29,8 @@ def satz(ergebnis, gegenstand=None, gewicht=None):
         GEGRIFFEN: f'{name} ist im Greifer.',
         NICHT_GEFUNDEN: f'{name} wurde nicht gefunden. An der gemeldeten Stelle steht nichts.',
         NICHT_ERREICHBAR: f'{name} ist für den Arm nicht erreichbar.',
-        ZUGESTELLT: f'{name} ist zugestellt: Der Arm kommt nicht heran, ohne etwas anderes zu berühren. Bitte Platz machen.',
+        ZUGESTELLT: f'{name} ist für den Arm zugestellt: Er sieht keinen Weg, auf dem er sicher nichts anderes berührt. '
+                    'Bitte Platz machen oder den Gegenstand weiter nach vorn stellen.',
         LEER: f'{name} war beim Zugreifen nicht mehr da.',
         VERLOREN: f'{name} ist aus dem Greifer gerutscht. Bitte nachsehen.',
         ABGEBROCHEN: 'Der Griff wurde abgebrochen. Bitte nachsehen, wo der Gegenstand steht.',

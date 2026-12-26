@@ -54,7 +54,7 @@ from roboterarm_sim import uhr
 
 ARTEN = ('dose', 'becher', 'schachtel')
 # cm hinter der Tischkante und cm seitlich, alle greifbar laut Griffkarte der Dose (ablauf_planung.py)
-PLAETZE = ((12, -25), (12, -5), (12, 15), (19, -15), (19, 5), (26, -25), (26, -5), (26, 15), (33, -5), (33, 5))
+PLAETZE = ((12, -25), (12, -5), (12, 15), (19, -15), (19, 5), (26, -25), (26, -5), (26, 15), (29, -10), (29, 0))
 UNERREICHBAR = (45, -15)
 MINDESTENS = 0.90
 

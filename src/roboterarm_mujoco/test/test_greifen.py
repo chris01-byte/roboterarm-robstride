@@ -320,6 +320,20 @@ def test_schachtel_haelt_auch_schraeg_und_ueber_eck(schraeg, danach):
     assert welt.held == 'ziel' and weg < 0.5 and winkel < 1.5, (weg, winkel)
 
 
+@pytest.mark.parametrize('schraeg', [25, 30, -30])
+def test_eine_schraege_schachtel_rueckt_beim_schliessen_hoechstens_so_weit_wie_geplant(schraeg):
+    """Die Backen schieben sie vom Greifer weg, bis sie flach anliegt. Dahinter kann schon das Nächste stehen."""
+    from roboterarm_nachmessen import umsehen
+    welt, p, _ = vor_dem_griff('schachtel')
+    welt.place([['schachtel', 'ziel', *PLATZ, DREHUNG['schachtel'] + math.radians(schraeg)]])
+    p.halte(0.2)
+    vorher, laengs = welt.lage('ziel')[:3, 3].copy(), welt.greiflage()[:3, 2]
+    p.greife(20.0)
+    weg = welt.lage('ziel')[:3, 3] - vorher
+    assert welt.greifer.opening() == pytest.approx(0.040, abs=0.002)            # sie liegt flach an
+    assert 0.003 < weg @ laengs < umsehen.RUECKT and np.linalg.norm(weg - (weg @ laengs) * laengs) < 0.002
+
+
 @pytest.mark.parametrize('art', ['dose', 'becher', 'schachtel'])
 def test_verlieren_zieht_den_gegenstand_wirklich_aus_den_backen(art):
     """Aus 30 mm Höhe wie in ablauf_greifen: Danach steht er vor den Fingern, und sie schließen weiter."""

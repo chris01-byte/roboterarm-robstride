@@ -51,6 +51,7 @@ MITTE = -0.05               # m neben der Schulter: Dorthin bringt der Roboter d
 WEGFAHREN = 0.68            # m von der Schulter zur Kante, erst dort geht der Arm nach „Tragen“
 MINDESTENS, MINDESTENS_VOLL = 0.95, 0.80
 LUFT_FLAECHE = 0.003        # m: So nahe darf eine Bahn der wahren Fläche kommen, der Gegenstand ausgenommen
+TISCHTIEF = 0.60                # m, so tief ist die Platte in Wahrheit, frei stehend
 LUFT_FREMD = 0.005          # m: und so nahe allem anderen
 
 
@@ -175,7 +176,7 @@ class Zeuge:
 def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     """Ein Griff, nur geplant und geprüft. ausgang: Szene, bevor der Arm die Fläche kennt. Gibt zurück, was herauskam."""
     from ablauf_greifen import LIFT
-    from roboterarm_nachmessen import tiefe, umgebung
+    from roboterarm_nachmessen import tiefe, umgebung, umsehen
     from roboterarm_nachmessen.ablauf import JOINTS
     from roboterarm_planning import flaeche, griff, griffablauf, szene
     from roboterarm_planning.pruefung import clearances, held_surface
@@ -185,8 +186,12 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     platte = next(b for b in wahr.obstacles if b.name == 'tisch')
     dinge = fremdes(a, wahr, art)
     fremd = [umgebung.koerper(d) for d in dinge]
-    # Der Körper des Roboters kostet beim Zeichnen die meiste Zeit, und die Kamera sieht ihn nicht.
-    world.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in wahr.obstacles if b.name in ('tisch', 'boden')] + dinge
+    # Der Körper des Roboters kostet beim Zeichnen die meiste Zeit, und die Kamera sieht ihn nicht. Der Arm weiß nicht, wo die
+    # Platte endet. In Wahrheit ist sie nur TISCHTIEF, dahinter sieht er über sie hinweg ins Leere.
+    weg = (platte.size[0] - TISCHTIEF) / 2
+    kurz = replace(platte, center=(platte.center[0] - weg * math.cos(platte.yaw), platte.center[1] - weg * math.sin(platte.yaw),
+                                   platte.center[2]), size=(TISCHTIEF, *platte.size[1:]))
+    world.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in (kurz, *wahr.obstacles) if b in (kurz,) or b.name == 'boden'] + dinge
     looker.dinge = [tiefe.make_object(art, world.cfg['gegenstaende'][art], 'ziel', *steht, wahr.table_top_z, gier)]
     looker.rng, looker.bahnen, looker.joints = rng, [], np.array(griffablauf.RUHE)
     hoehe = wahr.objects[art]['hoehe']
@@ -239,6 +244,8 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
         haut = held_surface(fund.ziel, hoch - oben, pitch=math.radians(g.pitch_deg))
         gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
         planer.attach('ziel', body=fund.ziel, at=heran.end)
+        gerueckt = [('arm_grasp_point', 'ziel_gerueckt', haut + [0.0, 0.0, umsehen.rueckt(g)])]
+        eng([[heran.end, heran.end]], fremd, 'fremd_mm', gehalten=gerueckt)
         # An Tischen geht der Arm nach „Tragen am Tisch“, wenn dort Platz ist. Sonst hält er still, bis der Roboter weg ist.
         ab = len(looker.bahnen) - 1                                 # ab dem Anheben hat er den Gegenstand dabei
         aus['am_tisch'] = looker.tragen_am_tisch(gehalten)[0]
@@ -270,15 +277,23 @@ def moeglich(looker, wahr, fremd, art, steht, gier):
     """Gäbe es einen Griff, wenn der Arm wüsste, was alles dort steht? Nur Haltungen, ohne die Wege dazwischen."""
     from roboterarm_nachmessen import messen, umsehen
     from roboterarm_nachmessen.blick import body_of
+    from roboterarm_planning import griff
+    from roboterarm_planning.pruefung import held_surface
     if looker.umsicht is None:
         looker.umsicht = umsehen.Umsicht(looker.world)
     spec, oben = wahr.objects[art], wahr.table_top_z
     breit, lang = sorted((spec['breite'], spec['tiefe'])) if 'breite' in spec else [spec['durchmesser']] * 2
     lange_seite = gier if 'breite' not in spec or spec['tiefe'] >= spec['breite'] else gier + math.pi / 2
     m = messen.Measurement(True, '', np.array([*steht, oben]), spec['hoehe'], breit, lang, lange_seite, oben)
-    pruefer, alles = looker.umsicht.pruefer, replace(wahr, obstacles=wahr.obstacles + tuple(fremd))
-    strecken = pruefer.strecken(umsehen.griffe(m, art, oben))
-    return next(pruefer.freie(alles, strecken, body_of(m, art)), None) is not None
+    fremd = tuple(fremd)
+    pruefer, alles = looker.umsicht.pruefer, replace(wahr, obstacles=wahr.obstacles + fremd)
+    ziel = body_of(m, art)
+    haut = held_surface(ziel, griff.grip_height(m.height))
+    for g, haltungen in pruefer.freie(alles, pruefer.strecken(umsehen.griffe(m, art, oben)), ziel):
+        punkte = (haut + [0.0, 0.0, umsehen.rueckt(g)]) @ g.rotation.T + g.position     # dorthin rückt eine schräge Schachtel
+        if not any(b.contains(punkte).any() for b in fremd):
+            return True
+    return False
 
 
 def main():

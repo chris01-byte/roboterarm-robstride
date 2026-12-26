@@ -32,11 +32,15 @@ LUFT = 0.0125                   # m um den Arm in der Haltung, etwas mehr als se
 # Zellen, durch die er fährt. Mit 10 mm fehlten am Ende oft ein, zwei Zellen, denen er gar nicht nahe kommt.
 LUFT_UNGESEHEN = 0.005
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
-BLICKE = 6                      # öfter sieht der Arm für einen Griff nicht hin
+BLICKE = 8                      # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
 HEBEN = griffablauf.HOCH_HALTEN, 0.04
+# m: Steht eine Schachtel schräg zwischen den Backen, schieben die sie beim Schließen vom Greifer weg, bis sie flach anliegt,
+# mit Kontaktphysik bis 13 mm bei 30° (roboterarm_mujoco, test_greifen.py). Schräg heißt: Sie braucht so viel mehr Platz
+# zwischen den Backen, als ihre Seite breit ist, etwa ab 17°.
+RUECKT, SCHRAEG = 0.015, 0.015
 VERSUCHE = 40                   # so viele Haltungen werden höchstens genau geprüft
 VIELE = 2000                    # Zellen
 NAH = 0.15, 0.30                # m vom Gegenstand: Aus dieser Nähe misst die Kamera ihn genau
@@ -116,6 +120,10 @@ class Bedarf:
         auf = lage[:3, 3] + np.where(np.isfinite(platte), platte, 0.0)[..., None] * strahl
         hinter_der_kante = self.karte.lokal(auf.reshape(-1, 3))[:, 0].reshape(platte.shape) > 0
         tiefe = np.where(hinter_der_kante, platte, np.inf)
+        feld, drin = self.karte.grundfeld(auf.reshape(-1, 3))
+        zu_ende = np.zeros(len(feld), bool)
+        zu_ende[drin] = self.karte.ohne_grund[tuple(feld[drin].T)]
+        tiefe[zu_ende.reshape(platte.shape)] = np.inf                   # ein früherer Blick fand dort keine Platte
         tiefe = np.minimum(tiefe, _davor(kamera, lage, self.belegt))
         # Die Karte zählt eine Zelle nur, wenn auch ringsum nichts davor liegt und nirgends ein Wert fehlt, etwa neben der
         # Kante, wo nur noch der ferne Boden zu sehen wäre. Fehlende Werte und der Greifer sind deshalb wie etwas ganz Nahes.
@@ -312,7 +320,9 @@ class Wege:
         return False
 
     def _raum(self, g, haltungen):
-        """Zwei Masken, None, wenn der Griff aus der Karte hinausführt: Hier darf nichts stehen, und hier muss alles gesehen sein."""
+        """Drei Masken, None, wenn der Griff aus der Karte hinausführt: Hier darf nichts stehen, hier muss alles gesehen sein,
+        und das füllt nur die grobe Hülle, mit der MoveIt plant. Ihre Finger sind bis 12 mm größer als die wirklichen.
+        """
         arm, vor = self.umsicht.world.arm, erreichbar.HERAN + 1
         ding = held_surface(self.ziel, g.position[2] - self.scene.table_top_z, 0.008, np.radians(g.pitch_deg))
         fein, huelle = [], []
@@ -322,11 +332,12 @@ class Wege:
             fein += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.fein.items()] + ([_bewegt(griffpunkt, ding)] if traegt else [])
             huelle += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.grob.items()]
         fein.append(self.umsicht.rueckweg(self.karte, haltungen[-1], ding))
+        fein.append(_bewegt(arm.links(haltungen[vor - 1])[-1] @ arm.grasp, ding + [0.0, 0.0, rueckt(g)]))
         zellen, drin = zip(*(self.karte.zellen(np.vstack(p)) for p in (fein, huelle)))
         if not all(drin):
             return None
-        huelle = self.karte.raum(zellen[1], 0.0)
-        return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, self.karte.raum(zellen[0], LUFT_UNGESEHEN) | huelle
+        huelle, nah = self.karte.raum(zellen[1], 0.0), self.karte.raum(zellen[0], LUFT_UNGESEHEN)
+        return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, huelle & ~nah
 
     def moegliche(self, karte, anzahl):
         """Griffe, denen nichts Belegtes im Weg ist: [(Zahl der ungesehenen Zellen, Nummer, Griff, Winkel, ihre Maske)].
@@ -341,13 +352,21 @@ class Wege:
                 self._raeume[n] = self._raum(g, haltungen)
             if self._raeume[n] is None:
                 continue
-            frei, gesehen = self._raeume[n]
+            frei, gesehen, _ = self._raeume[n]
             if not (frei & (karte.zustand == karten.BELEGT)).any():
                 fehlt = gesehen & (karte.zustand == karten.UNBEKANNT)
                 out.append((int(fehlt.sum()), n, g, haltungen, fehlt))
                 if len(out) == anzahl:
                     break
         return sorted(out, key=lambda w: w[:2])
+
+    def fuer_moveit(self, karte, nummern):
+        """Dieselbe Karte, nur frei, wo für diese Griffe allein MoveIts Hülle in Ungesehenes ragt, nicht der wirkliche Arm.
+
+        Ob der wirkliche Arm dort wegbleibt, prüft jede Fahrt weiter mit der Karte selbst.
+        """
+        nur_huelle = np.any([self._raeume[n][2] for n in nummern], axis=0)
+        return karte.kopie(karte.gesperrt() & ~(nur_huelle & (karte.zustand == karten.UNBEKANNT)))
 
 
 def _bewegt(lagen, punkte_):
@@ -365,6 +384,7 @@ class Fund:
     plan: object = None                                 # was planen() dazu lieferte, etwa griffablauf.Outcome
     halten: tuple = None                                # Greifpunkt, wenn der Arm danach stillhält, bis der Roboter weg ist
     karte: karten.Karte = None                          # ohne den Gegenstand, wenn es einen Griff gibt
+    fuer_moveit: karten.Karte = None                    # für diese Griffe, siehe Wege.fuer_moveit. None: karte selbst
     ziel: object = None                                 # Hülle des Gegenstands für die Planung
     etwas_da: bool = False                              # An der Stelle steht etwas, wenn auch vielleicht nicht ganz zu sehen
     erreichbar: bool = False                            # Gäbe es einen Griff, wenn sonst nichts da wäre?
@@ -438,13 +458,14 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             if not bekannt:
                 break
             out.wahl, out.karte = [(g, haltungen) for _, _, g, haltungen, _ in bekannt], frei
+            out.fuer_moveit = wege.fuer_moveit(frei, [n for _, n, *_ in bekannt])
             out.plan = planen(out)
             if out.plan:
                 out.unbekannt.append(0)
                 out.grund = ''
                 return out
             wege.ohne.update(n for _, n, *_ in bekannt)
-            out.wahl, out.karte, abgelehnt = [], karte, True
+            out.wahl, out.karte, out.fuer_moveit, abgelehnt = [], karte, None, True
         masken = [w[-1] for w in wahl if w[0]] or [griffraum(karte, out.messung.center)]
         out.erreichbar = bool(wahl) or wege.erreichbar
         if wahl:
@@ -455,6 +476,11 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
         else:
             out.grund = 'kein Weg zum Griff' if abgelehnt else 'für jeden Griff steht etwas im Weg'
     return out
+
+
+def rueckt(g):
+    """So weit schiebt dieser Griff den Gegenstand beim Schließen höchstens von sich weg, m."""
+    return RUECKT if g.width is not None and g.width - g.side > SCHRAEG else 0.0
 
 
 def griffe(messung, art, oben):

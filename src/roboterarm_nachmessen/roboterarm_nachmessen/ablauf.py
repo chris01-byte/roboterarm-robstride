@@ -54,12 +54,16 @@ class Looker:
         self.skip = {('arm_base_link', b.name) for b in self.world.scene.obstacles}
         self.tables = [b for b in self.world.scene.obstacles if b.name in ('tisch', karte.Karte.name)]
 
-    def use(self, scene):
-        """Plan and check with this scene from now on, for example with the measured surface (Flaeche.in_szene)."""
+    def use(self, scene, moveit_map=None):
+        """Plan and check with this scene from now on, for example with the measured surface (Flaeche.in_szene).
+
+        moveit_map: MoveIt gets this map instead of the one in the scene, see umsehen.Wege.fuer_moveit.
+        """
         hatte_karte = any(b.name == karte.Karte.name for b in self.tables)
         self.world.scene = scene
         self._scene_changed()
-        self.planer.add(self.tables)                    # MoveIt replaces the body of that name
+        self.planer.add([moveit_map if moveit_map is not None and b.name == karte.Karte.name else b
+                         for b in self.tables])         # MoveIt replaces the body of that name
         if hatte_karte and not any(b.name == karte.Karte.name for b in self.tables):
             self.planer.remove([karte.Karte.name])
 
@@ -84,7 +88,7 @@ class Looker:
             return self.drive(q, tries=BLICK)[0]
 
         def plan(found):
-            self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
+            self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
             self.planer.add([found.ziel])
             grasps = [(g if lift is None else replace(g, lift=(*g.position[:2], g.position[2] + lift), hold=g.lift),
                        joints[erreichbar.HERAN]) for g, joints in found.wahl]
@@ -97,7 +101,7 @@ class Looker:
             found.halten = out.grasp.hold or out.grasp.lift
             return out
         found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error)
-        self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
+        self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
         return found
 
     def nachstellen(self, q, measured=None):

@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 22 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 34 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_karte.py`, `test/test_umsehen.py` | 37 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -50,7 +50,7 @@ Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand s
 3. **Nachsehen, wo er hin will.** Er sucht Griffe, als wäre alles Ungesehene frei. Dann sieht er dorthin, wo er für den besten hindurch müsste: heran, anheben und mit stillem Arm gerade zurück, wenn der Roboter wegfährt.
 4. **Planen.** Ist auf diesem Weg nichts mehr unbekannt, plant MoveIt ihn. Lehnt es ab, sucht der Arm nach einem anderen Griff.
 
-Nach höchstens sechs Blicken ist Schluss. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
+Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
 
 **Die Karte** hat Zellen von 5 mm, 42 cm tief, 1 m breit und 50 cm hoch. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
 
@@ -62,6 +62,9 @@ Nach höchstens sechs Blicken ist Schluss. Dann bleibt der Arm stehen und meldet
 | Schmale Lücken an Kanten, bis 6 mm | zählen wie das Nächste daneben | Die hat jede Stereokamera. Wie breit sie wirklich sind, zeigt A8 |
 | Schatten hinter dem Gegenstand, bis 25 mm | zählt nicht | Er selbst verdeckt den Blick, und die Finger gehen neben ihm vorbei |
 | Kleine ungesehene Inseln mitten im Freien | frei | Was dort wäre, müsste schweben |
+| Hier müsste die Platte zu sehen sein, aber es kam kein Wert | sie ist hier zu Ende | Dahinter liegt nur der ferne Boden. Ein Blick darüber hinweg zeigt nichts, der Arm sucht einen steileren |
+
+**Gesehen sein muss** der Raum, durch den der wirkliche Arm mit dem Gegenstand kommt, und 5 mm darum herum; zu Belegtem bleiben 10 mm. Die Finger, mit denen MoveIt rechnet, sind bis 12 mm größer. Wo nur sie in Ungesehenes ragen, bekommt MoveIt den Platz frei, und die eigene Prüfung wacht weiter mit der ganzen Karte. Vorher hielt dort eine einzige ungesehene Zelle den Arm am leeren Tisch auf (26.12.2026).
 
 **Die Karte gilt nur, solange der Roboter steht** und niemand etwas verrückt. Nach jeder Fahrt beginnt sie neu.
 
@@ -70,6 +73,7 @@ Nach höchstens sechs Blicken ist Schluss. Dann bleibt der Arm stehen und meldet
 - **Glas und Spiegelndes** sieht eine Stereokamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, gilt es als frei. Das muss A8 mit echten Gläsern klären; helfen kann die OAK, die sie im Farbbild erkennt.
 - **Vor der Kante** nimmt der Arm an, dass neben dem Roboter Platz ist, siehe [Vertrag](../../contracts/flaeche.md).
 - **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
+- **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 
 Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Haltungen, in denen er sich selbst im Bild hätte, sind nicht darin.
 
@@ -84,7 +88,7 @@ Jede freie Fahrt von `Looker.drive` lässt 10 mm Luft zu Tisch, Körper des Robo
 
 Nur auszusortieren reichte nicht: OMPL kürzt seine Bahnen, bis sie an den Hindernissen entlangstreichen. An den zehn Plätzen der Griffserie waren auf dem Weg zum Suchblick und zurück nach Ruhe 35 von 80 Bahnen zu knapp oder ungültig. Mit dem dickeren Tisch kam keine mehr dem Tisch zu nah.
 
-Ein Griff gilt nur als geplant, wenn auch Vorgriff, Anfahrt und Anheben den Abstand einhalten (`Looker.enough_room`). `drive(..., margin=0)` ist der frühere Stand.
+Ein Griff gilt nur als geplant, wenn auch Vorgriff, Anfahrt, Anheben und das stille Hochhalten danach den Abstand einhalten (`Looker.enough_room`). Auf diesen kurzen Strecken gleicht der Arm seinen Durchhang vorher aus (`Looker.nachstellen`, [warum](../roboterarm_planning/README.md#wo-der-arm-ist-und-wohin-der-regler-zeigt)). `drive(..., margin=0)` ist der frühere Stand.
 
 ## Genauigkeit in künstlichen Bildern
 

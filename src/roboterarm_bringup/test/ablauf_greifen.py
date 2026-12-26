@@ -206,10 +206,10 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     second, table = fund.messung, world.scene.table_top_z
     err = float(np.linalg.norm(second.center[:2] - start))
     entry.update(messung_mm=round(err * 1000, 2), breite_gemessen_mm=round(second.width * 1000, 1))
-    c.ok(err < 0.005, 'Lage auf 5 mm', f'{err * 1000:.2f} mm, Breite {second.width * 1000:.1f} mm')
     if not c.ok(fund.plan, 'den Weg zu einem Griff gesehen und geplant', fund.grund):
         c.melden(fund.meldung, art)
         return False
+    c.ok(err < 0.005, 'Lage auf 5 mm', f'{err * 1000:.2f} mm, Breite {second.width * 1000:.1f} mm')     # von weitem ungenauer
 
     target, out = fund.ziel, fund.plan
     scene[:] = [target]

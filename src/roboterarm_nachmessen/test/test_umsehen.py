@@ -264,6 +264,83 @@ def test_the_way_back_belongs_to_the_grasp(welt):
     assert all(g.lift[2] - g.position[2] < 0.05 for _, _, g, _, _ in neu if g.pitch_deg == alle[0][2].pitch_deg)
 
 
+def test_a_view_past_the_end_of_the_table_counts_for_nothing(welt):
+    """Über einen frei stehenden Tisch hinweg ist nur der ferne Boden, und ohne Messwert dahinter wird davor nichts frei."""
+    scene, ort = vor(welt, 0.75, tief=0.26)
+    k = karte.Karte(scene)
+    maske = np.zeros(k.form, bool)
+    x = round(0.30 / karte.ZELLE)
+    maske[x:x + 3, 95:105, round(0.155 / karte.ZELLE):round(0.170 / karte.ZELLE)] = True
+    bedarf = umsehen.Bedarf(k, maske)
+    lage = np.eye(4)
+    ab = math.radians(28)
+    lage[:3, :3] = np.column_stack([[0, -1, 0], [-math.sin(ab), 0, -math.cos(ab)], [math.cos(ab), 0, -math.sin(ab)]])
+    lage[:3, 3] = k.ort([[0, 100, round(0.34 / karte.ZELLE)]])[0] - [0.10, 0.0, 0.0]
+    assert bedarf.zeigt(welt.world.camera, lage) > 0.8
+    k.ohne_grund[round(0.60 / karte.GRUND):] = True                     # hinter 60 cm kam bei einem früheren Blick nichts
+    assert bedarf.zeigt(welt.world.camera, lage) < 0.1
+
+
+def test_what_only_the_coarse_hull_touches_may_stay_unseen(welt):
+    """MoveIts Finger sind größer als die wirklichen. Eine einzige ungesehene Zelle dort hielt den Arm am leeren Tisch auf."""
+    scene, ort = vor(welt, 0.75)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + 0.0585), 0.0345, 0.113)
+    m = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), 0.115, 0.065, 0.065, 0.0, scene.table_top_z)
+    wege = umsehen.Wege(welt.umsicht, scene, k, ziel, umsehen.griffe(m, 'dose', scene.table_top_z))
+    _, n, _, haltungen, _ = wege.moegliche(k, 1)[0]
+    wege.ohne = set(range(len(wege.strecken))) - {n}
+    _, gesehen, nur_huelle = wege._raeume[n]
+    assert nur_huelle.any() and not (nur_huelle & gesehen).any()
+
+    def mit(maske, wert):
+        neu = k.kopie(k.gesperrt())
+        zelle = tuple(np.argwhere(maske)[maske.sum() // 2])
+        neu.zustand[zelle] = wert
+        neu._weg = None
+        return neu, zelle
+    huelle, zelle = mit(nur_huelle, karte.UNBEKANNT)
+    assert wege.moegliche(huelle, 1)[0][0] == 0                         # der Griff geht
+    assert huelle.gesperrt()[zelle] and not wege.fuer_moveit(huelle, [n]).gesperrt()[zelle]     # nur MoveIt sieht sie frei
+    nah, zelle = mit(gesehen, karte.UNBEKANNT)
+    assert wege.moegliche(nah, 1)[0][0] == 1 and wege.fuer_moveit(nah, [n]).gesperrt()[zelle]   # am Arm selbst nicht
+    voll, _ = mit(nur_huelle, karte.BELEGT)
+    assert wege.moegliche(voll, 1) == [], 'dort steht etwas, und MoveIt lehnte es ab'
+    # Der wirkliche Arm bleibt mit seiner genauen Oberfläche 5 mm von allem weg, was in der Hülle ungesehen sein darf.
+    alle = k.kopie(nur_huelle)
+    q = np.array(umsehen.fill_in(haltungen, 2.0))
+    glieder = welt.world.arm.links(q)
+    haut = np.vstack([umsehen._bewegt(glieder[i - 1], p) for i, p in welt.umsicht.fein.items()])
+    assert alle.distance(haut).min() > 0.004
+
+
+def test_a_box_pushed_away_while_the_jaws_close_needs_room_behind_it(welt):
+    scene, ort = vor(welt, 0.75, tief=0.14)
+    spec = scene.objects['schachtel']
+    m = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), spec['hoehe'], 0.04, 0.06, 0.0, scene.table_top_z)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    ziel = blick.body_of(m, 'schachtel')
+    alle = [g for g in umsehen.griffe(m, 'schachtel', scene.table_top_z) if g.pitch_deg == 0]
+    flach = [g for g in alle if umsehen.rueckt(g) == 0.0]
+    schraeg = [g for g in alle if umsehen.rueckt(g) == umsehen.RUECKT]
+    assert flach and schraeg and len(flach) + len(schraeg) == len(alle)
+    assert max(g.width - g.side for g in flach) < umsehen.SCHRAEG < min(g.width - g.side for g in schraeg)
+    for gruppe, geht in ((flach, True), (schraeg, False)):
+        wege = umsehen.Wege(welt.umsicht, scene, k, ziel, gruppe)
+        offen = wege.moegliche(k, 1)
+        assert offen
+        _, n, g, *_ = offen[0]
+        # etwas Schmales, 16 mm hinter der Hülle, von der Hand aus gesehen
+        dahinter = np.array([*ort, scene.table_top_z + 0.03]) + g.rotation[:, 2] * (ziel.radius + 0.016)
+        voll = karte.Karte(scene)
+        voll.zustand[:] = karte.FREI
+        voll.zustand[tuple(voll.zellen([dahinter])[0].T)] = karte.BELEGT
+        wege.ohne = set(range(len(gruppe))) - {n}
+        assert bool(wege.moegliche(voll, 1)) is geht
+
+
 def test_environments_are_reproducible_and_leave_the_object_alone(welt):
     scene, ort = vor(welt, 0.85, tief=0.15)
     arten = set()

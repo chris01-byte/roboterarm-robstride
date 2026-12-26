@@ -82,7 +82,7 @@ Pilz lehnt knapp 1 % der geraden Bahnen ab, weil ein Gelenk seine Beschleunigung
 
 **Höhe:** Der Greifpunkt liegt 6 cm über dem Tisch, bei niedrigen Gegenständen 2,5 cm unter der Oberkante, nie unter 3 cm (`grip_height`). Bis zum 23.12.2026 war es die halbe Höhe des Gegenstands. Beim Becher kam der Arm der Tischplatte damit an einigen Plätzen bis auf 3 mm nahe, und er hängt am Greifpunkt um 5 mm durch.
 
-**Schachtel:** Sie steht meist gedreht. `box_candidates` probiert mit waagrechter Hand zuerst die Richtungen, in denen die Backen flach anliegen, dann immer schrägere bis 45°, also über Eck. Geneigte Griffe kommen zuletzt, weil die Schachtel damit in „Tragen am Tisch“ schief hängt. Mit MuJoCo gerechnet (40 × 60 mm, 20 N, Reibwerte 0,4 bis 1,0) hält sie in jeder Drehung: Steht sie wenig schräg, dreht sie sich beim Schließen gerade. Steht sie sehr schräg, sitzt sie fest über Eck. Dazwischen verkantet sie und rutscht bis 2,2 mm. Nur flache Griffe erreicht der Arm an den zehn Plätzen der Griffserie (`ablauf_serie.py`) bei 40 % der Drehungen.
+**Schachtel:** Sie steht meist gedreht. `box_candidates` probiert mit waagrechter Hand zuerst die Richtungen, in denen die Backen flach anliegen, dann immer schrägere bis 45°, also über Eck. Geneigte Griffe kommen zuletzt, weil die Schachtel damit in „Tragen am Tisch“ schief hängt. Mit MuJoCo gerechnet (40 × 60 mm, 20 N, Reibwerte 0,4 bis 1,0) hält sie in jeder Drehung: Steht sie wenig schräg, dreht sie sich beim Schließen gerade. Steht sie sehr schräg, sitzt sie fest über Eck. Dazwischen verkantet sie und rutscht bis 2,2 mm. Bis sie flach anliegt, schieben die Backen sie vom Greifer weg, bei 30° um bis zu 13 mm; dafür hält der Arm dahinter 15 mm frei (26.12.2026). Nur flache Griffe erreicht der Arm an den zehn Plätzen der Griffserie (`ablauf_serie.py`) bei 40 % der Drehungen.
 
 Der Vorgriff bleibt mindestens 1° vor jeder Gelenkgrenze (`LIMIT_MARGIN`). Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Läge ein Gelenk auf seiner Grenze, lehnte MoveIt das ab. Mit 2° fiel die vorderste Reihe der Griffkarte weg, dort steht J3 im Vorgriff bei 148° bis 149°.
 
@@ -166,13 +166,13 @@ Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/
 
 | Reihe | gelungen | kleinster Abstand zur wahren Fläche |
 | --- | --- | --- |
-| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 18 mm |
-| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 23 mm |
-| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 20 von 20 | 21 mm |
-| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | @GELUNGEN@ von @MOEGLICH@ Griffen, die es dort gibt; in @KEINER@ weiteren Umgebungen gibt es keinen | @FLAECHE@, zu Fremdem @FREMD@ |
-| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 25 mm |
+| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 20 mm |
+| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 22 mm |
+| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 20 von 20 | 20 mm |
+| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 31 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 28 mm, zu Fremdem 8 mm |
+| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 29 mm |
 
-Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle. Die Handkamera sah die Fläche auf 2 mm dort, wo der Roboter sie gemessen hatte. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu @FAHRTEN@ zwischen fremden Dingen.
+Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sechs zwischen fremden Dingen.
 
 Bei den vollgestellten Flächen weiß der Arm nichts von den fremden Dingen, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
 

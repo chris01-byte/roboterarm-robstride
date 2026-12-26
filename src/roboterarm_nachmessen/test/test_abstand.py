@@ -158,7 +158,10 @@ def test_nach_tragen_am_tisch_nur_wenn_dort_platz_ist(mit_karte):
 def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln(mit_karte, monkeypatch, geplant):
     neu, g = karte.Karte(mit_karte.leer), griff.candidates((0.4, 0.0), -0.2, 0.08)[0]
     winkel = [np.full(6, float(i)) for i in range(erreichbar.HERAN + 3)]
-    fund = SimpleNamespace(karte=neu, ziel=DOSE, wahl=[(g, winkel)], messung=SimpleNamespace(center=np.array([0.4, 0.0, -0.26])))
+    fuer_moveit = karte.Karte(mit_karte.leer)
+    mit_karte.gestellt = []
+    mit_karte.planer.add = lambda bodies: (mit_karte.gestellt.extend(bodies), mit_karte.bekommen.append([b.name for b in bodies]))
+    fund = SimpleNamespace(karte=neu, fuer_moveit=fuer_moveit, ziel=DOSE, wahl=[(g, winkel)], messung=SimpleNamespace(center=np.array([0.4, 0.0, -0.26])))
     versucht = []
 
     def plan_grasp(planer, name, center, hoehe, start, check=None, body=None, grasps=None):
@@ -176,6 +179,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
     monkeypatch.setattr(ablauf.griffablauf, 'plan_grasp', plan_grasp)
     assert mit_karte.umsehen((0.4, 0.0), 'dose', 0.03, 0.02) is fund and bool(fund.plan) is geplant
     assert mit_karte.world.scene.obstacles[-1] is neu and ['ziel'] in mit_karte.bekommen
+    assert [b for b in mit_karte.gestellt if b.name == 'karte'][-1] is fuer_moveit      # geprüft wird mit der anderen
     (name, hoehe, check, body, [(erster, dort)]), = versucht
     assert (name, hoehe, check, body) == ('ziel', -0.2, mit_karte.enough_room, DOSE) and dort is winkel[erreichbar.HERAN]
     assert erster.lift == pytest.approx((*g.position[:2], -0.17)) and erster.hold == g.lift      # zum Wiegen erst 3 cm
@@ -215,7 +219,7 @@ def test_nach_einer_fahrt_des_hubs_werden_die_blicke_neu_ausgesucht(mit_karte, m
         gebaut.append(world.scene)
         return SimpleNamespace(passt=lambda scene, wie=world.scene: scene.table_top_z == wie.table_top_z)
     monkeypatch.setattr(ablauf.umsehen, 'Umsicht', umsicht)
-    monkeypatch.setattr(ablauf.umsehen, 'erkunden', lambda *a: SimpleNamespace(karte=karte.Karte(mit_karte.leer)))
+    monkeypatch.setattr(ablauf.umsehen, 'erkunden', lambda *a: SimpleNamespace(karte=karte.Karte(mit_karte.leer), fuer_moveit=None))
     for tiefer, wie_oft in ((0.0, 1), (0.0, 1), (0.2, 2)):
         mit_karte.use(replace(mit_karte.leer, table_top_z=mit_karte.leer.table_top_z + tiefer))
         mit_karte.umsehen((0.4, 0.0), 'dose')

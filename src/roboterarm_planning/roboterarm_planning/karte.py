@@ -30,6 +30,8 @@ LUECKEN, LUECKE = (5, 7, 9, 11, 13), 0.006
 MITTELN = 4                     # Mehr Bilder machen das Rauschen nicht kleiner, der Rest ist in jedem Bild derselbe.
 GEHOERT_DAZU, SCHATTEN = 0.010, 0.025       # m um einen vermessenen Gegenstand, siehe ohne
 INSEL = 1e-4                    # m³, 100 Zellen von 1 cm: Bis zu dieser Größe gilt „nichts schwebt“, siehe _inseln
+GRUND, GRUND_SEITE = 0.05, -0.60    # m, so grob merkt sich die Karte, wo die Platte zu Ende ist, und ab wo, neben der Karte
+GRUND_FORM = 30, 44             # Felder: 1,5 m hinter der Kante, 2,2 m breit
 VOR = 0.01                      # m vor der Kante: Was so nah davor ist, zählt zur vordersten Schicht
 AUSSEN = 1.5                    # m, so weit reicht die Sperre um die Karte herum
 UNBEKANNT, FREI, BELEGT = 0, 1, 2
@@ -53,6 +55,7 @@ class Karte:
         self.zustand = np.zeros(self.form, np.uint8)
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
         self.bilder = 0
+        self.ohne_grund = np.zeros(GRUND_FORM, bool)                # hier müsste die Platte zu sehen sein, aber da war nichts
         self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
 
     # ---- Bilder eintragen --------------------------------------------------------------------------------------------
@@ -84,9 +87,11 @@ class Karte:
             gueltig[gueltig] = ~eigenes(punkte[gueltig])
         bild = np.where(gueltig.reshape(tiefe.shape), tiefe, 0.0)
         weit = bild.ravel()[gueltig]
+        voll = _luecken_fuellen(bild, kamera.fx)
+        self._grund(kamera, lage, tiefe, voll)
         treffer, platte, platte_weit = self._treffer(punkte[gueltig], weit, self._streuung(kamera, weit, bilder),
                                                      (weit / (kamera.fx * ZELLE)) ** 2)
-        frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, _luecken_fuellen(bild, kamera.fx), bilder)
+        frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, voll, bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
         unten = round(NIEDRIG / ZELLE)
@@ -129,6 +134,25 @@ class Karte:
             fest[np.unique(rand)] = True
         self.zustand[~fest[teile]] = FREI
         self._weg = self._quader = None
+
+    def _grund(self, kamera, lage, tiefe, voll):
+        """Merkt sich, wo der Blick auf die Platte treffen müsste, aber kein Wert kam: Dort ist sie zu Ende.
+
+        Dahinter ist nur der ferne Boden, und vor ihm lässt sich nichts als frei erkennen. Ein Blick, der das braucht, lohnt nicht.
+        """
+        strahl = kamera.rays()[5::10, 5::10] @ lage[:3, :3].T
+        with np.errstate(divide='ignore', invalid='ignore'):
+            weit = (self.ursprung[2] - lage[2, 3]) / strahl[..., 2]
+        da = (weit > 0) & (weit < 0.95 * kamera.max_range)
+        feld, drin = self.grundfeld(lage[:3, 3] + weit[da][:, None] * strahl[da])
+        leer = (voll[5::10, 5::10][da] <= 0) & (tiefe[5::10, 5::10][da] <= 0)          # die eigenen Finger zählen nicht
+        self.ohne_grund[tuple(feld[drin & leer].T)] = True
+        self.ohne_grund[tuple(feld[drin & ~leer].T)] = False
+
+    def grundfeld(self, punkte):
+        """Felder von ohne_grund unter diesen Punkten, (n, 2), und ob sie darin liegen."""
+        feld = np.floor((self.lokal(punkte)[:, :2] - [0.0, GRUND_SEITE]) / GRUND).astype(int)
+        return feld, np.all((feld >= 0) & (feld < GRUND_FORM), axis=1)
 
     def _treffer(self, punkte, entfernung, streuung, anteil):
         """Wo etwas getroffen ist, in welchen Säulen die Platte zu sehen war, und aus welcher Entfernung.
