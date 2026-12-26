@@ -32,6 +32,7 @@ Für echte Motoren gibt es diesen Weg nicht. Nur eine Startdatei, die `netz.star
 ## So ist es gemacht
 
 - **Profil:** [`nur_dieser_rechner.xml`](../src/roboterarm_robstride/config/nur_dieser_rechner.xml) gibt Fast DDS einen einzigen Weg vor, UDP auf 127.0.0.1 mit 4 MB Puffer für Kamerabilder.
+- **Meldetakt:** Jedes Programm meldet sich jede Sekunde bei den anderen, Fast DDS täte es alle 3 s. Das zählt nach einem Absturz, siehe [unten](#nach-einem-absturz).
 - **Einstellung:** `roboterarm_robstride/netz.py` setzt das Profil. Dazu überschreibt es `ROS_AUTOMATIC_DISCOVERY_RANGE` und `ROS_LOCALHOST_ONLY`: Mit `LOCALHOST` übergeht ROS das Profil ohne Meldung und benutzt wieder gemeinsamen Speicher.
 - **Prüfung vor der Freigabe:** Der Wächter liest die Netzwerktabelle des Rechners und sucht Programme des Arms, die in seiner ROS-Domäne auf eine andere Adresse als 127.0.0.1 hören. Er erkennt sie am Paket (`roboterarm_*`, `homemy_gripper`, `controller_manager`, `moveit_ros_move_group`, `ros2_socketcan`). Kommt ein anderes Programm dazu, das den Arm bewegen kann, gehört es in `ARM` in `netz.py`.
 - **Prüfungen:** `ablauf_sim.py` startet ein Programm des Arms ohne die Einstellung und erwartet, dass der Wächter es nennt und nicht freigibt. `test_netz.py` prüft, ob das installierte ROS dem Profil wirklich gehorcht, `test_start.py` in `roboterarm_mujoco` jedes Programm jeder Startdatei.
@@ -84,6 +85,19 @@ Auf einem Rechner reden ROS-Programme von Haus aus über gemeinsamen Speicher. S
 - **Gemischt:** Hatten nur das abstürzende Programm oder zusätzlich der Bildsender die Einstellung nicht, blieb der Zuhörer in 160 Abstürzen trotzdem immer versorgt.
 
 Die Puffer mit 4 MB sind nötig: Mit den Werten ab Werk kommen von den 2-MB-Bildern ohne Zustellgarantie nur 29 bis 43 % an. Das betrifft Kamerabilder und Punktwolken.
+
+## Nach einem Absturz
+
+Ein Programm, das abstürzt und neu startet, muss die anderen erst wiederfinden. Bis dahin hört niemand, was es sagt, auch kein „Arme ablegen“. Gemessen am 26.12.2026 auf 4 Kernen mit 24 Programmen nebenher, je 40 Abstürze mit `kill -9`:
+
+| Gemessen | Takt 3 s, wie von Haus aus | Takt 1 s, seit dem 26.12.2026 |
+| --- | --- | --- |
+| Beide Seiten hören sich wieder, Median | 0,9 s | 0,1 s |
+| im schlechtesten Fall | 3,1 s | 1,2 s |
+| länger als 1,2 s | 19 von 40 | 0 von 40 |
+| 24 Programme, die nur da sind, brauchen | 1,7 % eines Kerns | 4,0 % eines Kerns |
+
+Der Wunsch kam von der PMU-Sitzung des HomeMy: Dort gibt es für alle Programme nur dieses eine Profil. Rückweg: den Abschnitt `<builtin>` im Profil entfernen.
 
 ## Grenzen
 
