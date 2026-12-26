@@ -10,8 +10,12 @@ nach ihr:
 Mit board:=true läuft alles über die Brücke und ein nachgebildetes USB-Board; dann kommen dessen Ursachen dazu. Ohne
 Argumente prüft das Skript alle Ursachen der Reihe nach, sonst nur die genannten, zum Beispiel: ablauf_halten.py bus hitze
 
+Mit --abzug 2 hängt jedes abstürzende Programm vorher noch 2 s. So ist es bei einem echten Fehler im Programm: Linux schreibt
+erst seinen Speicher weg, und solange sind alle seine Leitungen offen. kill -9 beendet es dagegen sofort.
+
 Es ist kein echter Bus und kein echter Motor beteiligt.
 """
+import argparse
 import json
 import math
 import os
@@ -46,6 +50,7 @@ class Halten(Check):
     def __init__(self):
         super().__init__()
         self.schnellste, self.messen = 0.0, False
+        self.abzug = 0.0                            # s, so lange hängt ein Programm, bevor es weg ist
         self.create_subscription(String, 'sim/zustand', self.on_zustand, 10)
         self.fehler = self.create_publisher(String, 'sim/motorfehler', 1)
         self.temperatur = self.create_publisher(Float64, 'sim/temperatur', 1)
@@ -164,9 +169,13 @@ def prozess(name):
 
 def abschiessen(c, name):
     alte = prozess(name)
+    if c.abzug:
+        for pid in alte:
+            os.kill(pid, signal.SIGSTOP)
+        c.warten(c.abzug)
     for pid in alte:
         os.kill(pid, signal.SIGKILL)
-    c.ok(len(alte) == 1, f'{name} abgeschossen (kill -9)', f'Prozess {alte}')
+    c.ok(len(alte) == 1, f'{name} abgeschossen ({f"hängt {c.abzug:g} s, dann " if c.abzug else ""}kill -9)', f'Prozess {alte}')
     return alte
 
 
@@ -494,9 +503,19 @@ EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
 
 
 def main():
+    alle = URSACHEN + EINZELN
+    parser = argparse.ArgumentParser(description='Fällt der Arm? Alle Ursachen oder nur die genannten')
+    parser.add_argument('ursachen', nargs='*', help='zum Beispiel: bus hitze')
+    parser.add_argument('--abzug', type=float, default=0.0, help='so viele Sekunden hängt ein Programm, bevor es abstürzt')
+    args = parser.parse_args()
+    namen = args.ursachen
+    if falsch := set(namen) - {u.__name__ for u in alle}:
+        print('Unbekannt:', ', '.join(sorted(falsch)), '\nEs gibt:', ', '.join(u.__name__ for u in alle))
+        return 2
     netz.nur_dieser_rechner()
     rclpy.init()
     c = Halten()
+    c.abzug = args.abzug
     print('Warte auf Attrappe und Regler ...', flush=True)
     ende = time.time() + 40
     while time.time() < ende:
@@ -508,11 +527,6 @@ def main():
             pass
         c.wait(0.5)
     c.wait(3.0)
-    alle = URSACHEN + EINZELN
-    namen = sys.argv[1:]
-    if falsch := set(namen) - {u.__name__ for u in alle}:
-        print('Unbekannt:', ', '.join(sorted(falsch)), '\nEs gibt:', ', '.join(u.__name__ for u in alle))
-        return 2
     wahl = [u for u in alle if u.__name__ in namen] if namen else \
         [u for u in URSACHEN if c.bruecke or u not in MIT_BOARD]
     for ursache in wahl:

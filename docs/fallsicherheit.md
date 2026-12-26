@@ -49,6 +49,8 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
 | **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
 
+„Stürzt ab“ hieß dabei zuerst: mit `kill -9` sofort beendet. Bei einem echten Fehler im Programm schreibt Linux erst dessen Speicher weg, und solange sind alle seine Leitungen noch offen. Am Antrieb des HomeMy drehten die Räder deshalb nach einem Absturz einen Moment weiter. Am Arm nachgeprüft am 26.12.2026 mit 2 s Hängen vor dem Ende (`ablauf_halten.py --abzug 2`), für Wächter, Treiber und Brücke, mit und ohne Board: Er hält genauso, 0,0°. Die Motoren halten von selbst und warten auf kein Zeichen.
+
 Dasselbe für den Greifer (`ablauf_greifen.py`, `test_steuerung.py`, `test_gedaechtnis.py`). Fallen gelassen hat er auch vorher nichts, die Spindel hält ohne Strom. Er ließ sich nur nicht mehr öffnen:
 
 | Ursache | Vorher | Jetzt |
