@@ -133,8 +133,7 @@ def one_place(c, looker, planer, sc, kind, x, y, hint, entry, scene, place_all, 
     if not c.ok(ok, 'Vorgriff angefahren', text):
         return
     looker.spin(1.5)
-    q_cmd = np.array(to_pre.end)
-    ok, text = looker.drive(q_cmd + (q_cmd - looker.joints), extra=[target])    # Nachstellen gegen den Durchhang
+    ok, text = looker.nachstellen(to_pre.end)
     c.ok(ok, 'gegen den Durchhang nachgestellt', text)
     looker.spin(1.5)
     real = looker.world.arm.grasp_point(c.truth)

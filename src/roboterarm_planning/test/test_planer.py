@@ -83,7 +83,7 @@ def am_regler(ohne_moveit):
     """Der Bahnregler zeigt auf soll und nimmt jeden Auftrag an."""
     from action_msgs.msg import GoalStatus
     p = ohne_moveit
-    p.soll, p.auftraege, p.ausgang = [0.3] * 6, [], GoalStatus.STATUS_SUCCEEDED
+    p.soll, p.auftraege, p.ausgang, p._trimmed = [0.3] * 6, [], GoalStatus.STATUS_SUCCEEDED, None
     p.reference = lambda: p.soll
     p.controller = SimpleNamespace(wait_for_server=lambda timeout_sec: True, send_goal_async=lambda goal: p.auftraege.append(
         goal) or SimpleNamespace(accepted=True, get_result_async=lambda: SimpleNamespace(status=p.ausgang)))
@@ -110,6 +110,136 @@ def test_steht_der_regler_nicht_am_ende_der_bahn_bewegt_sich_nichts(am_regler, s
 def test_ein_abbruch_auf_dem_rueckweg_wird_gemeldet(am_regler):
     am_regler.ausgang = 6
     assert not am_regler.drive_back(bahn(0.0, 0.3))
+
+
+# ---- trim: Der Arm hängt mit Last unter seinem Sollwert ------------------------------------------------------------------
+
+@pytest.fixture
+def haengt(am_regler):
+    """Der Regler zeigt auf 0,3, der Arm hängt 0,02 rad darunter."""
+    am_regler.executor = am_regler.controller
+    am_regler.q, am_regler.ist = [0.3] * 6, [0.28] * 6
+    return am_regler
+
+
+def test_nachgestellt_steht_der_arm_selbst_dort_wo_er_soll(haengt):
+    assert haengt.trim(haengt.q, haengt.ist) == ''
+    (auftrag,) = haengt.auftraege
+    von, bis = auftrag.trajectory.points
+    assert list(auftrag.trajectory.joint_names) == planer.JOINTS
+    assert list(von.positions) == pytest.approx([0.3] * 6) and list(bis.positions) == pytest.approx([0.32] * 6)
+    assert not any(von.velocities) and not any(bis.velocities)
+    assert bis.time_from_start.sec + bis.time_from_start.nanosec * 1e-9 >= planer.PEAK * 0.02 / planer.TRIM_SPEED - 1e-6
+    assert haengt.anfragen == [], 'MoveIt hielte den Sollwert für den Arm'
+    haengt.soll = [0.32] * 6
+    assert haengt.start([0.299] * 6) == [0.3] * 6, 'die nächste Bahn beginnt, wo der Arm steht'
+    haengt.soll = [0.5] * 6
+    assert haengt.start([0.49] * 6) == [0.5] * 6, 'nach der nächsten Fahrt gilt wieder der Sollwert'
+
+
+def test_ein_zweites_mal_rueckt_er_nur_den_rest_nach(haengt):
+    assert haengt.trim(haengt.q, haengt.ist) == ''
+    haengt.soll = [0.32] * 6
+    assert haengt.trim(haengt.q, [0.295] * 6) == ''
+    assert list(haengt.auftraege[1].trajectory.points[-1].positions) == pytest.approx([0.325] * 6)
+
+
+def test_nachgestellt_wird_nie_ueber_eine_gelenkgrenze(haengt):
+    haengt.soll = haengt.q = [2.99] * 6
+    assert haengt.trim(haengt.q, [2.96] * 6) == ''
+    assert list(haengt.auftraege[0].trajectory.points[-1].positions) == [3.0] * 6
+
+
+@pytest.mark.parametrize('soll, ist', [(None, [0.28] * 6), ([0.3] * 6, [0.28] * 5 + [0.23]), ([0.3] * 6, [0.28] * 5 + [np.nan]),
+                                       ([0.3] * 5 + [0.4], [0.28] * 6)],
+                         ids=['Regler schweigt', 'hängt zu weit', 'ohne Strom', 'Regler steht woanders'])
+def test_was_kein_durchhang_ist_wird_nicht_nachgestellt(haengt, soll, ist):
+    haengt.soll = soll
+    assert haengt.trim(haengt.q, ist) and haengt.auftraege == [] and haengt._trimmed is None
+
+
+def test_lehnt_der_regler_ab_beginnt_die_naechste_bahn_weiter_am_sollwert(haengt):
+    haengt.ausgang = 6
+    assert haengt.trim(haengt.q, haengt.ist) and haengt._trimmed is None
+
+
+def dicht(dauer, n=200):
+    """Eine Bahn von 0,3 nach 0,8, ruckfrei, mit vielen Punkten."""
+    from rclpy.duration import Duration
+    from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+    out = JointTrajectory(joint_names=planer.JOINTS)
+    for x in np.linspace(0, 1, n):
+        s = [x ** 3 * (10 - 15 * x + 6 * x ** 2), 30 * x ** 2 * (1 - x) ** 2, 60 * x * (1 - 3 * x + 2 * x ** 2)]
+        out.points.append(JointTrajectoryPoint(positions=[0.3 + 0.5 * s[0]] * 6, velocities=[0.5 * s[1] / dauer] * 6,
+                                               accelerations=[0.5 * s[2] / dauer ** 2] * 6,
+                                               time_from_start=Duration(seconds=x * dauer).to_msg()))
+    return out
+
+
+@pytest.mark.parametrize('dauer, wird', [(2.0, 2.0), (0.2, planer.PEAK * 0.04 / planer.TRIM_SPEED)], ids=['lang', 'zu kurz'])
+def test_die_bahn_beginnt_am_sollwert_und_endet_wie_geplant(dauer, wird):
+    voraus = np.array([0.02, -0.01, 0.04, 0.0, 0.01, 0.02])
+    vorher = dicht(dauer)
+    neu = planer.lead_in(vorher, voraus, (np.full(6, -3.0), np.full(6, 3.0)))
+    p, v, a = (np.array([list(getattr(x, n)) for x in neu.points]) for n in ('positions', 'velocities', 'accelerations'))
+    t = np.array([planer._seconds(x) for x in neu.points])
+    assert p[0] == pytest.approx(0.3 + voraus) and p[-1] == pytest.approx([0.8] * 6) and t[-1] == pytest.approx(wird)
+    assert np.abs(v[[0, -1]]).max() < 1e-9
+    assert np.gradient(p, t, axis=0)[1:-1] == pytest.approx(v[1:-1], abs=0.01 * np.abs(v).max())     # die Zahlen passen zusammen
+    assert np.gradient(v, t, axis=0)[1:-1] == pytest.approx(a[1:-1], abs=0.03 * np.abs(a).max())
+    assert list(vorher.points[0].positions) == [0.3] * 6, 'die geplante Bahn selbst bleibt, wie sie ist'
+    knapp = planer.lead_in(vorher, voraus, (np.full(6, -3.0), np.full(6, 0.31)))
+    assert max(max(x.positions) for x in knapp.points) <= 0.31
+
+
+def test_wer_schon_da_ist_rueckt_sanft_ein(haengt):
+    neu = planer.lead_in(bahn(0.3).trajectory.joint_trajectory, [0.02] * 6, haengt.limits)
+    assert [list(p.positions) for p in neu.points] == [pytest.approx([0.32] * 6), [0.3] * 6]
+    assert planer._seconds(neu.points[-1]) >= 0.37
+
+
+def test_gefahren_wird_vom_sollwert_aus_in_die_geplante_bahn(haengt, monkeypatch):
+    fertig = SimpleNamespace(result=SimpleNamespace(error_code=SimpleNamespace(val=MoveItErrorCodes.SUCCESS)))
+    haengt.executor = SimpleNamespace(wait_for_server=lambda timeout_sec: True, send_goal_async=lambda goal: haengt.auftraege.append(
+        goal) or SimpleNamespace(accepted=True, get_result_async=lambda: fertig))
+    monkeypatch.setattr(planer.ExecuteTrajectory, 'Goal', lambda trajectory: trajectory)
+    geplant = bahn(0.3, 0.5, 0.8)
+    assert haengt.execute(geplant) == MoveItErrorCodes.SUCCESS
+    assert haengt.auftraege[-1] is geplant.trajectory, 'ohne Vorhalt genau die geplante Bahn'
+    haengt.soll = [0.32] * 6
+    haengt.execute(geplant)
+    punkte = haengt.auftraege[-1].joint_trajectory.points
+    assert list(punkte[0].positions) == pytest.approx([0.32] * 6) and list(punkte[-1].positions) == pytest.approx([0.8] * 6)
+    for soll in (None, [0.5] * 6):                                      # nichts bekannt oder viel zu weit weg: nichts verbiegen
+        haengt.soll = soll
+        haengt.execute(geplant)
+        assert haengt.auftraege[-1] is geplant.trajectory
+
+
+def test_nachgestellt_geht_es_denselben_weg_zurueck(haengt):
+    assert haengt.trim([0.3] * 6, haengt.ist) == ''
+    haengt.soll = [0.32] * 6
+    assert haengt.drive_back(bahn(0.0, 0.1, 0.3))
+    punkte = haengt.auftraege[-1].trajectory.points
+    assert [p.positions[0] for p in punkte] == pytest.approx([0.32, 0.11, 0.0])         # auf halbem Weg halb so weit voraus
+    haengt.soll = [0.32] * 5 + [0.35]                                   # inzwischen steht er woanders
+    assert not haengt.drive_back(bahn(0.0, 0.3)) and len(haengt.auftraege) == 2
+
+
+def test_nach_langem_rechnen_zaehlt_der_neueste_sollwert(ohne_moveit, monkeypatch):
+    """Sonst begänne die nächste Bahn an den gemessenen Winkeln, und der Arm sackte ein Stück ab."""
+    import rclpy
+    uhr = [100.0]
+    p = ohne_moveit
+    p._now, p._reference = lambda: uhr[0], None
+    assert p.reference() is None, 'ohne Regler wird nicht gewartet'
+    p._reference = (98.0, [0.1] * 6)
+    monkeypatch.setattr(rclpy, 'spin_once', lambda node, timeout_sec: setattr(p, '_reference', (uhr[0], [0.2] * 6)))
+    assert p.reference() == [0.2] * 6
+    p._reference, zeit = (98.0, [0.1] * 6), [0.0]
+    monkeypatch.setattr(rclpy, 'spin_once', lambda node, timeout_sec: None)
+    monkeypatch.setattr(planer, 'time', SimpleNamespace(time=lambda: zeit.__setitem__(0, zeit[0] + 0.3) or zeit[0]))
+    assert p.reference() is None, 'schweigt er, gilt sein alter Wert nicht mehr'
 
 
 def test_ein_gedrehter_quader_kommt_gedreht_bei_moveit_an():

@@ -71,6 +71,26 @@ def test_the_stock_of_poses_is_sound(welt):
     assert lagen[:, 2, 2].max() < -math.sin(math.radians(13))           # jede sieht nach unten
 
 
+def test_the_stock_fits_only_while_the_lift_stands_still(welt):
+    assert welt.umsicht.passt(vor(welt, 0.60)[0]) and welt.umsicht.passt(vor(welt, 0.94)[0])
+    assert not welt.umsicht.passt(szene.load(hub=0.20))
+
+
+def test_two_maps_never_share_an_answer(welt):
+    """Beide haben noch kein Bild, stehen aber an verschiedenen Flächen, vielleicht sogar am selben Platz im Speicher."""
+    for hoehe in (0.94, 0.55, 0.80):
+        scene, ort = vor(welt, hoehe)
+        welt.world.scene = scene                                        # gibt die letzte Karte frei
+        k = karte.Karte(scene)
+        welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+        welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
+        benutzt = welt.umsicht._frei_in[2]
+        welt.umsicht._frei_in = None, 0, None
+        welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
+        assert (benutzt == welt.umsicht._frei_in[2]).all()
+        del k
+
+
 @pytest.mark.parametrize('hoehe', [0.55, 0.75, 0.94])
 def test_the_first_view_keeps_the_whole_arm_in_front_of_the_edge(welt, hoehe):
     """Hinter der Kante kennt er noch nichts. Trotzdem zeigt ihm der erste Blick schon viel."""
@@ -93,7 +113,7 @@ def test_a_view_counts_as_free_only_if_the_exact_arm_keeps_clear(welt):
     alles = replace(scene, obstacles=scene.obstacles + (k,))
     welt.world.scene = alles
     welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
-    vorauswahl = np.flatnonzero(welt.umsicht._frei_in[1])
+    vorauswahl = np.flatnonzero(welt.umsicht._frei_in[2])
     fuss, zu_nah = {('arm_base_link', b.name) for b in alles.obstacles}, 0
     for n in np.random.default_rng(5).choice(vorauswahl, 80, replace=False):
         eng = min(clearances(welt.world.geometry, alles, blick.JOINTS, welt.umsicht.q[n], 0.02, skip=fuss).values(), default=0.02)
@@ -258,3 +278,17 @@ def test_environments_are_reproducible_and_leave_the_object_alone(welt):
             assert not umgebung.koerper(d).contains(ring).any()
     assert arten >= set(umgebung.DINGE) | {'rueckwand', 'haengeschrank', 'hochschrank'}
     assert umgebung.vorhanden('') == []
+
+
+def test_a_turned_environment_is_the_same_seen_from_elsewhere(welt):
+    scene, ort = vor(welt, 0.80)
+    dinge = umgebung.wuerfeln(np.random.default_rng(8), scene, ort, DOSE[0])
+    neu = umgebung.gedreht(dinge, ort, 0.3)
+    p = np.random.default_rng(2).uniform(-0.5, 0.5, (4000, 3)) + [*ort, scene.table_top_z + 0.2]
+    dreh = np.array([[math.cos(0.3), -math.sin(0.3), 0], [math.sin(0.3), math.cos(0.3), 0], [0, 0, 1]])
+    dort = (p - [*ort, 0]) @ dreh.T + [*ort, 0]
+    drin = [umgebung.koerper(d).contains(p) for d in dinge]
+    assert sum(d.any() for d in drin) >= 3
+    assert all((a == umgebung.koerper(d).contains(dort)).all() for a, d in zip(drin, neu))
+    zurueck = umgebung.gedreht(neu, ort, -0.3)
+    assert np.allclose([umgebung.koerper(d).center for d in zurueck], [umgebung.koerper(d).center for d in dinge])

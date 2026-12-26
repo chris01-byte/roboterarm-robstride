@@ -173,32 +173,41 @@ class Umsicht:
         self.grob = {int(link[-1]): duenner(p, 0.003) for link, p in umriss(world.geometry, innen=0.005).items()
                      if link != 'arm_base_link'}
         self._am_koerper = {}                           # Nummer der Haltung -> hält sie Abstand zum Roboter selbst?
-        self._frei_in = None, None                      # (Karte, Bilder darin), und welche Haltungen dort grob frei sind
+        self._frei_in = None, 0, None                   # Karte, Bilder darin, und welche Haltungen dort grob frei sind
         self.q = np.radians(np.loadtxt(kuenstlich.share('roboterarm_nachmessen') / 'config' / 'blicke.txt'))
         self.punkte = punkte(arm, self.q)
         # Der Körper des Roboters steht fest, was an ihn stößt, fällt gleich weg.
+        self.koerper = self._koerper(world.scene)
         flach, frei = self.punkte.reshape(-1, 3), np.ones(len(self.q), bool)
-        for b in world.scene.obstacles:
-            if b.name not in ('tisch', 'boden', karten.Karte.name):
-                frei &= ~b.contains(flach).reshape(self.punkte.shape[:2]).any(axis=1)
+        for b in self.koerper:
+            frei &= ~b.contains(flach).reshape(self.punkte.shape[:2]).any(axis=1)
         self.q, self.punkte = self.q[frei], self.punkte[frei]
         self.lagen = arm.links(self.q)[-1] @ arm.camera_nominal
+
+    @staticmethod
+    def _koerper(scene):
+        return tuple(b for b in scene.obstacles if b.name not in ('tisch', 'boden', karten.Karte.name))
+
+    def passt(self, scene):
+        """Gilt der Vorrat für diese Szene? Fährt der Hub, verschiebt sich der Körper des Roboters gegen den Arm."""
+        return self.koerper == self._koerper(scene)
 
     def naechster(self, karte, maske, nah=None, ohne=(), von=None, anzahl=3):
         """Die besten Haltungen, um das Unbekannte in der Maske zu sehen: [(gesehener Anteil davon, Nummer)], beste zuerst.
 
-        Zeigen zwei ähnlich viel, geht die vor, die von den Winkeln von aus näher liegt (JE_RAD). Die Winkel zur Nummer stehen in self.q. ohne: Nummern, die schon dran waren. nah: Hülle des Gegenstands, wenn die
-        Kamera ihn dabei aus der Nähe ganz im Bild haben soll, um ihn zu messen.
+        Zeigen zwei ähnlich viel, geht die vor, die von den Winkeln von aus näher liegt (JE_RAD). Die Winkel zur Nummer
+        stehen in self.q. ohne: Nummern, die schon dran waren. nah: Hülle des Gegenstands, wenn die Kamera ihn dabei aus der
+        Nähe ganz im Bild haben soll, um ihn zu messen.
         """
         world, bedarf = self.world, Bedarf(karte, maske)
         if not bedarf.offen and nah is None:
             return []
-        if self._frei_in[0] != (id(karte), karte.bilder):
+        if self._frei_in[0] is not karte or self._frei_in[1] != karte.bilder:
             alle = self.punkte.reshape(-1, 3)
             p = karte.lokal(alle)
             zu_nah = (p[:, 0] > 0) & (p[:, 2] < 0) | (karte.distance(alle) < LUFT)
-            self._frei_in = (id(karte), karte.bilder), ~zu_nah.reshape(self.punkte.shape[:2]).any(axis=1)
-        frei = self._frei_in[1].copy()
+            self._frei_in = karte, karte.bilder, ~zu_nah.reshape(self.punkte.shape[:2]).any(axis=1)
+        frei = self._frei_in[2].copy()
         frei[list(ohne)] = False
         greifer = world.gripper_depth()
         if len(bedarf.zellen) and nah is None:          # was gesucht wird, soll wenigstens in der Mitte im Bild sein
@@ -253,9 +262,9 @@ class Umsicht:
         q, scene = self.q[nummer], self.world.scene
         umgebung = [b for b in scene.obstacles if b.name in ('tisch', karten.Karte.name)]
         glieder = self.world.arm.links(q)
-        for teile, luft in ((self.fein, LUFT), (self.grob, LUFT)):
+        for teile in (self.fein, self.grob):
             alle = np.vstack([_bewegt(glieder[i - 1], p) for i, p in teile.items()])
-            if any(b.contains(alle, luft).any() for b in umgebung):
+            if any(b.contains(alle, LUFT).any() for b in umgebung):
                 return False
         if nummer not in self._am_koerper:
             koerper = replace(scene, obstacles=tuple(b for b in scene.obstacles if b not in umgebung))

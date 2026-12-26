@@ -3,6 +3,7 @@
 Every call only plans unless execute=True is given. Executing still needs the
 hardware and the trajectory controller released by a person beforehand.
 """
+import copy
 import math
 import time
 import xml.etree.ElementTree as ET
@@ -15,7 +16,7 @@ from geometry_msgs.msg import Pose, Quaternion
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
 from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, BoundingVolume, CollisionObject,
                              Constraints, JointConstraint, MoveItErrorCodes, OrientationConstraint,
-                             PlanningScene, PlanningSceneComponents, PositionConstraint, RobotState)
+                             PlanningScene, PlanningSceneComponents, PositionConstraint, RobotState, RobotTrajectory)
 from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionFK, GetPositionIK
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -38,6 +39,9 @@ JOINT_SCALING = 0.8         # 0,4 rad/s, der Regler schießt bis etwa 20 % darü
 # outside a limit are put back onto it; anything further is left for MoveIt to reject.
 START_TOLERANCE = math.radians(2.0)
 SAME_POINT = 0.01           # so nah muss der Sollwert am Ende einer Bahn stehen, damit drive_back sie zurückfährt, rad
+SAG = 0.06                  # rad, weiter hängt kein Gelenk neben seinem Sollwert (allowed_start_tolerance in moveit_controllers.yaml)
+TRIM_SPEED = 0.1            # rad/s, höchstens so schnell verschiebt trim den Sollwert
+PEAK = 1.875                # so viel schneller als im Mittel ist eine ruckfreie Bewegung aus der Ruhe in ihrer Mitte
 OMPL = 'ompl'
 ERRORS = {v: k for k, v in vars(MoveItErrorCodes).items() if k.isupper() and isinstance(v, int)}
 
@@ -75,12 +79,44 @@ def collision_object(body, operation=CollisionObject.ADD):
 
 def reversed_trajectory(path):
     """The same path point by point, driven from its end back to its start in the same time."""
-    seconds = [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9 for p in path.points]
+    seconds = [_seconds(p) for p in path.points]
     out = JointTrajectory(joint_names=path.joint_names)
     for p, t in zip(reversed(path.points), reversed(seconds)):
         out.points.append(JointTrajectoryPoint(
             positions=p.positions, velocities=[-v for v in p.velocities], accelerations=p.accelerations,
             time_from_start=Duration(seconds=seconds[-1] - t).to_msg()))
+    return out
+
+
+def _seconds(point):
+    return point.time_from_start.sec + point.time_from_start.nanosec * 1e-9
+
+
+def straight(start, end):
+    """A short path from one set point to another, at rest at both ends."""
+    seconds = max(0.5, PEAK * np.abs(np.subtract(end, start)).max() / TRIM_SPEED)
+    return JointTrajectory(joint_names=JOINTS, points=[JointTrajectoryPoint(
+        positions=[float(v) for v in p], velocities=[0.0] * len(JOINTS), accelerations=[0.0] * len(JOINTS),
+        time_from_start=Duration(seconds=t).to_msg()) for p, t in ((start, 0.0), (end, seconds))])
+
+
+def lead_in(path, ahead, limits):
+    """The same path, but it starts by ahead (rad per joint) beside its first point and runs into it without a jerk.
+
+    At its end both are the same. A path too short for that at TRIM_SPEED gets more time.
+    """
+    ahead, total = np.asarray(ahead, float), _seconds(path.points[-1])
+    if total <= 0.0:
+        return straight(np.add(path.points[0].positions, ahead), path.points[-1].positions)
+    out, slower = copy.deepcopy(path), max(1.0, PEAK * np.abs(ahead).max() / TRIM_SPEED / total)
+    for p in out.points:
+        x = _seconds(p) / total
+        rest = [1 - x ** 3 * (10 - 15 * x + 6 * x ** 2), -30 * x ** 2 * (1 - x) ** 2, -60 * x * (1 - 3 * x + 2 * x ** 2)]
+        p.positions = [float(v) for v in np.clip(np.array(p.positions) + ahead * rest[0], *limits)]
+        for name, k in (('velocities', 1), ('accelerations', 2)):
+            if len(getattr(p, name)):
+                setattr(p, name, [float(v) for v in (np.array(getattr(p, name)) + ahead * rest[k] / total ** k) / slower ** k])
+        p.time_from_start = Duration(seconds=x * total * slower).to_msg()
     return out
 
 
@@ -108,8 +144,7 @@ class Result:
     def duration(self):
         if not self.trajectory or not self.trajectory.joint_trajectory.points:
             return 0.0
-        t = self.trajectory.joint_trajectory.points[-1].time_from_start
-        return t.sec + t.nanosec * 1e-9
+        return _seconds(self.trajectory.joint_trajectory.points[-1])
 
     def __repr__(self):
         return f'{self.pipeline}/{self.planner}: {error_name(self.code)}'
@@ -138,6 +173,7 @@ class Planer:
         self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
         self.apply = node.create_client(ApplyPlanningScene, 'apply_planning_scene')
         self._reference = None
+        self._trimmed = None                            # (set point, where the arm stands with it) after trim()
         node.create_subscription(JointTrajectoryControllerState, 'arm_controller/controller_state',
                                  self._on_controller, 10)
 
@@ -156,14 +192,28 @@ class Planer:
         not at the measured angles: otherwise the set point jumps down to where the arm
         hangs, the motors let go for a moment and the arm sags with a jerk.
         """
-        if self._reference is None or self._now() - self._reference[0] > max_age:
+        if self._reference is None:
             return None
+        end = time.time() + 1.0
+        while self._now() - self._reference[0] > max_age:           # after a long calculation: take in what has come since
+            if time.time() > end:
+                return None
+            import rclpy
+            rclpy.spin_once(self.node, timeout_sec=0.05)
         return list(self._reference[1])
 
     def start(self, measured):
-        """Start state for the next path: the controller's set point, else the measured angles."""
+        """Start state for the next path: the controller's set point, else the measured angles.
+
+        After trim() the set point is ahead of where the arm stands. MoveIt takes the start for the arm itself, so it gets
+        the place the arm really is at. execute() then leads from the set point into the path.
+        """
         ref = self.reference()
-        return ref if ref is not None else list(measured)
+        if ref is None:
+            return list(measured)
+        if self._trimmed and np.abs(np.subtract(ref, self._trimmed[0])).max() < 1e-3:
+            return list(self._trimmed[1])
+        return ref
 
     def wait(self, timeout=30.0):
         return (self.action.wait_for_server(timeout_sec=timeout) and self.ik.wait_for_service(timeout_sec=timeout)
@@ -388,29 +438,66 @@ class Planer:
         return Result(res.error_code.val, res.planned_trajectory, res.planning_time, pipeline, planner)
 
     def execute(self, result, timeout=120.0):
-        """Drive exactly this planned trajectory. Returns the MoveIt error code."""
+        """Drive exactly this planned trajectory. Returns the MoveIt error code.
+
+        Planned is where the arm goes. If the set point is ahead of it after trim(), it runs into the path on the way.
+        """
         if not self.executor.wait_for_server(timeout_sec=10.0):
             return MoveItErrorCodes.FAILURE
-        goal = ExecuteTrajectory.Goal(trajectory=result.trajectory)
+        path = self._from_set_point(result.trajectory.joint_trajectory)
+        goal = ExecuteTrajectory.Goal(trajectory=result.trajectory if path is result.trajectory.joint_trajectory else
+                                      RobotTrajectory(joint_trajectory=path))
         handle = self._spin(self.executor.send_goal_async(goal), 10.0)
         if handle is None or not handle.accepted:
             return MoveItErrorCodes.FAILURE
         done = self._spin(handle.get_result_async(), timeout)
         return MoveItErrorCodes.TIMED_OUT if done is None else done.result.error_code.val
 
+    def _from_set_point(self, path):
+        """path itself, or, after trim(), led into from where the controller points."""
+        here = self.reference()
+        if here is None or not path.points:
+            return path
+        ahead = np.subtract(here, path.points[0].positions)
+        return lead_in(path, ahead, self.limits) if 1e-4 < np.abs(ahead).max() <= SAG else path
+
     def drive_back(self, result, timeout=120.0):
         """Drive the path just driven back to its start, straight through the trajectory controller. True once it is there.
 
         For a load the arm cannot lift: It then stands up to 7 degrees beside its set point, and MoveIt refuses every
         path from there. The way back is the way up, point by point, so it needs no new plan and no new check. If the
-        controller does not point to the end of that path, nothing moves.
+        controller does not point to the end of that path, nothing moves. After trim() the arm itself has to stand there.
         """
         here = self.reference()
-        if here is None or not result.ok or np.abs(np.array(here) - result.end).max() > SAME_POINT:
+        if here is None or not result.ok or np.abs(np.subtract(self.start(here), result.end)).max() > SAME_POINT:
             return False
+        return self._follow(self._from_set_point(reversed_trajectory(result.trajectory.joint_trajectory)), timeout)
+
+    def trim(self, q, measured, timeout=30.0):
+        """Under its load the arm hangs below its set point. Move that up by as much, so that the arm itself stands in q.
+
+        q: the end of the path it just drove, measured: the angles it hangs at. Nothing is planned or checked for this: The
+        path to q was, and the arm only comes closer to it. MoveIt could not do it, it takes the set point for the arm and
+        refuses where that lies in a blocked cell of the map. Returns '' or why the set point stays where it is.
+        """
+        here = self.reference()
+        if here is None:
+            return 'der Bahnregler meldet keinen Sollwert'
+        here, q, measured = (np.asarray(v, float) for v in (here, q, measured))
+        beside = max(np.abs(q - measured).max(), np.abs(here - q).max())
+        if not beside <= SAG:                                       # also if the arm reports no angles (NaN)
+            return f'der Arm steht {math.degrees(beside):.1f}° neben seinem Sollwert, das ist kein Durchhang mehr'
+        goal = np.clip(here + q - measured, *self.limits)
+        if not self._follow(straight(here, goal), timeout):
+            return 'der Bahnregler hat es nicht gefahren'
+        self._trimmed = list(goal), list(q)
+        return ''
+
+    def _follow(self, path, timeout):
+        """Send a path straight to the trajectory controller. True once it is there."""
         if not self.controller.wait_for_server(timeout_sec=10.0):
             return False
-        goal = FollowJointTrajectory.Goal(trajectory=reversed_trajectory(result.trajectory.joint_trajectory))
+        goal = FollowJointTrajectory.Goal(trajectory=path)
         handle = self._spin(self.controller.send_goal_async(goal), 10.0)
         if handle is None or not handle.accepted:
             return False

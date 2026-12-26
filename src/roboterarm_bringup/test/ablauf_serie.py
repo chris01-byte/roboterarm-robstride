@@ -85,8 +85,10 @@ def neue_stoesse(vorher, nachher):
             if anzahl > alt.get((teil, worauf), 0)]
 
 
-def ein_griff(c, looker, planer, world, art, x, y, gier, melde, entry, fault=None):
+def ein_griff(c, looker, planer, world, art, x, y, gier, melde, entry, fault=None, genau=None):
     """Ein Griff oder Fehlerfall. Trägt Ergebnis, Gründe und Stöße in entry ein und gibt das Ergebnis zurück.
+
+    genau: so weit liegt melde höchstens daneben, m, None: wie bei der OAK.
 
     Fehlschläge darin zählen hier als misslungener Griff und nicht als Fehler des ganzen Laufs.
     """
@@ -97,7 +99,7 @@ def ein_griff(c, looker, planer, world, art, x, y, gier, melde, entry, fault=Non
     beginn = time.monotonic()
     result = False
     try:
-        result = one_round(c, looker, planer, world, melde, entry, scene, ctx, fault, art)
+        result = one_round(c, looker, planer, world, melde, entry, scene, ctx, fault, art, genau)
     finally:
         if fault != 'nothalt':                                  # danach gibt nur eine Person wieder frei
             finish(c, looker, planer, scene, (x, y, art, gier), ctx)

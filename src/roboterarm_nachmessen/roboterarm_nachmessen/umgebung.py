@@ -6,6 +6,7 @@ ROBOTERARM_FREMDES (als_text): Die Tiefenkamera zeichnet es, und in MuJoCo kann 
 import json
 import math
 import os
+from dataclasses import replace
 
 import numpy as np
 
@@ -45,6 +46,23 @@ def koerper(ding):
     if isinstance(ding, tiefe.Box):
         return szene.Box(ding.name, ding.center, ding.size, ding.yaw)
     return szene.Cylinder(ding.name, (ding.x, ding.y, ding.base + ding.height / 2), ding.radius, ding.height)
+
+
+def gedreht(dinge, um, winkel):
+    """Dieselben Körper aus tiefe, um die Senkrechte durch um (x, y) gedreht."""
+    c, s = math.cos(winkel), math.sin(winkel)
+
+    def punkt(x, y):
+        x, y = x - um[0], y - um[1]
+        return um[0] + c * x - s * y, um[1] + s * x + c * y
+    aus = []
+    for d in dinge:
+        if isinstance(d, tiefe.Box):
+            aus.append(replace(d, center=(*punkt(*d.center[:2]), d.center[2]), yaw=d.yaw + winkel))
+        else:
+            x, y = punkt(d.x, d.y)
+            aus.append(replace(d, x=x, y=y))
+    return aus
 
 
 def wuerfeln(rng, scene, ort, halb):

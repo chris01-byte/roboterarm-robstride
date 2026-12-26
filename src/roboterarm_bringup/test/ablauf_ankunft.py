@@ -100,6 +100,15 @@ def fremdes(a, wahr, art):
     return umgebung.wuerfeln(np.random.default_rng(a['fremd']), wahr, a['steht'], halbmesser(wahr, art)) if 'fremd' in a else []
 
 
+def gerade_gestellt(a, art):
+    """Dasselbe für --fahren. In der Physik steht die Fläche gerade statt etwas schief, also dreht sich alles um den Gegenstand."""
+    from roboterarm_nachmessen import umgebung
+    from roboterarm_planning import szene
+    schief = als_flaeche(a['wahr']).in_szene(szene.load(), reserve=0.0)
+    gier = next(b for b in schief.obstacles if b.name == 'tisch').yaw
+    return umgebung.gedreht(fremdes(a, schief, art), a['steht'], -gier)
+
+
 def halbmesser(scene, art):
     spec = scene.objects[art]
     return (spec['durchmesser'] if 'durchmesser' in spec else math.hypot(spec['breite'], spec['tiefe'])) / 2
@@ -229,7 +238,9 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
         gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
         planer.attach('ziel', body=fund.ziel, at=out.steps[1][1].end)
         # An Tischen geht der Arm nach „Tragen am Tisch“, wenn dort Platz ist. Sonst hält er still, bis der Roboter weg ist.
+        ab = len(looker.bahnen) - 1                                 # ab dem Anheben hat er den Gegenstand dabei
         aus['am_tisch'] = looker.tragen_am_tisch(gehalten)[0]
+        eng([b.positions for b in looker.bahnen[ab:]], fremd, 'fremd_mm', gehalten=gehalten)
         z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut, luft=0.0), 'der Roboter kann zurückfahren')
         eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten, weg=np.arange(0.0, 0.41, 0.02))
         vorher = len(looker.bahnen)
@@ -277,10 +288,8 @@ def main():
     alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fehler': fehler}[args.reihe]()
     if args.wo is not None:
         from roboterarm_nachmessen import umgebung
-        from roboterarm_planning import szene
         a = next(a for a in alle if a['nr'] == args.wo)
-        gerade = als_flaeche((a['kante'], 0.0, a['tisch'])).in_szene(szene.load(), reserve=0.0)
-        dinge = fremdes(a, gerade, (args.arten or [ARTEN[a['nr'] % 3]])[0])
+        dinge = gerade_gestellt(a, (args.arten or [ARTEN[a['nr'] % 3]])[0])
         print(f"export ROBOTERARM_TISCH='{a['kante']:.4f} {a['tisch']}'")
         print(f"export {umgebung.FREMDES_ENV}='{umgebung.als_text(dinge)}'")
         return 0
@@ -289,7 +298,7 @@ def main():
     from ablauf_greifen import bereit_machen
     from ablauf_serie import Serie, ein_griff, im_halt
 
-    from roboterarm_nachmessen import kuenstlich, tiefe
+    from roboterarm_nachmessen import kuenstlich, tiefe, umgebung
     from roboterarm_nachmessen.ablauf import Looker
     from roboterarm_planning.flaeche_lesen import Flaechenleser
     from roboterarm_planning.planer import Planer
@@ -341,8 +350,11 @@ def main():
                 print(kopf, flush=True)
                 # In der Physik steht die Fläche gerade. Gemeldet wird sie mit denselben Fehlern, nur ohne die Drehung.
                 sensor.werte = [a['kante'] + a['gemessen'][0] - a['wahr'][0], a['gemessen'][1] - a['wahr'][1], a['gemessen'][2]]
+                if 'fremd' in a:                                # rechnet einige Sekunden, danach muss die Uhr erst aufholen
+                    gerade = als_flaeche((a['kante'], 0.0, a['tisch'])).in_szene(ausgang, reserve=0.0)
+                    entry['moeglich'] = moeglich(looker, gerade, map(umgebung.koerper, umgebung.vorhanden()), art, a['steht'], gier)
                 looker.use(leser.messen(looker.spin_wall).in_szene(ausgang))
-                result = ein_griff(c, looker, planer, world, art, *a['steht'], gier, np.array(a['gemeldet']), entry)
+                result = ein_griff(c, looker, planer, world, art, *a['steht'], gier, np.array(a['gemeldet']), entry, genau=a.get('genau'))
                 entry['bestanden'] = result is True and not entry['gruende'] and not entry['stoesse']
                 entry['im_bild'] = 'messung_mm' in entry
                 if not entry['bestanden']:

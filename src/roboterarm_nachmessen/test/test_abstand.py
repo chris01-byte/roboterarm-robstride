@@ -171,7 +171,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
         assert fahren([0.5] * 6, mit_karte.world.scene) and len(mit_karte.gefragt[-1]) == 2
         fund.plan = planen(fund)
         return fund
-    monkeypatch.setattr(ablauf.umsehen, 'Umsicht', lambda world: 'Vorrat')
+    monkeypatch.setattr(ablauf.umsehen, 'Umsicht', lambda world: SimpleNamespace(passt=lambda scene: True))
     monkeypatch.setattr(ablauf.umsehen, 'erkunden', erkunden)
     monkeypatch.setattr(ablauf.griffablauf, 'plan_grasp', plan_grasp)
     assert mit_karte.umsehen((0.4, 0.0), 'dose', 0.03, 0.02) is fund and bool(fund.plan) is geplant
@@ -183,6 +183,43 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
         assert fund.halten == g.lift and 'ziel' not in mit_karte.entfernt
     else:
         assert mit_karte.entfernt == ['ziel']
+
+
+def test_nachgestellt_wird_um_so_viel_wie_der_arm_haengt(looker):
+    gefragt = []
+    looker.planer.trim = lambda q, ist: gefragt.append((list(q), list(ist))) or ''
+    looker.joints = np.full(6, 0.28)
+    assert looker.nachstellen([0.3] * 6) == (True, 'um 1.1°') and gefragt == [([0.3] * 6, [0.28] * 6)]
+    looker.nachstellen([0.3] * 6, [0.29] * 6)
+    assert gefragt[-1][1] == [0.29] * 6
+    looker.planer.trim = lambda q, ist: 'warum nicht'
+    assert looker.nachstellen([0.3] * 6) == (False, 'warum nicht')
+
+
+def test_zurueck_geht_es_nur_die_letzte_bahn_und_nur_einmal(looker):
+    zurueck = []
+    looker.planer.drive_back = lambda result: zurueck.append(result) or True
+    assert not looker.drive_back()[0]
+    looker.bahnen = [bahn(FREI)]
+    assert looker.drive([0.5] * 6)[0]
+    letzte = looker.last
+    assert looker.drive_back()[0] and zurueck == [letzte]
+    assert not looker.drive_back()[0] and len(zurueck) == 1
+
+
+def test_nach_einer_fahrt_des_hubs_werden_die_blicke_neu_ausgesucht(mit_karte, monkeypatch):
+    """Dann steht der Körper des Roboters anders zum Arm, und manche Haltung stieße an ihn."""
+    gebaut = []
+
+    def umsicht(world):
+        gebaut.append(world.scene)
+        return SimpleNamespace(passt=lambda scene, wie=world.scene: scene.table_top_z == wie.table_top_z)
+    monkeypatch.setattr(ablauf.umsehen, 'Umsicht', umsicht)
+    monkeypatch.setattr(ablauf.umsehen, 'erkunden', lambda *a: SimpleNamespace(karte=karte.Karte(mit_karte.leer)))
+    for tiefer, wie_oft in ((0.0, 1), (0.0, 1), (0.2, 2)):
+        mit_karte.use(replace(mit_karte.leer, table_top_z=mit_karte.leer.table_top_z + tiefer))
+        mit_karte.umsehen((0.4, 0.0), 'dose')
+        assert len(gebaut) == wie_oft
 
 
 def test_mehrere_bilder_werden_zu_einem(looker, monkeypatch):

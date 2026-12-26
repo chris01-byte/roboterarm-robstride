@@ -45,6 +45,7 @@ class Looker:
         self.joints = None
         self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
         self.umsicht = None                             # der Vorrat an Blicken, erst geladen, wenn er gebraucht wird
+        self.last = None                                # the last path driven to its end
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self._scene_changed()
@@ -74,7 +75,7 @@ class Looker:
         The map holds as long as the robot stands still and nobody moves anything. After a drive of the robot it starts
         anew: call use() and umsehen() again.
         """
-        if self.umsicht is None:
+        if self.umsicht is None or not self.umsicht.passt(self.world.scene):
             self.umsicht = umsehen.Umsicht(self.world)
         scene = self.ohne_karte()
 
@@ -101,6 +102,15 @@ class Looker:
         found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error)
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)))
         return found
+
+    def nachstellen(self, q, measured=None):
+        """Let the arm, which hangs a little below its set point, really stand in q, the end of its last path: (done, text).
+
+        measured: the angles it hangs at, averaged over a while. None: the last ones it reported.
+        """
+        measured = self.joints if measured is None else measured
+        reason = self.planer.trim(q, measured)
+        return not reason, reason or f'um {np.degrees(np.abs(np.subtract(q, measured)).max()):.1f}°'
 
     def tragen_am_tisch(self, attached, margin=ABSTAND):
         """Take the held object to „Tragen am Tisch“ if there is room and the robot can drive back from there: (done, text).
@@ -220,7 +230,19 @@ class Looker:
                          skip=self.skip | set(skip), attached=attached)
         if hit is not None:
             return False, f'Bahn träfe {hit[2]} mit {hit[1]}'
-        return self._execute(result), f'{result.pipeline.split("_")[0]}, {result.duration:.1f} s'
+        done = self._execute(result)
+        self.last = result if done else None
+        return done, f'{result.pipeline.split("_")[0]}, {result.duration:.1f} s'
+
+    def drive_back(self):
+        """Drive the last path back to where it began, for example to put an object back where it was: (done, text).
+
+        Between other things a new path is hard to find. This one was planned and checked, and it holds both ways.
+        """
+        result, self.last = self.last, None
+        if result is None or not self.planer.drive_back(result):
+            return False, 'der Arm steht nicht am Ende seiner letzten Bahn'
+        return True, f'denselben Weg, {result.duration:.1f} s'
 
     def _execute(self, result):
         from moveit_msgs.msg import MoveItErrorCodes

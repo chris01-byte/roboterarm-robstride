@@ -148,6 +148,11 @@ class Check(Node):
         uhr.warte(self, seconds)
 
 
+def mit_text(ergebnis, text):
+    """(ging es, Einzelheit) von Looker als Eintrag für Checks.ok."""
+    return ergebnis[0], text, ergebnis[1]
+
+
 def across(world, q, xy):
     """Versatz der Dose zur Mitte zwischen den Pads, quer zu den Backen, m."""
     g = world.arm.grasp_point(q)
@@ -169,8 +174,8 @@ def between_the_jaws(world, art, grasp):
     return side - 0.002, max(side, grasp.width) + 0.002
 
 
-def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None, art='dose'):
-    """Ein ganzer Griff. scene: Körper, die gerade in MoveIt stehen. ctx: was der Rückweg wissen muss.
+def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None, art='dose', genau=None):
+    """Ein ganzer Griff. scene: Körper, die gerade in MoveIt stehen. ctx: was der Rückweg wissen muss. genau: siehe ein_griff.
 
     fault: 'weg' (vor dem Schließen verschwunden), 'verloren' (rutscht nach dem Anheben heraus), 'nothalt' (Motorstrom weg,
     während der Arm anhebt) oder 'usb' (Kabel und Strom des Greifers fallen beim Tragen aus, der Griff muss trotzdem gelingen).
@@ -180,17 +185,17 @@ def one_round(c, looker, planer, world, hint, entry, scene, ctx, fault=None, art
     """
     c.gemeldet = None
     try:
-        return _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art)
+        return _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     finally:
         if c.gemeldet is None:
             c.melden(griffmeldung.ABGEBROCHEN, art)
 
 
-def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
+def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau):
     name, start = art.capitalize(), np.array(c.objects['ziel'][2:4])
     looker.spin(1.0)
     try:
-        fund = looker.umsehen(hint, art, LIFT)
+        fund = looker.umsehen(hint, art, LIFT, genau)
     except flaeche.Unbrauchbar as grund:
         c.ok(False, 'die Handkamera sieht die Fläche dort, wo sie gemessen wurde', str(grund))
         return False
@@ -215,9 +220,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
     if not c.ok(ok, 'Vorgriff angefahren', text):
         return False
     looker.spin(1.0)
-    q_cmd = np.array(out.steps[0][1].end)
-    ok, text = looker.drive(q_cmd + (q_cmd - looker.joints), extra=[target])      # Nachstellen gegen den Durchhang
-    c.ok(ok, 'gegen den Durchhang nachgestellt', text)
+    c.ok(*mit_text(looker.nachstellen(out.steps[0][1].end), 'gegen den Durchhang nachgestellt'))
     looker.spin(0.5)
 
     across_jaws = g.width or second.width
@@ -304,7 +307,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
         return 'verloren'
     # Mit der Last hängt der Arm weiter durch. Nachstellen wie am Vorgriff, und beim Tragen so viel mehr Abstand halten.
     durchhang = waage.durchhang(lift.end, voll.winkel)
-    ok, text = looker.drive(np.array(lift.end) + (np.array(lift.end) - np.array(voll.winkel)), attached=carried)
+    ok, text = looker.nachstellen(lift.end, voll.winkel)
     if not c.ok(ok, 'gegen den Durchhang mit Last nachgestellt', f'{durchhang * 1000:.1f} mm, {text}'):
         return False
     c.spin(0.5)
@@ -318,21 +321,28 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art):
     c.melden(griffmeldung.GEGRIFFEN, art, gewogen)
 
     am_tisch, text = looker.tragen_am_tisch(carried, margin=abstand)
-    entry['am_tisch'] = am_tisch
+    entry['am_tisch'], dort = am_tisch, griffablauf.TRAGEN_AM_TISCH
     if am_tisch:
         c.ok(True, 'Tragen am Tisch', text)
     else:                                                       # über einer Küchenzeile oder zwischen anderen Dingen
         print(f'         Nicht nach „Tragen am Tisch“: {text}.', flush=True)
-        ok, text = looker.run(planer.pose(fund.halten, g.quaternion, start=planer.start(looker.joints),
-                                          linear=True), attached=carried)
+        hoch = planer.pose(fund.halten, g.quaternion, start=planer.start(looker.joints), linear=True)
+        ok, text = looker.run(hoch, attached=carried)
         if not c.ok(ok, 'still über der Fläche gehalten', text):
             return False
+        dort = hoch.end
     c.spin(1.0)
+    # So fährt der Roboter gerade zurück. Dabei zählt, wo der Arm mit der Last wirklich steht, nicht wo er stehen soll.
+    c.ok(*mit_text(looker.nachstellen(dort, looker.stand().winkel), 'zum Wegfahren genau dort, wo Platz ist'))
+    c.spin(0.5)
+    soll, ist = (world.arm.grasp_point(q)[:3, 3] for q in (dort, c.truth))
+    entry['weg_daneben_mm'] = round(float(np.linalg.norm(ist - soll)) * 1000, 1)
+    c.ok(entry['weg_daneben_mm'] < 3.0, 'er steht auch mit Last auf 3 mm dort', f"{entry['weg_daneben_mm']} mm")
     c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')
     if fault == 'usb' and not aussetzer(c):
         return False
 
-    ok, text = looker.drive(lift.end, attached=carried, margin=abstand)
+    ok, text = looker.drive_back()                              # er stellt ihn wieder hin, wo er stand
     if not c.ok(ok, 'zurück über den Platz', text):
         return False
     if not abstellen(c, looker, planer, scene, ctx, target, carried, wide, art):
