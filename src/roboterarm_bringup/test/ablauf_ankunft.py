@@ -31,7 +31,9 @@ fest, deshalb ein Start je Ankunft. In beiden Fenstern vorher:
     ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
     python3 ablauf_ankunft.py ergebnis.json --reihe flaechen --nur 7 --fahren
 
-Verlangt sind 95 %, also 19 von 20: Der Gegenstand liegt im Bild der Gemini (D3), und der Griff gelingt.
+Verlangt sind 95 %, also 19 von 20: Der Gegenstand liegt im Bild der Gemini (D3), und der Griff gelingt. In der Reihe voll
+gibt es oft gar keinen Griff, ohne etwas anderes zu berühren. Dort muss der Arm 80 % der Griffe finden, die es gäbe, wenn er
+alles wüsste, und in jeder Umgebung von allem wegbleiben.
 """
 import argparse
 import json
@@ -47,7 +49,7 @@ ARTEN = ('dose', 'becher', 'schachtel')
 L2_FEHLER = 0.0044, math.radians(0.7), 0.0006       # Standardabweichung, die der L2 mitschickt: Kante, Drehung, Höhe
 MITTE = -0.05               # m neben der Schulter: Dorthin bringt der Roboter den Gegenstand
 WEGFAHREN = 0.68            # m von der Schulter zur Kante, erst dort geht der Arm nach „Tragen“
-MINDESTENS = 0.95
+MINDESTENS, MINDESTENS_VOLL = 0.95, 0.80
 LUFT_FLAECHE = 0.003        # m: So nahe darf eine Bahn der wahren Fläche kommen, der Gegenstand ausgenommen
 LUFT_FREMD = 0.005          # m: und so nahe allem anderen
 
@@ -180,6 +182,8 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     hoehe = wahr.objects[art]['hoehe']
     ding = szene.Cylinder('ding', (*steht, wahr.table_top_z + hoehe / 2), halbmesser(wahr, art), hoehe)
     fuss = {('arm_base_link', b.name) for b in (platte, ding, *fremd)}
+    if fremd:
+        aus['moeglich'] = moeglich(looker, wahr, fremd, art, steht, gier)
 
     def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=(0.0,)):
         """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: so weit ist der Roboter weg."""
@@ -244,6 +248,21 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
             z.ok(aus[name] >= grenze * 1000, 'zu nah an der wahren Fläche' if name == 'flaeche_mm' else 'zu nah an etwas Fremdem',
                  f'{aus[name]} mm')
     return aus | {'gruende': z.gruende, 'bestanden': not z.gruende, 'fremdes': [b.name for b in fremd]}
+
+
+def moeglich(looker, wahr, fremd, art, steht, gier):
+    """Gäbe es einen Griff, wenn der Arm wüsste, was alles dort steht? Nur Haltungen, ohne die Wege dazwischen."""
+    from roboterarm_nachmessen import messen, umsehen
+    from roboterarm_nachmessen.blick import body_of
+    if looker.umsicht is None:
+        looker.umsicht = umsehen.Umsicht(looker.world)
+    spec, oben = wahr.objects[art], wahr.table_top_z
+    breit, lang = sorted((spec['breite'], spec['tiefe'])) if 'breite' in spec else [spec['durchmesser']] * 2
+    lange_seite = gier if 'breite' not in spec or spec['tiefe'] >= spec['breite'] else gier + math.pi / 2
+    m = messen.Measurement(True, '', np.array([*steht, oben]), spec['hoehe'], breit, lang, lange_seite, oben)
+    pruefer, alles = looker.umsicht.pruefer, replace(wahr, obstacles=wahr.obstacles + tuple(fremd))
+    strecken = pruefer.strecken(umsehen.griffe(m, art, oben))
+    return next(pruefer.freie(alles, strecken, body_of(m, art)), None) is not None
 
 
 def main():
@@ -347,8 +366,10 @@ def main():
                 Path(args.ergebnis).write_text(bericht, encoding='utf-8')
     print(f'{time.monotonic() - beginn:.0f} s')
     for key, text in (('im_bild', 'der Gegenstand liegt im Bild der Gemini'), ('bestanden', 'der ganze Griff gelingt')):
-        gut = sum(bool(g.get(key)) for g in griffe)
-        c.ok(griffe and gut >= MINDESTENS * len(griffe), text, f'{gut} von {len(griffe)}')
+        gibt_es = [g for g in griffe if g.get('moeglich', True)]
+        gut, noetig = sum(bool(g.get(key)) for g in gibt_es), MINDESTENS_VOLL if args.reihe == 'voll' else MINDESTENS
+        c.ok(griffe and gut >= noetig * len(gibt_es), text, f'{gut} von {len(gibt_es)}'
+             + (f', in {len(griffe) - len(gibt_es)} Umgebungen gibt es keinen' if len(gibt_es) < len(griffe) else ''))
     for key, text, grenze in (('luft_mm', 'bis zum Griff bleibt der Arm vom Gegenstand weg', 5.0),
                               ('flaeche_mm', 'keine Bahn kommt der wahren Fläche zu nah', LUFT_FLAECHE * 1000),
                               ('fremd_mm', 'keine Bahn kommt etwas Fremdem zu nah', LUFT_FREMD * 1000)):

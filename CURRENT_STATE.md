@@ -86,12 +86,15 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Die Nullpunkte aus der Kalibrierdatei gehören als `position_offset` in den Treiber. Diese Änderung ist noch nicht gemacht.
 - Der Maßstab der Gemini-Tiefe muss auf 1 % stimmen. Bei 1 % liegt die Lage beim Nachmessen höchstens 2,6 mm daneben, bei 2 % bis 7 mm. Ob die Werkskalibrierung das schafft, zeigt B2.
 - Glänzende, durchsichtige und schwarze Gegenstände sind in den künstlichen Tiefenbildern nicht abgebildet.
-- Andere Dinge auf der Fläche, Hängeschränke und die Wände eines Schrankfachs kennt der Arm noch nicht. Bis er sie selbst sieht (Masterplan D2a), greift er nur, wo sonst nichts im Weg steht.
+- **Glas:** Durchsichtiges sieht eine Tiefenkamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, hält der Arm den Platz für frei. Bis A8 das mit echten Gläsern geklärt hat, steht beim Greifen kein Glas daneben.
+- **Neben dem Roboter** nimmt der Arm an, dass Platz ist. Er schwenkt dort bis 45 cm nach außen. In einer Ecke oder neben einem vorstehenden Kühlschrank muss der Roboter ihm das noch sagen können ([Vertrag](contracts/flaeche.md)).
+- Ein Schrankfach ist noch nicht geplant (D2b). Wände und Böden sieht der Arm inzwischen.
+- Ein Griff kostet zum Umsehen und Planen 25 bis 30 s Rechenzeit, dazu die Fahrten. Das lässt sich verkürzen, wenn er beim Fahren schon weiterrechnet.
 - Höhere Flächen als 0,79 m lehnt die Tischanfahrt des HomeMy bisher ab. Für die Küchenzeile braucht sie den Abstand aus `standplatz.py`, über 0,94 m sieht der L2 die Fläche nicht mehr.
 - „Tragen am Tisch“ gilt bis zu Tischen von 0,79 m bei Hub ganz oben. Höhere Tische, zum Beispiel Küchenarbeitsplatten, brauchen eine eigene Rechnung, spätestens mit D2.
 - Die Padmitte wandert mit der Öffnung: bei 65 mm liegt sie 3,5 mm näher am Handgelenk als der Greifpunkt im Armmodell. Gehört in C3.
 - Greifer vor dem ersten echten Einsatz: die Stufen G1 bis G5. Offen ist dabei, ob der XL330 den Strom an der Versorgung und ohne Vorzeichen meldet, wie `homemy_gripper` annimmt. Meldet er ihn mit Vorzeichen, bricht die Referenzfahrt oder das Greifen mit Fehler ab. Die Kraft ist bis zur Eichung in G4 ein Richtwert; in der Simulation liegt sie 13 % über der Schätzung. Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5.
-- Das HomeMy-Repo hat noch seine eigene Kopie von `homemy_gripper`. Sie entfällt, sobald HomeMy den Arm in einer festen Version einbindet. Das entscheidet der Besitzer.
+- HomeMy bindet den Arm auf seinem Arm-Zweig in fester Version ein und hat keine eigene Kopie von `homemy_gripper` mehr (26.12.2026). In den `main` von HomeMy kommt das erst mit einem Ja des Besitzers.
 - Rutscht ein Gegenstand beim Anheben nach unten durch, merkt der Greifer das nicht. Das kann nur die Kamera prüfen.
 - Mit hängendem Arm darf der Hub am HomeMy in Ruhe höchstens 5 cm sinken, in „Kamera vorn“ höchstens 15 cm. Das muss die Hubsteuerung des Roboters sperren.
 

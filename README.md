@@ -57,7 +57,17 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 
 ## Einbinden in einen Roboter
 
-Jeder Roboter bindet dieses Repo in einer festen Version über eine `.repos`-Datei ein. Ein Beispiel folgt mit dem ersten Paket.
+Jeder Roboter bindet dieses Repo in einer festen Version über eine `.repos`-Datei ein, nie als Kopie. So sieht sie aus:
+
+```yaml
+repositories:
+  roboterarm-robstride:
+    type: git
+    url: https://github.com/chris01-byte/roboterarm-robstride.git
+    version: <voller Commit aus main, 40 Zeichen>
+```
+
+HomeMy macht es in `integration/arm` vor, mit einem Skript, das genau diesen Commit holt und baut. Der Roboter gibt dem Arm sein Körpermodell (`ROBOTERARM_KOERPER`), das Netzprofil (`python3 -m roboterarm_robstride.netz`), die gemessene Fläche (`flaeche/kante`) und liest, wie ein Griff ausging (`arm/griff`).
 
 ## Sicherheit
 

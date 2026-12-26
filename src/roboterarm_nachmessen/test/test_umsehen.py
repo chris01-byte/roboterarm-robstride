@@ -86,6 +86,22 @@ def test_the_first_view_keeps_the_whole_arm_in_front_of_the_edge(welt, hoehe):
         assert weit < scene.table_front_x - 0.010
 
 
+def test_a_view_counts_as_free_only_if_the_exact_arm_keeps_clear(welt):
+    """Die Vorauswahl kennt nur 40 Punkte je Glied. Was sie durchlässt, muss die genaue Prüfung noch aussortieren."""
+    scene, ort = vor(welt, 0.75)
+    k = karte.Karte(scene)
+    alles = replace(scene, obstacles=scene.obstacles + (k,))
+    welt.world.scene = alles
+    welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
+    vorauswahl = np.flatnonzero(welt.umsicht._frei_in[1])
+    fuss, zu_nah = {('arm_base_link', b.name) for b in alles.obstacles}, 0
+    for n in np.random.default_rng(5).choice(vorauswahl, 80, replace=False):
+        eng = min(clearances(welt.world.geometry, alles, blick.JOINTS, welt.umsicht.q[n], 0.02, skip=fuss).values(), default=0.02)
+        assert not welt.umsicht.frei(n) or eng > 0.010
+        zu_nah += eng <= 0.010
+    assert zu_nah > 3
+
+
 @pytest.mark.parametrize('hoehe', [0.60, 0.77, 0.90])
 def test_on_an_empty_surface_a_few_views_lead_to_a_grasp(welt, hoehe):
     scene, ort = vor(welt, hoehe)
@@ -155,9 +171,17 @@ def test_a_wrong_height_shows_at_the_first_view(welt):
     assert abstand(welt, wahr, war, [next(b for b in wahr.obstacles if b.name == 'tisch')]) > 0.010
 
 
-def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt):
+def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt, monkeypatch):
     scene, ort = vor(welt, 0.75)
-    gefragt = []
+    gefragt, naechster = [], welt.umsicht.naechster
+
+    def merken(k, maske, nah=None, ohne=(), von=None, anzahl=3):
+        nummern = {int(np.flatnonzero((welt.umsicht.q == np.array(q)).all(axis=1))[0]) for q in gefragt}
+        assert nummern <= {int(n) for n in ohne}                        # was schon dran war, wird gar nicht erst angeboten
+        gut = naechster(k, maske, nah, ohne, von, anzahl)
+        assert not {int(n) for _, n in gut} & {int(n) for n in ohne}
+        return gut
+    monkeypatch.setattr(welt.umsicht, 'naechster', merken)
 
     def geht(q):
         gefragt.append(tuple(q))
@@ -165,6 +189,7 @@ def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt):
     fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=geht)
     assert fund.wahl and len(war) == len(gefragt) - 1
     assert len(set(gefragt)) == len(gefragt)
+    gefragt.clear()
     fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=lambda q: False)
     assert not war and not fund.wahl and fund.grund == 'kein Blick dorthin'
 
