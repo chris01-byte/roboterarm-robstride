@@ -85,15 +85,20 @@ class World:
         m[:3, 3] = np.asarray(target, float) + distance * back
         return m
 
+    def gripper_depth(self, seat=None):
+        """Depth image of the gripper alone. It never moves in front of the camera, so it is drawn once."""
+        seat = self.arm.camera_nominal if seat is None else seat
+        key = (self.camera, seat.tobytes())
+        if key not in self._layers:
+            self._layers[key] = tiefe.gripper_layer(self.camera, seat, self.gripper_mesh)
+        return self._layers[key]
+
     def view(self, camera_pose, bodies, rng, seat=None, noise=True):
         """Depth image and the points in the arm frame, as the calibrated arm would compute them."""
         seat = self.arm.camera_nominal if seat is None else seat
         link6 = camera_pose @ np.linalg.inv(seat)
-        key = (self.camera, seat.tobytes())
-        if key not in self._layers:                     # the gripper never moves in front of the camera
-            self._layers[key] = tiefe.gripper_layer(self.camera, seat, self.gripper_mesh)
         depth = tiefe.render(self.camera, camera_pose, self.fixed + bodies, rng=rng, noise=noise,
-                             gripper=self._layers[key])
+                             gripper=self.gripper_depth(seat))
         pts = self.camera.points(depth)
         world = pts @ camera_pose[:3, :3].T + camera_pose[:3, 3]
         return depth, world, link6

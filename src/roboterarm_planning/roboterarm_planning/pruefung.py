@@ -170,7 +170,7 @@ def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_
     """
     bodies = list(scene.obstacles) + list(extra)
     boxes = [(body, *(_bounds(body)[0] - margin, _bounds(body)[1] + margin)) for body in bodies]
-    for index, q in enumerate(_dense(positions, step_deg)):
+    for index, q in enumerate(fill_in(positions, step_deg)):
         for link, pts in _surfaces(geometry, joint_names, q, attached).items():
             lo, hi = pts.min(0), pts.max(0)
             for body, blo, bhi in boxes:
@@ -182,7 +182,7 @@ def check_path(geometry, scene, joint_names, positions, extra=(), skip=(), step_
     return None
 
 
-def _dense(positions, step_deg):
+def fill_in(positions, step_deg):
     """The path filled in so that no joint moves more than step_deg from one pose to the next."""
     positions = np.asarray(positions, float)
     out = [positions[0]]
@@ -229,7 +229,7 @@ def too_near(geometry, scene, joint_names, positions, margin, extra=(), skip=(),
     """
     def near(q):
         return clearances(geometry, scene, joint_names, q, margin, extra, skip, attached)
-    dense = _dense(positions, step_deg)
+    dense = fill_in(positions, step_deg)
     first, last = near(dense[0]), near(dense[-1])
     worst = None
     for q in dense[1:-1]:
@@ -242,6 +242,8 @@ def too_near(geometry, scene, joint_names, positions, margin, extra=(), skip=(),
 
 def _distance(points, body):
     """Distance of points from the surface of a scene body, m, 0 inside."""
+    if hasattr(body, 'distance'):                                       # a whole map (karte.Karte) knows it by itself
+        return body.distance(points)
     if hasattr(body, 'size'):
         return np.linalg.norm(np.maximum(np.abs(body.local(points)) - np.array(body.size, float) / 2, 0.0), axis=1)
     p = np.abs(points - np.array(body.center, float))
@@ -250,6 +252,8 @@ def _distance(points, body):
 
 def _bounds(body):
     """Axis-aligned bounds of a scene body."""
+    if hasattr(body, 'bounds'):
+        return body.bounds()
     c = np.array(body.center, float)
     if hasattr(body, 'size'):
         cos, sin = abs(math.cos(body.yaw)), abs(math.sin(body.yaw))

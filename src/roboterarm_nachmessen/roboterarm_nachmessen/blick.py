@@ -59,13 +59,9 @@ def find_view(world, target, looks, extra=(), start=None, why=None):
     """
     seeds = ([start] if start is not None else []) + [np.radians(s) for s in SEEDS_DEG]
     skip = {('arm_base_link', b.name) for b in world.scene.obstacles}
-    j2 = world.arm.chain[0][0] + world.arm.chain[1][0]
-    seat_inv = np.linalg.inv(world.arm.camera_nominal)
     for distance, down, side in looks:
         cam = world.look_at(target, distance, down, side)
-        # rough reach check: some turn about the view axis must bring the wrist into range
-        wrists = [(cam @ _turn(r) @ seat_inv)[:3, 3] for r in ROLLS_DEG]
-        if not any(WRIST_MIN <= np.linalg.norm(w - j2) <= WRIST_MAX for w in wrists):
+        if not erreichbar(world, cam):
             _count(why, 'nicht erreichbar')
             continue
         q = world.arm.ik_view(cam[:3, 3], cam[:3, 2], seeds=seeds)
@@ -81,6 +77,14 @@ def find_view(world, target, looks, extra=(), start=None, why=None):
             continue
         return q, (distance, down, side)
     return None, None
+
+
+def erreichbar(world, cam):
+    """Rough reach check: some turn about the view axis must bring the wrist into range."""
+    j2 = world.arm.chain[0][0] + world.arm.chain[1][0]
+    seat_inv = np.linalg.inv(world.arm.camera_nominal)
+    wrists = [(cam @ _turn(r) @ seat_inv)[:3, 3] for r in ROLLS_DEG]
+    return any(WRIST_MIN <= np.linalg.norm(w - j2) <= WRIST_MAX for w in wrists)
 
 
 def _turn(roll_deg):

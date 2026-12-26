@@ -8,7 +8,7 @@ tiefe:                      # Tiefenbild, auf das Farbbild ausgerichtet. Annahme
   cx: 319.75
   cy: 199.75
   min: 0.05                 # m, näher misst die Kamera nicht
-  max: 2.0
+  max: 1.0                  # weiter misst sie laut Hersteller nicht. Was dort ist, bleibt unbekannt.
   rauschen_02m: 0.001       # m, Streuung eines Bildpunkts bei 0,2 m, wächst mit dem Quadrat des Abstands
   massstab: 0.0             # systematischer Maßstabsfehler der Tiefe, 0.01 = 1 %
   kanten_ausfall: 0.6       # Anteil der Bildpunkte an Tiefensprüngen ohne Wert

@@ -15,6 +15,7 @@ from .koerper_pruefen import JOINTS, umriss
 from .pruefung import check_path
 
 LUFT = 0.010                    # m, wie ABSTAND in roboterarm_nachmessen
+HERAN, HOCH = 8, 4              # in so vielen Schritten wird die gerade Strecke zum Griff und nach oben gerechnet
 SPRUNG = math.radians(25)       # so weit darf sich kein Gelenk auf 1 cm gerader Strecke drehen, sonst ist es ein Umklappen
 
 
@@ -36,17 +37,6 @@ class Pruefer:
         arm = world.arm
         self.schulter, self.zum_handgelenk = arm.chain[0][0] + arm.chain[1][0], np.linalg.inv(arm.grasp)
 
-    def gerade(self, q, drehung, von, nach, schritte):
-        """Gelenkwinkel auf der geraden Strecke, None, wenn der Arm sie nicht in einem Zug fährt."""
-        out = []
-        for k in range(1, schritte + 1):
-            ziel = self.world.arm.ik(lage(drehung, np.add(von, np.subtract(nach, von) * k / schritte)), 'grasp', [q])
-            if ziel is None or np.abs(ziel - q).max() > SPRUNG:
-                return None
-            out.append(ziel)
-            q = ziel
-        return out
-
     def griff(self, scene, x, y, art='dose', gruende=None):
         """(Griff, Winkel im Vorgriff) für einen Gegenstand bei x, y auf der Fläche der Szene, sonst None.
 
@@ -56,34 +46,66 @@ class Pruefer:
         halb = (spec['durchmesser'] if 'durchmesser' in spec else math.hypot(spec['breite'], spec['tiefe'])) / 2
         oben = scene.table_top_z
         ding = szene.Cylinder('ziel', (x, y, oben + 0.001 + spec['hoehe'] / 2), halb + 0.002, spec['hoehe'] - 0.002)
-        for g in griff.candidates((x, y), oben + griff.grip_height(spec['hoehe'])):
-            q, grund = self._einer(scene, g, ding)
-            if q is not None:
-                return g, q
-            if gruende is not None:
-                gruende[grund] = gruende.get(grund, 0) + 1
+        strecken = self.strecken(griff.candidates((x, y), oben + griff.grip_height(spec['hoehe'])))
+        for g, haltungen in self.freie(scene, strecken, ding, gruende):
+            return g, haltungen[0]
         return None
 
-    def _einer(self, scene, g, ding):
-        arm = self.world.arm
-        weit = [np.linalg.norm((lage(g.rotation, p) @ self.zum_handgelenk)[:3, 3] - self.schulter) for p in (g.position, g.pre)]
-        if max(weit) > self.blick.WRIST_MAX:
-            return None, 'zu weit'
-        if min(weit) < self.blick.WRIST_MIN:
-            return None, 'zu nah'
-        q = arm.ik(lage(g.rotation, g.pre), 'grasp', self.seeds)
-        if q is None:
-            return None, 'kein Vorgriff'
-        if np.min(np.minimum(q - arm.lower, arm.upper - q)) < LIMIT_MARGIN:
-            return None, 'an einer Gelenkgrenze'
-        hin = self.gerade(q, g.rotation, g.pre, g.position, 8)
-        hoch = hin and self.gerade(hin[-1], g.rotation, g.position, g.lift, 4)
-        if not hoch:
-            return None, 'kein gerader Weg'
+    def strecken(self, griffe):
+        """Zu jedem Griff die Winkel vom Vorgriff gerade heran und angehoben, ohne Hindernisse: [(Griff, Winkel, Grund)].
+
+        Wo der Arm die Strecke nicht in einem Zug fährt, ist Winkel None und Grund sagt, woran es liegt.
+        """
+        arm, griffe = self.world.arm, list(griffe)
+        gruende = [''] * len(griffe)
+        for i, g in enumerate(griffe):
+            weit = [np.linalg.norm((lage(g.rotation, p) @ self.zum_handgelenk)[:3, 3] - self.schulter) for p in (g.position, g.pre)]
+            gruende[i] = 'zu weit' if max(weit) > self.blick.WRIST_MAX else 'zu nah' if min(weit) < self.blick.WRIST_MIN else ''
+        offen = [i for i, grund in enumerate(gruende) if not grund]
+        bahnen = {i: [] for i in offen}
+
+        def weiter(q, ziele, seeds, grund):
+            """Der nächste Punkt für alle, die noch im Rennen sind."""
+            nonlocal offen
+            neu = arm.ik_many([lage(griffe[i].rotation, z) for i, z in zip(offen, ziele)], seeds) if offen else np.zeros((0, 6))
+            geht = np.isfinite(neu).all(axis=1)
+            if q is not None:
+                geht &= ~(np.abs(np.where(np.isfinite(neu), neu, 0.0) - q).max(axis=1) > SPRUNG)
+            for i, ok, w in zip(offen, geht, neu):
+                if ok:
+                    bahnen[i].append(w)
+                else:
+                    gruende[i] = grund
+            offen = [i for i, ok in zip(offen, geht) if ok]
+            return neu[geht]
+
+        q = weiter(None, [griffe[i].pre for i in offen], self.seeds, 'kein Vorgriff')
+        knapp = np.minimum(q - arm.lower, arm.upper - q).min(axis=1) < LIMIT_MARGIN if len(q) else np.zeros(0, bool)
+        for i, zu_knapp in zip(offen, knapp):
+            gruende[i] = 'an einer Gelenkgrenze' if zu_knapp else ''
+        offen, q = [i for i, zu_knapp in zip(offen, knapp) if not zu_knapp], q[~knapp]
+        for von, nach, schritte in (('pre', 'position', HERAN), ('position', 'lift', HOCH)):
+            for k in range(1, schritte + 1):
+                ziele = [np.add(getattr(griffe[i], von), np.subtract(getattr(griffe[i], nach), getattr(griffe[i], von)) * k / schritte)
+                         for i in offen]
+                q = weiter(q, ziele, q[:, None, :], 'kein gerader Weg')
+        return [(g, None if grund else bahnen[i], grund) for i, (g, grund) in enumerate(zip(griffe, gruende))]
+
+    def freie(self, scene, strecken, ding, gruende=None):
+        """Der Reihe nach jeder Griff, dessen Strecke frei ist: (Griff, Winkel). ding: Hülle des Gegenstands."""
+        for g, haltungen, grund in strecken:
+            grund = grund or self.stoesst(scene, haltungen, ding)
+            if not grund:
+                yield g, haltungen
+            elif gruende is not None:
+                gruende[grund] = gruende.get(grund, 0) + 1
+
+    def stoesst(self, scene, haltungen, ding):
+        """Womit der Arm auf dieser Strecke zusammenstieße, '' wenn sie frei ist."""
         fuss = {('arm_base_link', b.name) for b in scene.obstacles}
         for geometrie, luft in ((self.world.geometry, LUFT), (self.huelle, 0.0)):
-            hit = (check_path(geometrie, scene, JOINTS, [q], extra=[ding], skip=fuss, margin=luft)
-                   or check_path(geometrie, scene, JOINTS, [q, *hin, *hoch], skip=fuss, margin=luft, step_deg=4.0))
+            hit = (check_path(geometrie, scene, JOINTS, haltungen[:1], extra=[ding], skip=fuss, margin=luft)
+                   or check_path(geometrie, scene, JOINTS, haltungen, skip=fuss, margin=luft, step_deg=4.0))
             if hit is not None:
-                return None, f'{hit[1]} an {hit[2]}'
-        return q, ''
+                return f'{hit[1]} an {hit[2]}'
+        return ''

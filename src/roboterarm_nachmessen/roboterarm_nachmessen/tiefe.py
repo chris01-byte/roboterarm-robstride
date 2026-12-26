@@ -205,13 +205,15 @@ def render(cam, camera_pose, bodies, gripper_triangles=None, rng=None, noise=Tru
         depth = np.minimum(depth, rasterise(cam, camera_pose, gripper_triangles))
     depth = np.where(depth >= BIG / 2, 0.0, depth)
     if noise:
-        valid = depth > 0
+        valid, clean = depth > 0, depth
         sigma = cam.noise_02 * (depth / 0.2) ** 2
         depth = np.where(valid, depth * (1 + cam.scale) + rng.normal(0, 1, depth.shape) * sigma, 0.0)
         if cam.edge_dropout > 0:
-            jump = np.zeros_like(depth, dtype=bool)
-            dz_x = np.abs(np.diff(depth, axis=1)) > 0.01
-            dz_y = np.abs(np.diff(depth, axis=0)) > 0.01
+            # An edge is a jump of the scene, not of the noise: Beyond 0.45 m two neighbours differ by 1 cm from noise alone.
+            # A flat view over the table top steps by 1 cm per pixel, too, from 0.8 m on.
+            jump, step = np.zeros_like(depth, dtype=bool), np.maximum(0.01, 0.03 * clean)
+            dz_x = np.abs(np.diff(clean, axis=1)) > step[:, 1:]
+            dz_y = np.abs(np.diff(clean, axis=0)) > step[1:, :]
             jump[:, 1:] |= dz_x
             jump[:, :-1] |= dz_x
             jump[1:, :] |= dz_y
