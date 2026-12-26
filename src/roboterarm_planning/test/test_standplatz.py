@@ -20,10 +20,15 @@ def test_out_of_reach_is_out_of_reach(hoehe, tiefe):
 
 
 def test_between_two_heights_only_what_works_at_both():
-    unten, oben, mitte = (standplatz.bereich(h, 0.40) for h in (0.85, 0.91, 0.88))
-    assert mitte == (max(unten[0], oben[0]), min(unten[1], oben[1]))
+    unten, oben, mitte = (standplatz.bereich(h, 0.34) for h in (0.80, 0.85, 0.82))
+    assert mitte == (max(unten[0], oben[0]), min(unten[1], oben[1])) and unten != oben
     links, rechts, dazwischen = (standplatz.bereich(0.75, a) for a in (0.40, 0.43, 0.415))
     assert dazwischen == (max(links[0], rechts[0]), min(links[1], rechts[1]))
+
+
+def test_the_usual_worktop_is_not_judged_by_a_higher_one():
+    """0,92 m ist die übliche Küchenzeile. Mit 0,95 m als nächster Zeile galt sie nur bis 16 cm als greifbar."""
+    assert standplatz.bereich(0.92, 0.40) == (0.08, 0.20) and standplatz.bester(0.92, 0.20) == 0.40
 
 
 def test_the_margin_covers_what_the_head_camera_gets_wrong():

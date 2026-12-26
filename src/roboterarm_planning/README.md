@@ -156,7 +156,7 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 | 0,91 bis 1,00 m | 43 cm | bis 16 cm |
 | 1,05 m | 40 cm | bis 16 cm |
 
-- **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,91 m auf 40 cm. Dann reicht der Arm bis 20 cm.
+- **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,85 bis 0,93 m auf 40 cm. Dann reicht der Arm bis 20 cm.
 - **Unter 0,55 m und über 1,05 m** ist nicht gerechnet. Für niedrige Flächen müsste der Hub herunter: 20 cm tiefer ist ein Couchtisch von 0,55 m für den Arm wie einer von 0,75 m.
 - **Ein Schrankfach** von 33 × 33 cm, 35 cm tief, erreicht der Arm von 40 cm aus bei Böden in 0,75, 0,90 und 1,05 m Höhe, bis 18 cm tief. Das ist nur gerechnet. Wände und Böden sieht er inzwischen, aber einen Weg hinein hat er noch nicht geplant.
 - **Bis Tisch 0,79 m und 28 cm Abstand** hatte der Arm am 25.12.2026 eine Lücke, 38 cm vor der Schulter. Dort nimmt er seitdem einen Vorgriff von 8 statt 10 cm.

@@ -5,7 +5,7 @@
 
 Je Höhe, Tiefe hinter der Kante und Abstand der Schulter prüft erreichbar.Pruefer eine Dose an fünf Stellen von 15 cm außen
 bis 5 cm innen neben der Schulter. Eine Stelle zählt nur, wenn alle fünf gehen: So ungenau kommt der Roboter an. Unter der
-Fläche ist alles zu. Dauert auf vier Kernen etwa acht Minuten.
+Fläche ist alles zu. Dauert auf vier Kernen etwa vier Minuten.
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ sys.path[:0] = [str(SRC / p) for p in ('roboterarm_planning', 'roboterarm_nachme
 from roboterarm_planning import flaeche, szene  # noqa: E402
 from roboterarm_planning.erreichbar import Pruefer  # noqa: E402
 
-HOEHEN = (0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.91, 0.95, 1.00, 1.05)
+HOEHEN = (0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.88, 0.91, 0.93, 0.95, 1.00, 1.05)
 TIEFEN = (0.04, 0.08, 0.12, 0.16, 0.20, 0.24, 0.28)
 ABSTAENDE = (0.28, 0.31, 0.34, 0.37, 0.40, 0.43, 0.46, 0.49, 0.52)
 SEITLICH = (-0.15, -0.10, -0.05, 0.0, 0.05)

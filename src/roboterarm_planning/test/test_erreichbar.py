@@ -18,7 +18,8 @@ def vor(hoehe, abstand):
     return Flaeche(abstand, 0.0, hoehe, (0.0, 0.0, 0.0)).in_szene(szene.load())
 
 
-@pytest.mark.parametrize('hoehe, tiefe', [(0.60, 0.08), (0.75, 0.16), (0.85, 0.12), (0.91, 0.08), (1.00, 0.08)])
+@pytest.mark.parametrize('hoehe, tiefe', [(0.60, 0.08), (0.75, 0.16), (0.85, 0.12), (0.91, 0.08), (0.92, 0.20),
+                                           (1.00, 0.08)])
 def test_the_table_of_standing_places_still_holds(pruefer, hoehe, tiefe):
     """Ändert sich am Arm etwas, muss tools/greifraum/standplatz.py neu rechnen."""
     abstand = standplatz.bester(hoehe, tiefe)
