@@ -14,7 +14,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
 | `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
-| `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen und Schrankfächer für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank, Wände und Böden eines Fachs. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
+| `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen und Schrankfächer für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank, Wände und Böden eines Fachs, eine offene Tür, eine Wand oder einen Kühlschrank daneben. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
@@ -73,7 +73,7 @@ Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues 
 **Was sie nicht kann:**
 
 - **Glas und Spiegelndes** sieht eine Stereokamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, gilt es als frei. Das muss A8 mit echten Gläsern klären; helfen kann die OAK, die sie im Farbbild erkennt.
-- **Vor der Kante** nimmt der Arm an, dass neben dem Roboter Platz ist, siehe [Vertrag](../../contracts/flaeche.md).
+- **Vor der Kante** sieht er nicht selbst nach. Wie viel Platz neben dem Roboter ist, sagt ihm der Roboter, siehe [Vertrag](../../contracts/flaeche.md).
 - **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
 - **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 

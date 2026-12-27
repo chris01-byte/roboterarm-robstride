@@ -224,6 +224,30 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
     assert gefragt[0][0].gesperrt().all() and gefragt[0][1] == 0.0
 
 
+def test_nach_dem_wegfahren_steht_die_offene_tuer_noch_da(mit_karte):
+    """Mit dem Arm davor kann der Roboter nicht noch einmal messen, was neben ihm steht. Er fuhr gerade, höchstens 1 cm daneben."""
+    gehalten = [('arm_grasp_point', 'ziel_gehalten', np.zeros((1, 3)))]
+    eigene, gestellt = karte.Karte(mit_karte.leer), []
+    mit_karte.umsicht = SimpleNamespace(nach_fahrt=lambda *a: (eigene, eigene), passt=lambda scene: True, ueber_der_kante=lambda *a: -0.10)
+    vorher = flaeche.mit_seiten(mit_karte.world.scene, (-0.30, 0.70))
+    mit_karte.planer.add = gestellt.extend
+
+    def tragen(platz):
+        mit_karte.use(vorher)
+        mit_karte.beginn, mit_karte.bahnen = [0.7] * 6, [bahn(FREI)]
+        gestellt.clear()
+        fuss = mit_karte.leer.foot
+        neu = flaeche.Flaeche(0.68 + fuss[0], 0.0, mit_karte.leer.table_top_z - mit_karte.leer.floor_z,
+                              platz=platz and tuple(y + fuss[1] for y in platz)).in_szene(mit_karte.leer, reserve=0.0)
+        assert mit_karte.tragen(neu, gehalten)[0]
+        waende = [b for b in gestellt if b.name in (flaeche.AUSSEN, flaeche.INNEN)]
+        assert len(waende) == 2 and all(b in mit_karte.world.scene.obstacles for b in waende)
+        assert all(b.center[0] + b.size[0] / 2 == pytest.approx(0.68) for b in waende), 'bis zur Kante, die jetzt weiter weg ist'
+        return flaeche.seiten(mit_karte.world.scene)
+    assert tragen(None) == pytest.approx((-0.29, 0.69))
+    assert tragen((0.90, -0.50)) == pytest.approx((-0.50, 0.90)), 'eine neue Messung geht vor'
+
+
 @pytest.mark.parametrize('ueber, geplant, platz, gerade', [
     (0.040, True, True, True), (-0.015, True, True, True),              # noch darüber, und davor, aber zu knapp
     (-0.030, True, True, False),                                        # frei davor: gleich nach „Tragen“

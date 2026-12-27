@@ -158,8 +158,32 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 
 - **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,85 bis 0,93 m auf 40 cm. Dann reicht der Arm bis 20 cm.
 - **Unter 0,55 m und über 1,05 m** ist nicht gerechnet. Für niedrige Flächen müsste der Hub herunter: 20 cm tiefer ist ein Couchtisch von 0,55 m für den Arm wie einer von 0,75 m.
-- **Für ein Schrankfach oder Regal** gelten dieselben Abstände. Der Roboter muss also nicht wissen, ob vor ihm ein Tisch oder ein Fach ist. Der Boden liegt dabei zwischen 0,55 und 1,05 m hoch, das Fach ist mindestens 33 cm breit und innen 26 cm hoch, und der Gegenstand steht höchstens 20 cm hinter der Kante. Eine Tür darf nicht im Weg stehen ([Vertrag](../../contracts/flaeche.md)).
+- **Für ein Schrankfach oder Regal** gelten dieselben Abstände. Der Roboter muss also nicht wissen, ob vor ihm ein Tisch oder ein Fach ist. Der Boden liegt dabei zwischen 0,55 und 1,05 m hoch, das Fach ist mindestens 33 cm breit und innen 26 cm hoch, und der Gegenstand steht höchstens 20 cm hinter der Kante. Eine offene Tür daneben kennt der Arm, wenn der Roboter sie misst, siehe [unten](#neben-einer-offenen-tür).
 - **Bis Tisch 0,79 m und 28 cm Abstand** hatte der Arm am 25.12.2026 eine Lücke, 38 cm vor der Schulter. Dort nimmt er seitdem einen Vorgriff von 8 statt 10 cm.
+
+### Neben einer offenen Tür
+
+Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Schranktür, eine Wand oder ein vorstehender Kühlschrank, sagt ihm der Roboter, wie weit Platz ist (`flaeche/platz`, [Vertrag](../../contracts/flaeche.md)), und er plant mit einer senkrechten Wand an dieser Stelle. Gerechnet am 27.12.2026 an 24 Fächern mit offener Tür und 20 Flächen neben Wand oder Kühlschrank, der Gegenstand 15 cm außen neben der Schulter:
+
+| Platz außen neben der Schulter | gelungen, von den Griffen, die es dort gibt |
+| --- | --- |
+| ab 35 cm | 24 von 24 |
+| 30 bis 35 cm | 10 von 11 |
+| 25 bis 30 cm | 1 von 4 |
+| unter 25 cm | in 4 Fällen blieb er stehen |
+
+Keine Bahn kam näher als 10 mm an Tür, Wand oder Kühlschrank. Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben und braucht den Ellbogen außen. So viel Platz außen neben der Schulter braucht er dafür, je nachdem, wie weit die Schulter vor der Kante steht:
+
+| Höhe der Fläche | 28 cm davor | 33 cm | 38 cm | 43 cm |
+| --- | --- | --- | --- | --- |
+| 0,60 m | 25 cm | 22 cm | 13 cm | 8 cm |
+| 0,70 m | 33 cm | 33 cm | 23 cm | 19 cm |
+| 0,75 m | 33 cm | 33 cm | 25 cm | 26 cm |
+| 0,80 m | 34 cm | 33 cm | 31 cm | 27 cm |
+| 0,90 m | 34 cm | 34 cm | 32 cm | 29 cm |
+| 1,00 m | 35 cm | 34 cm | 32 cm | 30 cm |
+
+Steht der Roboter 10 cm weiter weg, reicht also oft eine schmalere Gasse, dafür kommt der Arm weniger tief. `standplatz.bester` berücksichtigt das noch nicht.
 
 ### Ergebnis
 
@@ -172,7 +196,8 @@ Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/
 | gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 19 von 20 | 21 mm |
 | dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 34 bis 35 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 20 mm, zu Fremdem 11 mm |
 | Schrankfächer und Regale, der Boden 0,55 bis 1,05 m hoch, 33 bis 80 cm breit, innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge (D2b, 27.12.2026) | 38 von 38 Griffen, die es dort gibt; in 2 weiteren Fächern gibt es keinen | 17 mm, zu Wänden, Böden und Dingen 7 mm |
-| absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 24 mm |
+| neben einer offenen Schranktür, einer Wand oder einem Kühlschrank (D2c, 27.12.2026) | 35 von 39 Griffen, die es dort gibt; in 5 weiteren Fällen gibt es keinen oder es ist zu eng | 17 mm, zu Fremdem 10 mm |
+| absichtlich falsche Messungen an drei Flächen, oder der Roboter sagt nichts über den Platz neben sich | 18 von 18-mal blieb der Arm stehen und nannte den Grund | 24 mm |
 
 Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Meist reichten ein oder zwei Blicke, höchstens sechs. Der eine Griff fehlt an einer 0,94 m hohen, frei stehenden Platte: Hinter ihr ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sieben zwischen fremden Dingen und drei aus Schrankfächern mit dem Boden in 0,56, 0,80 und 1,04 m Höhe (27.12.2026).
 
