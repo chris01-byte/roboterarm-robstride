@@ -187,9 +187,11 @@ def test_a_new_measurement_replaces_the_walls_and_none_takes_them_away(scene):
     assert flaeche.seiten(Flaeche(0.35, 0.0, 0.75, GENAU).in_szene(eng.in_szene(scene))) is None
 
 
-def test_without_room_for_the_hanging_arm_it_refuses(scene):
-    with pytest.raises(Unbrauchbar, match='nur 5 cm Platz'):
-        Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.9, scene.foot[1] - 0.05)).in_szene(scene)
+@pytest.mark.parametrize('neben, grund', [(0.05, 'nur 5 cm Platz'), (-0.06, 'nur 0 cm Platz')])
+def test_without_room_for_the_hanging_arm_it_refuses(scene, neben, grund):
+    """Auch, wenn die Tür sogar bis vor die Schulter ragt."""
+    with pytest.raises(Unbrauchbar, match=grund):
+        Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.9, scene.foot[1] - neben)).in_szene(scene)
 
 
 def test_of_several_measurements_the_narrowest_counts():

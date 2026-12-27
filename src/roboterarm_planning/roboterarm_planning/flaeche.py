@@ -22,7 +22,8 @@ TIEFE, BREITE = 0.80, 2.40      # m, so groß gilt die Fläche. Wo sie endet, mi
 KAMERA = 0.010                  # m, so weit darf die Handkamera die Fläche anders sehen als der Roboter
 # Was neben dem Roboter vor der Kante steht, eine offene Schranktür, eine Wand, ein Kühlschrank, ist für den Arm auf jeder Seite
 # eine senkrechte Wand vom Boden bis über ihn, von der Kante bis hinter ihn, so dick, dass keine Bahn dahinter herumführt.
-AUSSEN, INNEN = 'platz_aussen', 'platz_innen'
+WAENDE = AUSSEN, INNEN = 'platz_aussen', 'platz_innen'
+GEMESSEN = 'tisch', *WAENDE                                 # diese Körper sind bei jeder Messung ein wenig anders
 WAND_HINTEN, WAND_DICK, WAND_HOCH = -0.60, 0.50, 1.00       # m hinter und über der Schulter
 PLATZ = 0.08                    # m neben der Schulter: So viel braucht schon der hängende Arm mit etwas Luft
 PLATZ_ANZAHL = 3                # so oft misst der Roboter, was neben ihm steht. Es zählt der engste Wert.
@@ -73,13 +74,13 @@ class Flaeche:
 
 def mit_seiten(scene, platz):
     """Die Szene mit Wänden neben dem Roboter. platz: y im Rahmen des Arms (außen, innen), m, None: keine Wände."""
-    ohne = tuple(b for b in scene.obstacles if b.name not in (AUSSEN, INNEN))
+    ohne = tuple(b for b in scene.obstacles if b.name not in WAENDE)
     if platz is None:
         return replace(scene, obstacles=ohne)
     aussen, innen = platz
     if not (aussen <= -PLATZ and innen >= PLATZ):
-        raise Unbrauchbar(f'Neben der Schulter sind nur {min(-aussen, innen) * 100:.0f} cm Platz, der Arm braucht mindestens '
-                          f'{PLATZ * 100:.0f}.')
+        raise Unbrauchbar(f'Neben der Schulter sind nur {max(min(-aussen, innen), 0.0) * 100:.0f} cm Platz, der Arm braucht '
+                          f'mindestens {PLATZ * 100:.0f}.')
     tisch = next(b for b in scene.obstacles if b.name == 'tisch')
     unten, waende = scene.floor_z, []
     for name, y, dazu in ((AUSSEN, aussen, -1.0), (INNEN, innen, 1.0)):

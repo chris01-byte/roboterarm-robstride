@@ -239,10 +239,18 @@ class Umsicht:
 
     @staticmethod
     def _koerper(scene):
-        return tuple(b for b in scene.obstacles if b.name not in ('tisch', 'boden', karten.Karte.name))
+        return tuple(b for b in scene.obstacles if b.name not in (*flaeche.GEMESSEN, 'boden', karten.Karte.name))
+
+    @staticmethod
+    def _umgebung(scene):
+        """Was der Roboter gemessen und der Arm gesehen hat: die Fläche, was neben dem Roboter steht, und die Karte."""
+        return [b for b in scene.obstacles if b.name in (*flaeche.GEMESSEN, karten.Karte.name)]
 
     def passt(self, scene):
-        """Gilt der Vorrat für diese Szene? Fährt der Hub, verschiebt sich der Körper des Roboters gegen den Arm."""
+        """Gilt der Vorrat für diese Szene? Fährt der Hub, verschiebt sich der Körper des Roboters gegen den Arm.
+
+        Eine neue Messung ändert daran nichts. Der Vorrat braucht zum Laden Sekunden, und der Arm hält vielleicht gerade etwas.
+        """
         return self.koerper == self._koerper(scene)
 
     def naechster(self, karte, maske, nah=None, ohne=(), von=None, anzahl=3):
@@ -259,6 +267,9 @@ class Umsicht:
             alle = self.punkte.reshape(-1, 3)
             p = karte.lokal(alle)
             zu_nah = (p[:, 0] > 0) & (p[:, 2] < 0) | (karte.distance(alle) < LUFT)
+            for b in world.scene.obstacles:
+                if b.name in flaeche.WAENDE:
+                    zu_nah |= b.contains(alle, LUFT)
             self._frei_in = karte, karte.bilder, ~zu_nah.reshape(self.punkte.shape[:2]).any(axis=1)
         frei = self._frei_in[2].copy()
         frei[list(ohne)] = False
@@ -344,17 +355,19 @@ class Umsicht:
         return neu.kopie(gesperrt), neu.kopie(gesperrt & ~(huelle & (neu.zustand != karten.BELEGT)))
 
     def frei(self, nummer):
-        """Hält der Arm in dieser Haltung Abstand zu Körper, Fläche und allem, was niemand gesehen hat?
+        """Hält der Arm in dieser Haltung Abstand zu Körper, Fläche, Wänden und allem, was niemand gesehen hat?
 
         Um Fläche und Karte lässt MoveIt auf freien Fahrten ABSTAND (ablauf.py), auch um seine Hülle. Die muss hier also Platz
-        haben. Der Körper des Roboters ändert sich nicht, gegen ihn wird jede Haltung nur einmal geprüft.
+        haben. An den Wänden neben dem Roboter genügt es, wenn die Hülle nicht anstößt und der echte Arm Abstand hält: Mit
+        Abstand auch für die Hülle gingen neben einer Tür 2 von 35 Griffen verloren, und MoveIt plant dorthin beim letzten
+        Versuch ohne. Der Körper des Roboters ändert sich nicht, gegen ihn wird jede Haltung nur einmal geprüft.
         """
         q, scene = self.q[nummer], self.world.scene
-        umgebung = [b for b in scene.obstacles if b.name in ('tisch', karten.Karte.name)]
+        umgebung = self._umgebung(scene)
         glieder = self.world.arm.links(q)
-        for teile in (self.fein, self.grob):
+        for teile, wand in ((self.fein, LUFT), (self.grob, 0.0)):
             alle = np.vstack([_bewegt(glieder[i - 1], p) for i, p in teile.items()])
-            if any(b.contains(alle, LUFT).any() for b in umgebung):
+            if any(b.contains(alle, wand if b.name in flaeche.WAENDE else LUFT).any() for b in umgebung):
                 return False
         if nummer not in self._am_koerper:
             koerper = replace(scene, obstacles=tuple(b for b in scene.obstacles if b not in umgebung))

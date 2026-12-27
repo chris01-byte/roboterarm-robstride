@@ -21,7 +21,7 @@ Keine Nachricht heißt: keine brauchbare Kante. Der Arm hört nur zu, während e
 | Feld | Inhalt |
 | --- | --- |
 | `header` | wie oben, derselbe Rahmen und wann gemessen wurde |
-| `polygon.points` | die Ecken. Der Arm nimmt je Seite das engste y und stellt dort eine Wand in seine Planung, vom Boden bis über sich und von der Kante bis hinter sich. Ein Rechteck reicht: links und rechts je ein Wert |
+| `polygon.points` | die Ecken. Der Arm nimmt je Seite das engste y und stellt dort eine Wand in seine Planung, vom Boden bis über sich und von der Kante bis hinter sich. Ein Rechteck reicht: links und rechts je ein Wert. Es soll bis 0,4 m hinter die Schulter reichen, denn dort ist der Arm, wenn der Roboter weggefahren ist und er nach „Tragen“ geht |
 
 Steht nichts daneben, reicht der Platz so weit, wie der Roboter sieht. Kommt gar keine Nachricht, bleibt der Arm stehen: Er nimmt nicht an, dass Platz ist.
 
@@ -50,7 +50,7 @@ Geschrieben in [`flaeche.py`](../src/roboterarm_planning/roboterarm_planning/fla
 ## Was damit noch fehlt
 
 - **Andere Dinge** auf der Fläche, Hängeschränke darüber und Schränke daneben sagt ihm niemand. Er sieht sie selbst ([Umsehen](../src/roboterarm_nachmessen/README.md#umsehen)).
-- **Was der Roboter neben sich nicht sieht.** Der L2 des HomeMy erkennt eine offene Tür, eine Wand und einen vorstehenden Kühlschrank (252 von 252 Fällen, Simulation der L2-Sitzung). Er sieht kein Glas, nichts, was nur oben hängt, etwa eine Dunstabzugshaube, und nichts dicht neben der Schulter. Den Platz meldet er noch nicht, das braucht dort ein Ja des Besitzers.
+- **Was der Roboter neben sich nicht sieht.** Der L2 des HomeMy erkennt eine offene Tür, eine Wand und einen vorstehenden Kühlschrank (252 von 252 Fällen, Simulation der L2-Sitzung). Er sieht kein Glas, nichts, was nur oben hängt, etwa eine Dunstabzugshaube, und nichts dicht neben der Schulter oder dahinter. Was dort steht, müsste er sich vom Heranfahren merken. Den Platz meldet er noch nicht, das braucht dort ein Ja des Besitzers.
 - **Hängeschränke über einer Arbeitsplatte** sind meist zu hoch und liegen hinter deren Kante. Aus ihnen greift der Arm nicht.
 - **Flächen über 0,94 m** sieht der L2 des HomeMy nicht mehr von oben. Dort muss die Handkamera messen.
 - **Am Amadeus** ist offen, welcher Sensor die Kante misst.

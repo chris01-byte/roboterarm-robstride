@@ -26,7 +26,7 @@ body_of = blick.body_of
 # So viel Luft lassen freie Fahrten zu Tisch, Körper und Gegenständen. Der Arm hängt am Greifpunkt bis 5,5 mm durch. Ohne
 # Abstand streifte er in MuJoCo auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).
 ABSTAND = 0.010
-UMGEBUNG = 'tisch', flaeche.AUSSEN, flaeche.INNEN, karte.Karte.name     # Diese Körper ändern sich, wenn der Roboter fährt.
+UMGEBUNG = *flaeche.GEMESSEN, karte.Karte.name          # Diese Körper ändern sich, wenn der Roboter fährt.
 MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem Tisch und Gegenstand, dann ohne
 # Nach dem Zurückfahren, siehe tragen(). rad, m: So weit dürfen Drehung und Höhe der Fläche anders sein als vorher. Und m:
 # So weit vor der Kante beginnt der Arm eine freie Fahrt, 1 cm mehr als MoveIts Hülle an den Fingern zu groß ist.
