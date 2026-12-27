@@ -92,6 +92,13 @@ Noch zu zeigen, mit [`tools/haltetest`](../tools/haltetest/README.md):
 
 **Vorher bewegt sich kein Arm.**
 
+Später am ganzen Arm, unterstützt und beaufsichtigt. Die PMU-Sitzung des HomeMy braucht die Ergebnisse, bevor sie den Strom bei einem Rechnerausfall anlässt:
+
+- **Der Bus fällt mitten in einer Bewegung aus.** Der Arm bleibt stehen, wie in der Simulation.
+- **Der Rechner startet neu, während der Arm oben ist.** Der Wächter übernimmt ihn ohne Ruck und senkt ihn ab.
+- **Ein Arm, der auf dem Tisch aufliegt, bleibt ohne Strom dort liegen,** auch wenn er halb über die Kante hängt.
+- **RS00 und RS02 halten ihre Last 10 min ohne Bus,** auch warm.
+
 Offen ist auch, ob ein Motor ohne Strom bremst, wenn er schnell gedreht wird. Laut Handbuch tut er das; an J2 mit 5:1 könnte es einen Fall bei Stromausfall merklich abbremsen. Von Hand war es am RS02 nicht klar zu spüren.
 
 ## Forderungen an die Stromversorgung der Roboter
