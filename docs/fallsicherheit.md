@@ -88,6 +88,7 @@ Alles oben ist in der Simulation geprüft. Es steht und fällt mit einer Annahme
 Noch zu zeigen, mit [`tools/haltetest`](../tools/haltetest/README.md):
 
 - **Der RS00 (J5 und J6) hält ohne Bus.** Seine Überwachung ist ab Werk aus wie beim RS02, gesehen haben wir es noch nicht.
+- **Beide halten auch 10 Minuten und nach zehn Aussetzern** (`--lang`, 27.12.2026). So lange soll die Stromplatine des HomeMy den Armen den Strom lassen, wenn der ganze Rechner ausfällt.
 - **Ein Motor drückt nie stärker als seine Momentgrenze.** Er nimmt sie an, aber ausgelenkt wurde er bisher nicht weit genug, um es zu sehen. Davon hängt ab, wie fest ein klemmender Arm drückt.
 
 **Vorher bewegt sich kein Arm.**

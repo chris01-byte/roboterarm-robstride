@@ -5,8 +5,10 @@ import json
 import math
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -30,7 +32,7 @@ RS02, HOST = p.PROFILES['RS02'], h.ABSENDER
 @pytest.fixture(autouse=True)
 def schnell(monkeypatch):
     for modul, name, wert in ((m, 'ANLAUF', 0.0), (h, 'TAKT', 0.002), (h, 'OHNE_KABEL', 0.1), (h, 'GEDULD', 1.0),
-                              (h, 'OHNE_STROM', 0.05)):
+                              (h, 'OHNE_STROM', 0.05), (h, 'LANGE', 0.6), (h, 'STUMM', 0.3), (h, 'KURZ', 0.01)):
         monkeypatch.setattr(modul, name, wert)
     monkeypatch.setattr(m.Motor.suchen, '__defaults__', (range(128), 0.0003))
 
@@ -102,16 +104,36 @@ class AmBoard(FakeMotor):
 
 
 class Tischmotor(AmBoard):
-    """Hält wie eine Feder und bremst. hand: das Moment der Person in Nm, oder beim Bremsen ihre Drehzahl in rad/s."""
+    """Hält wie eine Feder und bremst. hand: das Moment der Person in Nm, oder beim Bremsen ihre Drehzahl in rad/s.
 
-    def __init__(self, typ=RS02, laesst_los=False, bremst=True, uebernimmt=True, grenze_gilt=True, laeuft_an=False, **mehr):
+    laesst_los: beim wievielten Ziehen des Kabels. rutscht: beim wievielten, um so viel Grad. geduld: Hört er so lange nichts,
+    geht er aus, s, bei gestecktem und bei gezogenem Kabel.
+    """
+
+    def __init__(self, typ=RS02, laesst_los=0, bremst=True, uebernimmt=True, grenze_gilt=True, laeuft_an=False, rutscht=(0, 0.0),
+                 geduld=(math.inf, math.inf), **mehr):
         super().__init__(127, typ, voltage=mehr.pop('volt', 24.1), **mehr)
-        self.laesst_los, self.bremst, self.uebernimmt = laesst_los, bremst, uebernimmt
+        self.laesst_los, self.bremst, self.uebernimmt, self.rutscht, self.geduld = laesst_los, bremst, uebernimmt, rutscht, geduld
         self.grenze_gilt, self.laeuft_an = grenze_gilt, laeuft_an
-        self.position, self.hand, self.bekam = 1.2, [], []
+        self.position, self.hand, self.bekam, self.gezogen, self.gehoert = 1.2, [], [], 0, time.monotonic()
         self.set_power(False)
 
+    def kabel_war_ab(self):
+        """Was in der Lücke mit ihm geschah, kurz bevor das Kabel wieder steckt."""
+        self.gezogen += 1
+        if self.gezogen == self.laesst_los or self.still() > self.geduld[1]:
+            self.mode, self.command = p.MODE_RESET, None
+        if self.gezogen == self.rutscht[0]:
+            self.position += math.radians(self.rutscht[1])
+        self.gehoert = time.monotonic()
+
+    def still(self):
+        return time.monotonic() - self.gehoert
+
     def handle(self, rahmen, jetzt):
+        if self.still() > self.geduld[0]:
+            self.mode, self.command = p.MODE_RESET, None
+        self.gehoert = time.monotonic()
         if rahmen.type == p.TYPE_WRITE_PARAM and not self.uebernimmt:
             return [self.feedback()] if self.powered else []
         if rahmen.type not in (p.TYPE_GET_ID, p.TYPE_READ_PARAM):
@@ -133,7 +155,8 @@ class Tischmotor(AmBoard):
 
 class Person(Dialog):
     def __init__(self, motor, board, **antworten):
-        self.motor, self.board, self.text, self.antworten, self.faul = motor, board, [], antworten, antworten.pop('faul', False)
+        self.motor, self.board, self.text, self.antworten = motor, board, [], antworten
+        self.faul, self.bis = antworten.pop('faul', False), antworten.pop('bis', None)      # bis: so oft zieht sie das Kabel
 
     def sagen(self, text=''):
         self.text.append(text)
@@ -144,10 +167,11 @@ class Person(Dialog):
         elif 'seine Kraftgrenze' in text:
             self.motor.hand = [0.2 * i for i in range(12)] + [2.4] * 200
         elif 'Zieh das USB-Kabel' in text:
+            if self.motor.gezogen == self.bis:
+                return
             self.board.kabel = False
-            if self.motor.laesst_los:
-                self.motor.mode, self.motor.command = p.MODE_RESET, None
-        elif 'steck das Kabel wieder ein' in text:
+        elif 'steck das Kabel wieder ein' in text or 'Steck es wieder ein' in text:
+            self.motor.kabel_war_ab()
             self.board.kabel = True
         elif 'er bremst nur noch' in text:
             self.motor.hand = [2.0] * 60
@@ -173,11 +197,11 @@ class Person(Dialog):
 def start(tmp_path):
     offen = []
 
-    def lauf(motor, *dazu, **antworten):
+    def lauf(motor, *dazu, lang=False, **antworten):
         board = Board(motor, *dazu, gebremst=True, halbduplex=True, link=tmp_path / 'board')
         offen.append(board)
         person = Person(motor, board, **antworten)
-        code = haupt.main(['--anschluss', str(tmp_path / 'board'), '--ordner', str(tmp_path)], person)
+        code = haupt.main(['--anschluss', str(tmp_path / 'board'), '--ordner', str(tmp_path)] + ['--lang'] * lang, person)
         dateien = list(tmp_path.glob('*.json'))
         daten = json.loads(dateien[0].read_text(encoding='utf-8')) if dateien else {}
         return code, {n: (text, urteil) for n, text, urteil in daten.get('zeilen', [])}, '\n'.join(person.text), daten
@@ -189,6 +213,7 @@ def start(tmp_path):
 HAELT, OHNE, KRAFT, BREMST, AUS, STROMLOS = (
     'Hält der Motor seine Stellung?', 'Hält er auch ohne USB-Kabel?', 'Drückt er höchstens mit 1 Nm?',
     'Bremst er auf Befehl nur noch?', 'Geht er danach aus?', 'Bremst er ohne Strom, wenn man ihn schnell dreht?')
+STUMM, ZEHN = 'Hält er, wenn das Programm schweigt?', 'Hält er bei 10 kurzen Aussetzern?'
 
 
 @pytest.mark.parametrize('typ', ['RS02', 'RS00'])
@@ -197,7 +222,8 @@ def test_a_motor_that_holds_without_the_bus(start, typ):
     code, z, text, daten = start(motor)
     assert code == 0, text
     assert [z[name][1] for name in (HAELT, OHNE, KRAFT, BREMST, AUS)] == ['gut'] * 5
-    assert ' s ohne Bus, danach 0,0° daneben, noch in Betrieb, an der Hand genauso' in z[OHNE][0]
+    assert ' s ohne Sollwert, danach 0,0° daneben, noch in Betrieb, ' in z[OHNE][0] and 'an der Hand genauso' in z[OHNE][0]
+    assert STUMM not in z and ZEHN not in z and daten['lang'] is False
     assert '0,30 statt 0,30' in z[BREMST][0]
     assert z[KRAFT][0] == 'ja: 1,00 Nm bei 6,9°, ohne Grenze wären es 2,4 Nm'
     assert z[STROMLOS] == ('ja, seine Elektronik blieb dabei aus', 'offen')
@@ -209,10 +235,67 @@ def test_a_motor_that_holds_without_the_bus(start, typ):
 
 
 def test_a_motor_that_lets_go_is_the_bad_news(start):
-    motor = Tischmotor(laesst_los=True)
+    motor = Tischmotor(laesst_los=1)
     code, z, text, _ = start(motor, gewehrt='nein')
     assert code == 1 and z[OHNE][1] == 'schlecht' and 'ausgeschaltet' in z[OHNE][0] and BREMST not in z
     assert motor.mode == p.MODE_RESET
+
+
+# ---- der lange Test: So lange lässt die Stromplatine des HomeMy den Armen Strom, wenn der Rechner ausfällt ---------------
+
+def test_the_long_test_checks_silence_ten_minutes_and_ten_gaps(start):
+    motor = Tischmotor(p.PROFILES['RS00'])
+    code, z, text, daten = start(motor, lang=True)
+    assert code == 0, text
+    assert list(z) == [HAELT, STUMM, OHNE, ZEHN, KRAFT, BREMST, AUS, STROMLOS] and {z[n][1] for n in list(z)[:-1]} == {'gut'}
+    assert motor.gezogen == 11 and len(daten['aussetzer']) == 10 and all(b['haelt'] for b in daten['aussetzer'])
+    assert daten['ohne_kabel']['sekunden'] >= 0.5 and daten['stumm']['sekunden'] >= 0.3
+    assert {'vorher', 'nachher'} <= set(daten['ohne_kabel']) and '°C (vorher ' in z[OHNE][0]
+    gab = [p.decode_motion(r, motor.profile) for r in motor.bekam if r.type == p.TYPE_MOTION]
+    assert max(abs(s.position - 1.2) for s in gab if s.kp) < 1e-3, 'auch nach jeder Lücke nur die alte Stellung'
+
+
+@pytest.mark.parametrize('fehler, wo, text', [
+    (dict(geduld=(math.inf, 0.45)), OHNE, 'ausgeschaltet'),         # eine Zeitgrenze im Motor, länger als eine Minute
+    (dict(geduld=(0.25, math.inf)), STUMM, 'ausgeschaltet'),        # nur, wenn der Bus noch da ist
+    (dict(laesst_los=8), ZEHN, 'nein, beim 7. nicht'),
+    (dict(rutscht=(1, 1.5)), OHNE, '1,5° daneben'), (dict(rutscht=(4, 1.5)), ZEHN, 'nein, beim 3. nicht')])
+def test_what_only_the_long_test_can_find(start, fehler, wo, text):
+    """Der kurze Test hält alle bis auf den vierten für gut."""
+    motor = Tischmotor(**fehler)
+    code, z, _, _ = start(motor, lang=True)
+    assert code == 1 and z[wo][1] == 'schlecht' and text in z[wo][0], z
+    assert motor.mode == p.MODE_RESET
+    schlecht = [n for n, (_, urteil) in z.items() if urteil == 'schlecht']
+    assert schlecht == [wo], 'nur dort, wo er versagt hat'
+
+
+def test_the_short_test_does_not_notice_a_time_limit(start):
+    assert start(Tischmotor(geduld=(math.inf, 0.45)))[0] == 0
+
+
+def test_whoever_stops_pulling_the_cable_leaves_it_open(start):
+    code, z, _, daten = start(Tischmotor(), lang=True, bis=5)
+    assert code == 0 and z[ZEHN] == ('nur 4 ausprobiert, dann blieb das Kabel stecken', 'offen') and len(daten['aussetzer']) == 4
+
+
+def test_while_waiting_it_says_how_long(monkeypatch):
+    uhr, gesagt = [100.0], []
+    monkeypatch.setattr(h, 'time', SimpleNamespace(monotonic=lambda: uhr[0], sleep=lambda s: uhr.__setitem__(0, uhr[0] + s)))
+    h.warten(SimpleNamespace(sagen=gesagt.append), 540.0, danach=60.0)      # zehn Minuten, in der letzten dreht die Person
+    assert uhr[0] == 640.0 and gesagt == [f'Noch {n} Minuten.' for n in range(9, 1, -1)]
+    gesagt.clear()
+    h.warten(SimpleNamespace(sagen=gesagt.append), 120.0)
+    assert gesagt == ['Noch 1 Minute.']
+
+
+def test_a_mac_stays_awake_during_the_long_test(start, monkeypatch):
+    """Sonst schliefe er nach ein paar Minuten ohne Eingabe ein."""
+    gestartet = []
+    monkeypatch.setattr(haupt.sys, 'platform', 'darwin')
+    monkeypatch.setattr(haupt.subprocess, 'Popen', gestartet.append)
+    haupt.wach_bleiben()
+    assert gestartet == [['caffeinate', '-i', '-w', str(haupt.os.getpid())]]
 
 
 def test_a_motor_that_ignores_its_limit_is_the_bad_news(start):
