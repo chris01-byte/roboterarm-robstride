@@ -9,7 +9,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | Pfad | Inhalt |
 | --- | --- |
 | `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
-| `config/blicke.txt` | Vorrat an 5700 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
+| `config/blicke.txt` | Vorrat an 12900 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
 | `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Oberseite vermessen |
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
@@ -77,7 +77,7 @@ Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues 
 - **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
 - **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 
-Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Haltungen, in denen er sich selbst im Bild hätte, sind nicht darin.
+Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Will er den Gegenstand vermessen, zieht er Blicke vor, auf deren Weg zu ihm schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
 
 ## Wie der Arm fährt
 

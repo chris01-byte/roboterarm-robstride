@@ -50,6 +50,7 @@ NAH = 0.15, 0.30                # m vom Gegenstand: Aus dieser Nähe misst die K
 REICHT = 0.45                   # m: Kommt sie nicht so nah heran, zählt auch diese Entfernung, dann ist er auf 2 mm vermessen
 RAND = 0.012, 0.004             # m um die Oberseite herum muss er ganz im Bild sein: beim Planen eines Blicks, beim Messen
 BLOCK = 10                      # Bildpunkte: So grob reicht es, um zu schätzen, was ein Blick zeigt.
+GEHOERT_DAZU = 0.012            # m um den Gegenstand: Was dort belegt oder ungesehen ist, ist er selbst
 JE_GLIED = 40                   # Punkte auf jedem Glied für die schnelle Vorauswahl
 
 
@@ -183,6 +184,28 @@ def ganz_zu_sehen(kamera, lage, davor, ziel, rand):
     return not np.any((hier > 0) & (hier < p[:, 2] - 0.010))
 
 
+def verdeckt(karte, orte, ziel):
+    """Je Kameraort (n, 3) der Anteil der Sichtlinien auf ziel, die durch Belegtes gehen oder durch Raum, den niemand sah.
+
+    Von einer Flasche kennt der Arm nur die Seite, die er gesehen hat. Hielte er den Rest für Luft, suchte er sich immer wieder
+    Blicke aus, bei denen sie doch vor dem Gegenstand steht (27.12.2026, im Schrankfach bis zu acht).
+    """
+    w, orte = np.linspace(0, 2 * math.pi, 12, endpoint=False), np.reshape(orte, (-1, 3))
+    ring = ziel.radius * np.column_stack([np.cos(w), np.sin(w), np.zeros(12)])
+    punkte_ = np.vstack([ring + [0, 0, ziel.height / 2], ring - [0, 0, ziel.height / 4]]) + ziel.center     # oben, und weiter unten
+    q = orte[:, None, None] + (punkte_ - orte[:, None])[:, :, None] * np.linspace(0, 1, 40)[:, None]    # (Orte, Punkte, Schritte, 3)
+    p = karte.lokal(q.reshape(-1, 3))
+    zelle = np.floor(p / karten.ZELLE).astype(int)
+    drin = np.all((zelle >= 0) & (zelle < karte.form), axis=1)
+    zu = ~drin & (p[:, 0] > 0)                                  # rund um die Karte ist hinter der Kante nichts bekannt
+    zu[drin] = karte.zustand[tuple(zelle[drin].T)] != karten.FREI
+    zu &= ~ziel.contains(q.reshape(-1, 3), GEHOERT_DAZU)
+    zu = zu.reshape(q.shape[:3]).any(axis=2)
+    vorn = (orte - ziel.center) @ ring.T >= 0                   # unten zählt nur die Seite, die der Kamera zugewandt ist
+    zu_sehen = np.hstack([np.ones_like(vorn), vorn])
+    return (zu & zu_sehen).sum(axis=1) / zu_sehen.sum(axis=1)
+
+
 class Umsicht:
     """Wählt zu einer Karte die Haltung für den nächsten Blick. world: kuenstlich.World, ihre Szene enthält die Karte."""
 
@@ -247,6 +270,8 @@ class Umsicht:
         blicke = [(bedarf.zeigt(world.camera, self.lagen[i], greifer), i) for i in np.flatnonzero(frei)]
         if nah is not None:                             # je näher, desto genauer: 10 cm weiter weg wiegt so viel wie 0,2 mehr
             weg = weg + 2.0 * weit
+            offen = np.flatnonzero(frei)                # und freie Sicht auf ihn so viel wie 50 cm
+            weg[offen] += verdeckt(karte, self.lagen[offen][:, :3, 3], nah)
         blicke = sorted((b for b in blicke if b[0] >= WENIG or nah is not None), key=lambda b: weg[b[1]] - b[0])
         gut = []
         for zeigt, i in blicke[:VERSUCHE]:
@@ -482,8 +507,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 if weit < naechste:                                 # der nächste Blick auf ihn zählt
                     out.messung, out.ziel, naechste, genau = messung, ziel, weit, weit <= REICHT
                     wege = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben))
-            elif out.messung is None and math.dist(messung.center[:2], stelle) > UNGEFAEHR[0]:
-                stelle = messung.center[:2]                         # halb gesehen sagt immerhin, wo er ungefähr steht
+            elif out.messung is None and math.dist(messung.details['gesehen'], stelle) > UNGEFAEHR[0]:
+                stelle = messung.details['gesehen']                 # halb gesehen sagt immerhin, wo er ungefähr steht
         if out.messung is None:
             out.grund = 'der Gegenstand ist nicht ganz zu sehen' if messung.ok else messung.reason
             if not out.etwas_da and leer_gesehen(karte, stelle, world.cfg['messen']['suchradius']):

@@ -63,7 +63,7 @@ def abstand(welt, scene, haltungen, koerper):
 
 def test_the_stock_of_poses_is_sound(welt):
     q, arm = welt.umsicht.q, welt.world.arm
-    assert len(q) > 3000
+    assert len(q) > 8000                                                # mit 5300 fand er in 1 von 38 Schrankfächern keinen Blick
     assert np.minimum(q - arm.lower, arm.upper - q).min() > math.radians(3)
     assert not umsehen.sieht_sich_selbst(welt.world, q).any()
     lagen = arm.links(q)[-1] @ arm.camera_nominal
@@ -155,6 +155,21 @@ def test_foreign_things_are_seen_and_kept_clear_of(welt):
         assert abstand(welt, scene, haltungen, koerper) > 0.010
     drin = np.any([b.contains(fund.karte.mitten(), -0.005) for b in koerper], axis=0)
     assert drin.sum() > 1000 and fund.karte.gesperrt().ravel()[drin].all()
+
+
+@pytest.mark.parametrize('hoehe, tief, zufall', [(0.62, 0.12, 1), (0.90, 0.10, 4), (1.02, 0.14, 2)])
+def test_he_reaches_into_a_cupboard_like_onto_a_table(welt, hoehe, tief, zufall):
+    """Darüber, daneben und dahinter ist alles zu, und im Fach steht noch mehr. Dafür gibt es keine eigene Regel."""
+    scene, ort = vor(welt, hoehe, tief)
+    schrank = umgebung.fach(np.random.default_rng(zufall), scene, ort, DOSE[0])
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort), *schrank], gemeldet=ort + [0.01, 0.01])
+    assert fund.wahl, fund.grund
+    koerper = [umgebung.koerper(b) for b in schrank]
+    haut = umsehen.held_surface(fund.ziel, 0.06)
+    for g, haltungen in fund.wahl:
+        assert abstand(welt, scene, [*war, *haltungen], koerper) > 0.010
+        # Angehoben und mit stillem Arm kommt er gerade wieder heraus, auch mit dem Gegenstand.
+        assert welt.umsicht.kommt_zurueck(fund.karte, haltungen[-1], haut, luft=0.0) or g.pitch_deg
 
 
 def test_an_object_that_is_walled_in_is_left_alone(welt):
@@ -252,6 +267,60 @@ def test_only_what_is_seen_whole_gets_measured(welt):
     assert not umsehen.ganz_zu_sehen(world.camera, gedreht, greifer, ziel, 0.004)
     vase = tiefe.render(world.camera, lage, [tiefe.Cylinder('v', 0.36, 0.03, scene.table_top_z, 0.02, 0.20)], noise=False)
     assert not umsehen.ganz_zu_sehen(world.camera, lage, vase, ziel, 0.004)
+
+
+def test_a_line_of_sight_through_the_unseen_counts_as_blocked(welt):
+    """Links steht eine Flasche, rechts war noch niemand. Nur von vorn ist der Blick auf den Gegenstand sicher frei."""
+    scene, ort = vor(welt, 0.75, tief=0.15, seitlich=0.0)
+    k = karte.Karte(scene)
+    ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + DOSE[1] / 2), *DOSE)
+    hinten, quer = (k.mitten()[:, 0] - scene.table_front_x).reshape(k.form), k.mitten()[:, 1].reshape(k.form)
+    k.zustand[quer < 0.10] = karte.FREI
+    k.zustand[np.hypot(hinten - 0.08, quer + 0.10) < 0.04] = karte.BELEGT
+    k.zustand[hinten > 0.20] = karte.UNBEKANNT                          # hinter ihm liegt sein Schatten, der stört nicht
+    vorn, links, rechts = (np.array(ziel.center) + [-0.30, y, 0.15] for y in (0.0, -0.20, 0.35))
+    anteile = umsehen.verdeckt(k, [vorn, links, rechts], ziel)
+    assert anteile[0] < 0.1 and anteile[1] > 0.3 and anteile[2] > 0.9, anteile
+
+
+def test_he_prefers_the_view_that_is_sure_to_show_the_object(welt):
+    """Rechts vom Gegenstand hat noch niemand hingesehen. Von dort könnte etwas im Bild stehen, also sieht er zuerst von links."""
+    scene, ort = vor(welt, 0.75, tief=0.12, seitlich=0.0)
+    k = karte.Karte(scene)
+    ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + DOSE[1] / 2), *DOSE)
+    quer = k.mitten()[:, 1].reshape(k.form)
+    for seite in (1, -1):
+        k.zustand[...] = karte.FREI
+        k.zustand[(seite * quer > 0.05) & (seite * quer < 0.12)] = karte.UNBEKANNT
+        k.bilder += 1
+        welt.umsicht.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+        try:
+            blicke = welt.umsicht.naechster(k, k.zustand == karte.UNBEKANNT, nah=ziel)
+        finally:
+            welt.umsicht.world.scene = welt.scene
+        assert blicke
+        orte = np.array([welt.umsicht.lagen[n][:3, 3] for _, n in blicke])
+        assert umsehen.verdeckt(k, orte, ziel).max() < 0.1
+
+
+def test_a_half_seen_object_is_looked_for_where_it_was_seen(welt, monkeypatch):
+    """Der Kreis durch einen halb verdeckten Becherrand ging 12 cm daneben. Dort suchte der Arm weiter und fand nichts."""
+    scene, ort = vor(welt, 0.75)
+    gemessen, ganz, naechster, gesucht = messen.measure, umsehen.ganz_zu_sehen, umsehen.Umsicht.naechster, []
+
+    def halb(*args):
+        m = gemessen(*args)
+        return replace(m, center=m.center - [0.0, 0.12, 0.0]) if m.ok and not gesucht else m
+
+    def merken(self, k, maske, nah=None, *args):
+        gesucht.extend([] if nah is None else [nah.center[:2]])
+        return naechster(self, k, maske, nah, *args)
+    monkeypatch.setattr(umsehen.messen, 'measure', halb)
+    monkeypatch.setattr(umsehen, 'ganz_zu_sehen', lambda *args: math.dist(args[3].center[:2], ort) < 0.06 and ganz(*args))
+    monkeypatch.setattr(umsehen.Umsicht, 'naechster', merken)
+    fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort)], gemeldet=ort + [0.0, 0.07])
+    assert math.dist(gesucht[0], ort) < 0.04, 'er sucht, wo die Punkte lagen'
+    assert fund.wahl and math.dist(fund.messung.center[:2], ort) < 0.003
 
 
 def test_the_way_back_belongs_to_the_grasp(welt):
@@ -414,6 +483,27 @@ def test_environments_are_reproducible_and_leave_the_object_alone(welt):
             assert not umgebung.koerper(d).contains(ring).any()
     assert arten >= set(umgebung.DINGE) | {'rueckwand', 'haengeschrank', 'hochschrank'}
     assert umgebung.vorhanden('') == []
+
+
+def test_a_cupboard_is_closed_all_around_and_open_in_front(welt):
+    scene, ort = vor(welt, 0.85, tief=0.15)
+    vorn, oben = scene.table_front_x, scene.table_top_z
+    arten = set()
+    for n in range(40):
+        dinge = umgebung.fach(np.random.default_rng(n), scene, ort, DOSE[0])
+        assert dinge == umgebung.fach(np.random.default_rng(n), scene, ort, DOSE[0]) == umgebung.vorhanden(umgebung.als_text(dinge))
+        waende, drin = [umgebung.koerper(d) for d in dinge[:4]], [umgebung.koerper(d) for d in dinge[4:]]
+        arten |= {b.name.split('_')[0] for b in drin}
+
+        def zu(x, y, z):
+            return any(b.contains([[vorn + x, y, oben + z]])[0] for b in waende)
+        assert not zu(0.01, ort[1], 0.05) and not zu(0.15, ort[1] - 0.10, 0.05) and not zu(0.15, ort[1] + 0.10, 0.05)
+        assert zu(0.01, ort[1], 0.45) and zu(0.01, ort[1] - 0.72, 0.05) and zu(0.01, ort[1] + 0.72, 0.05)
+        assert any(zu(x, ort[1], 0.05) for x in np.arange(0.27, 0.42, 0.01)), 'hinten ist eine Wand'
+        assert min(b.center[0] - b.size[0] / 2 for b in waende) == pytest.approx(vorn), 'die Fronten schließen mit der Kante ab'
+        davor = np.array([[x, ort[1], oben + 0.05] for x in np.arange(vorn, ort[0], 0.01)])
+        assert not any(b.contains(davor).any() for b in drin), 'nichts steht genau vor dem Gegenstand'
+    assert arten == set(umgebung.IM_FACH)
 
 
 def test_a_turned_environment_is_the_same_seen_from_elsewhere(welt):

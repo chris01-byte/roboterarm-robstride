@@ -27,6 +27,8 @@ FREMDES_ENV = 'ROBOTERARM_FREMDES'
 LUECKE = 0.02, 0.10             # m zwischen dem Gegenstand und einem Nachbarn, mindestens und bis
 DICHT = 0.6                     # so viele Nachbarn stehen gleich neben ihm, die übrigen irgendwo auf der Fläche
 TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: Dort stehen die übrigen.
+# Ein Fach, m: Breite, lichte Höhe, Tiefe. IM_FACH: was hineinpasst. PLATZ: so weit von einer Seitenwand steht der Gegenstand.
+FACH, IM_FACH, PLATZ = ((0.33, 0.80), (0.26, 0.42), (0.28, 0.38)), ('flasche', 'paket', 'tasse', 'vase'), 0.11
 
 
 def als_text(dinge):
@@ -65,15 +67,11 @@ def gedreht(dinge, um, winkel):
     return aus
 
 
-def wuerfeln(rng, scene, ort, halb):
-    """Nachbarn, Wände und Schränke um einen Gegenstand bei ort (x, y) mit dem Radius halb, als Körper aus tiefe.
-
-    scene: mit der wahren Fläche. Die Fronten von Hochschränken schließen mit der Kante ab, wie in einer Küche.
-    """
+def _von_der_kante(scene, ort):
+    """Für Körper, die an der Kante ausgerichtet sind: punkt(x hinter der Kante, y quer), block(...), Lage von ort, die Kante."""
     tisch = next(b for b in scene.obstacles if b.name == 'tisch')
     c, s = math.cos(tisch.yaw), math.sin(tisch.yaw)
     kante, oben = float(np.dot(tisch.center[:2], (c, s))) - tisch.size[0] / 2, scene.table_top_z
-    hinten, quer = c * ort[0] + s * ort[1] - kante, -s * ort[0] + c * ort[1]        # der Gegenstand von der Kante aus
 
     def punkt(x, y):
         return c * (kante + x) - s * y, s * (kante + x) + c * y
@@ -81,8 +79,50 @@ def wuerfeln(rng, scene, ort, halb):
     def block(name, x, y, z):
         """Quader von bis, x hinter der Kante, y quer dazu, z über der Fläche."""
         return tiefe.Box(name, (*punkt(sum(x) / 2, sum(y) / 2), oben + sum(z) / 2), (x[1] - x[0], y[1] - y[0], z[1] - z[0]), tisch.yaw)
+    return punkt, block, (c * ort[0] + s * ort[1] - kante, -s * ort[0] + c * ort[1]), (kante, c, s)
 
-    aus, wand = [], None
+
+def fach(rng, scene, ort, halb):
+    """Ein Schrankfach oder Regal um den Gegenstand bei ort (x, y) mit dem Radius halb, als Körper aus tiefe.
+
+    Der Boden ist die gemessene Fläche. Darüber, daneben und dahinter ist alles zu, die Fronten schließen mit der Kante ab.
+    Eine Tür gibt es nicht. Bis zu drei andere Dinge stehen darin, aber nicht genau vor dem Gegenstand.
+    """
+    punkt, block, (hinten, quer), kante = _von_der_kante(scene, ort)
+    breite, licht, tief = (float(rng.uniform(*grenzen)) for grenzen in FACH)
+    tief = max(tief, hinten + halb + 0.02)
+    aussen = quer - rng.uniform(PLATZ, max(breite - PLATZ, PLATZ + 0.01))       # die Wand auf der Seite des Arms
+    innen, weit = aussen + breite, 1.5
+    aus = [block('decke', (0.0, tief + 0.02), (aussen - weit, innen + weit), (licht, licht + 1.0)),
+           block('rueckwand', (tief, tief + 0.02), (aussen - weit, innen + weit), (-0.3, licht + 0.01)),
+           block('seite_aussen', (0.0, tief + 0.02), (aussen - weit, aussen), (-0.3, licht + 0.01)),
+           block('seite_innen', (0.0, tief + 0.02), (innen, innen + weit), (-0.3, licht + 0.01))]
+    fest, nachbarn = [koerper(b) for b in aus], []
+    for n in range(int(rng.integers(0, 4))):
+        for _ in range(30):
+            art = str(rng.choice(IM_FACH))
+            mass, luecke = _mass(rng, art), rng.uniform(*LUECKE)
+            radius, hoch = (mass[1][0], mass[1][1]) if mass[0] else (math.hypot(*mass[1][:2]) / 2, mass[1][2])
+            if hoch > licht - 0.02 or 2 * radius > min(breite, tief) - 0.02:
+                continue
+            wo = rng.uniform(radius + 0.005, tief - radius - 0.005), rng.uniform(aussen + radius + 0.005, innen - radius - 0.005)
+            if wo[0] < hinten and abs(wo[1] - quer) < radius + halb + 0.05:     # davor gäbe es nie einen Weg
+                continue
+            ding = _hinstellen(f'{art}_{n + 1}', mass, *punkt(*wo), scene.table_top_z, float(rng.uniform(0, math.pi)))
+            if _passt(ding, ort, halb + luecke, fest + nachbarn, scene, kante):
+                aus.append(ding)
+                nachbarn.append(koerper(ding))
+                break
+    return aus
+
+
+def wuerfeln(rng, scene, ort, halb):
+    """Nachbarn, Wände und Schränke um einen Gegenstand bei ort (x, y) mit dem Radius halb, als Körper aus tiefe.
+
+    scene: mit der wahren Fläche. Die Fronten von Hochschränken schließen mit der Kante ab, wie in einer Küche.
+    """
+    punkt, block, (hinten, quer), kante = _von_der_kante(scene, ort)            # der Gegenstand von der Kante aus
+    oben, aus, wand = scene.table_top_z, [], None
     if rng.random() < 0.6:
         wand = max(rng.uniform(0.45, 0.70), hinten + halb + 0.05)
         aus.append(block('rueckwand', (wand, wand + 0.05), (-2.0, 2.0), (-0.3, 1.5)))
@@ -104,7 +144,7 @@ def wuerfeln(rng, scene, ort, halb):
             else:
                 wo = rng.uniform(0.02, TIEF), quer + rng.uniform(-SEITLICH, SEITLICH)
             ding = _hinstellen(f'{art}_{n + 1}', mass, *punkt(*wo), oben, float(rng.uniform(0, math.pi)))
-            if _passt(ding, ort, halb + luecke, fest + nachbarn, scene, (kante, c, s)):
+            if _passt(ding, ort, halb + luecke, fest + nachbarn, scene, kante):
                 aus.append(ding)
                 nachbarn.append(koerper(ding))
                 break

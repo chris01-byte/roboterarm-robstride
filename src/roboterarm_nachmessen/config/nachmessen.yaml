@@ -22,6 +22,7 @@ messen:
   min_punkte: 150           # weniger Punkte am Gegenstand: keine Messung
   rand: 0.06                # m über den Suchkreis hinaus, damit ein angeschnittener Gegenstand ganz vermessen wird
   zweifel: 0.3              # ein zweiter Gegenstand mit mindestens diesem Anteil an Punkten ...
+  halb: 0.05                # m, so weit reicht ein Gegenstand höchstens von seiner Mitte aus, für eine genau gemeldete Stelle
   zweifel_abstand: 0.03     # ... der höchstens so viel weiter von der gemeldeten Stelle entfernt ist: Zweifel
 
 # Form der Testgegenstände für die künstlichen Bilder. Maße wie in roboterarm_planning/config/pruefszene.yaml.

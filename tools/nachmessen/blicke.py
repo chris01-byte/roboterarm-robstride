@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Sucht den Vorrat an Haltungen zum Umsehen und schreibt config/blicke.txt.
 
-    python3 tools/nachmessen/blicke.py [--proben 4000000]
+    python3 tools/nachmessen/blicke.py [--proben 6000000]
 
 Der Raum vor der Schulter, in dem die Kamera stehen kann, ist in Fächer von 10 cm geteilt, die Blickrichtung in Fächer von
 20° abwärts und 30° zur Seite. Aus Millionen zufälliger Gelenkwinkel bleiben je Fach die Haltungen, bei denen der Arm am
 wenigsten über die Kamera hinausragt: Beim ersten Blick muss er ganz vor der Kante bleiben. Sieht die Kamera dabei den eigenen
 Arm, zählt die Haltung nicht, sonst hielte sie ihn für ein Hindernis. Weder Fläche noch Roboter kommen hier vor, das prüft
-umsehen.py erst am Roboter. Dauert auf vier Kernen etwa eine Minute.
+umsehen.py erst am Roboter. Dauert auf vier Kernen etwa fünf Minuten.
 """
 import argparse
 import os
@@ -26,7 +26,9 @@ VON, BIS, SCHRITT = np.array([-0.05, -0.50, -0.45]), np.array([0.65, 0.30, 0.45]
 AB, AB_SCHRITT = (15.0, 75.0), 20.0                 # Grad unter der Waagrechten
 SEITE, SEITE_SCHRITT = (-60.0, 90.0), 30.0          # Grad gegen geradeaus, positiv zur Robotermitte
 RESERVE = np.radians(4.0)                           # m Abstand zu den Gelenkgrenzen
-JE_FACH, ANDERS = 2, np.radians(40.0)               # so viele je Fach, und so verschieden müssen sie sein
+# So viele je Fach, und so verschieden müssen sie sein. Mit 2 und 40° fand sich in 1 von 38 Schrankfächern kein Blick, der zwischen
+# den Nachbarn hindurch und unter dem oberen Boden bis zum Gegenstand reichte (27.12.2026).
+JE_FACH, ANDERS = 5, np.radians(30.0)
 ZIEL = SRC / 'roboterarm_nachmessen' / 'config' / 'blicke.txt'
 
 
@@ -47,7 +49,7 @@ def proben(auftrag):
     fern = ~umsehen.sieht_sich_selbst(world, q)
     fach, q, ort = fach[fern], q[fern], ort[fern]
     vorn = umsehen.punkte(arm, q)[..., 0].max(axis=1) - ort[:, 0]       # so weit ragt der Arm über die Kamera hinaus
-    return beste(fach, vorn, q, 6)
+    return beste(fach, vorn, q, 12)
 
 
 def beste(fach, vorn, q, je_fach):
@@ -67,7 +69,7 @@ def beste(fach, vorn, q, je_fach):
 
 def main():
     parser = argparse.ArgumentParser(description='Vorrat an Haltungen zum Umsehen')
-    parser.add_argument('--proben', type=int, default=4_000_000)
+    parser.add_argument('--proben', type=int, default=6_000_000)
     parser.add_argument('--ziel', type=Path, default=ZIEL)
     args = parser.parse_args()
     from roboterarm_kalibrierung.lagen import SELF_PAIRS

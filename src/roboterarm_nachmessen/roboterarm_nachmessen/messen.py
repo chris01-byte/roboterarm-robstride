@@ -120,9 +120,11 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame.
 
     hint_error: how far off the hint can be at most, m, if that is known. Then only a second object that close is a reason
-    for doubt. None: as the OAK reports it, see zweifel_abstand in nachmessen.yaml.
+    for doubt, and what begins further away is a neighbour: In a cupboard one was taken for the cup hidden behind it.
+    None: as the OAK reports it, see suchradius and zweifel_abstand in nachmessen.yaml.
     """
     m = cfg['messen']
+    far = m['suchradius'] if hint_error is None else min(m['suchradius'], hint_error + m['halb'])
     if gripper_filter is not None:
         points = points[~gripper_filter(points)]
     plane = table_plane(points, z_guess)
@@ -160,7 +162,7 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         if sizes[k] < m['min_punkte']:
             continue
         closest = float(d[point_label == k].min())
-        if closest <= m['suchradius']:
+        if closest <= far:
             groups.append((closest, k))
     if not groups:
         return Measurement(False, 'kein Gegenstand an der Stelle', table_z=table_at(hint))
@@ -192,7 +194,7 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         center, width, length, yaw = _rectangle(cells, cell)
     here = table_at(np.asarray(center[:2]))
     return Measurement(True, '', np.array([center[0], center[1], here]), float(top), float(width), float(length),
-                       float(yaw), here, len(obj), {'deckel': len(band)})
+                       float(yaw), here, len(obj), {'deckel': len(band), 'gesehen': obj[:, :2].mean(axis=0)})
 
 
 def _face_cells(xy, cell):

@@ -10,6 +10,8 @@ Der Roboter steht vor einer Fläche, der Arm hängt. Wie hoch und wie weit weg s
   voll      Dieselben Flächen, aber es stehen fremde Dinge darauf und darum: Vasen, Flaschen, Teller, Pakete, eine Rückwand,
             Hängeschränke, ein Hochschrank daneben (umgebung.py). Davon sagt dem Arm niemand etwas, er muss es selbst sehen.
             Der Gegenstand ist hier auf 1,5 cm gemeldet, denn welcher von mehreren gemeint ist, klärt erst D4.
+  fach      Schrankfächer und Regale, der Boden zwischen 0,55 und 1,05 m, 33 bis 80 cm breit, 26 bis 42 cm hoch, 28 bis 38 cm
+            tief, darin bis zu drei andere Dinge (D2b). Auch davon weiß der Arm nichts, und der Roboter steht wie vor einem Tisch.
   fehler    Der Roboter misst nichts, misst im Fahren, steht schief, oder die Höhe ist 3 cm falsch: Der Arm muss stehen
             bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
 
@@ -66,12 +68,12 @@ def tische():
     return alle
 
 
-def flaechen(anzahl=60):
+def flaechen(anzahl=60, hoehen=(0.55, 0.94), tiefen=(0.04, 0.25), zufall=26):
     """Gewürfelte Flächen. Wie weit daneben der Roboter ankommt, meldet und misst, stammt aus den 40 Ankünften."""
     from roboterarm_planning import standplatz
-    vorlagen, rng, aus = tische(), np.random.default_rng(26), []
+    vorlagen, rng, aus = tische(), np.random.default_rng(zufall), []
     while len(aus) < anzahl:
-        hoehe, tief = float(rng.uniform(0.55, 0.94)), float(rng.uniform(0.04, 0.25))
+        hoehe, tief = float(rng.uniform(*hoehen)), float(rng.uniform(*tiefen))
         soll = standplatz.bester(hoehe, tief)
         if soll is None:
             continue                                        # dorthin fährt der Roboter gar nicht erst
@@ -97,10 +99,23 @@ def voll(anzahl=50):
     return aus
 
 
+def faecher(anzahl=40):
+    """Schrankfächer und Regale, der Boden zwischen 0,55 und 1,05 m. Der Roboter steht so weit davor wie vor einem Tisch."""
+    aus = []
+    for a in flaechen(anzahl, hoehen=(0.55, 1.05), tiefen=(0.04, 0.20), zufall=27):
+        rng = np.random.default_rng(3000 + a['nr'])
+        winkel = float(rng.uniform(0, 2 * math.pi))
+        gemeldet = [round(s + 0.015 * f(winkel), 4) for s, f in zip(a['steht'], (math.cos, math.sin))]
+        aus.append(a | {'gemeldet': gemeldet, 'genau': 0.015, 'fremd': int(rng.integers(1 << 30)), 'fach': True})
+    return aus
+
+
 def fremdes(a, wahr, art):
     """Die fremden Körper dieser Ankunft, immer dieselben. wahr: Szene mit der wahren Fläche."""
     from roboterarm_nachmessen import umgebung
-    return umgebung.wuerfeln(np.random.default_rng(a['fremd']), wahr, a['steht'], halbmesser(wahr, art)) if 'fremd' in a else []
+    if 'fremd' not in a:
+        return []
+    return (umgebung.fach if 'fach' in a else umgebung.wuerfeln)(np.random.default_rng(a['fremd']), wahr, a['steht'], halbmesser(wahr, art))
 
 
 def gerade_gestellt(a, art):
@@ -310,13 +325,13 @@ def moeglich(looker, wahr, fremd, art, steht, gier):
 def main():
     parser = argparse.ArgumentParser(description='Griff an gemessenen Flächen (D2, D3) in der Simulation')
     parser.add_argument('ergebnis', nargs='?', help='Datei für die Messwerte, JSON')
-    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fehler'], default='tische')
+    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fach', 'fehler'], default='tische')
     parser.add_argument('--nur', type=lambda t: [int(v) for v in t.split(',')], help='nur diese Ankünfte')
     parser.add_argument('--arten', type=lambda t: t.split(','), help='sonst je Ankunft einer von dreien, reihum')
     parser.add_argument('--wo', type=int, help='nur ausgeben, was für diese Ankunft in der Physik steht, für --fahren')
     parser.add_argument('--fahren', action='store_true', help='den Arm fahren und greifen lassen')
     args = parser.parse_args()
-    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fehler': fehler}[args.reihe]()
+    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fach': faecher, 'fehler': fehler}[args.reihe]()
     if args.wo is not None:
         from roboterarm_nachmessen import umgebung
         a = next(a for a in alle if a['nr'] == args.wo)

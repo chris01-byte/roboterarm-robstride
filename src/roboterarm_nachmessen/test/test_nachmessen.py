@@ -109,6 +109,32 @@ def test_a_clearly_nearer_object_is_taken(world):
     assert np.linalg.norm(r.center[:2] - [x, y]) < 0.003
 
 
+def test_a_neighbour_is_not_taken_for_an_object_reported_exactly(world):
+    """Der gemeldete Becher ist verdeckt, zu sehen ist nur etwas 11 cm daneben. Auf 1,5 cm gemeldet kann er das nicht sein."""
+    x, y = spot(world)
+    cam = look(world, x, y + 0.05)
+    _, pts, link6 = world.view(cam, world.objects([('dose', 'nachbar', x, y + 0.11, 0.0)]), np.random.default_rng(2))
+
+    def gemessen(genau):
+        return messen.measure(pts, (x, y), 'dose', world.cfg, world.gripper_filter(link6), world.scene.table_top_z, genau)
+    assert not gemessen(0.015).ok and 'kein Gegenstand' in gemessen(0.015).reason
+    assert gemessen(None).ok, 'die OAK liegt bis 8 cm daneben, dann zählt er'
+
+
+def test_a_half_hidden_cup_still_tells_where_it_was_seen(world):
+    """Von einem Rand, der nur zum Teil zu sehen ist, geht der Kreis daneben. Wo die Punkte lagen, stimmt trotzdem."""
+    x, y = spot(world)
+    cam = look(world, x, y)
+    vorn = cam[:3, 3] - [x, y, world.scene.table_top_z]
+    zur = vorn[:2] / np.hypot(*vorn[:2])
+    davor = np.array([x, y]) + 0.075 * zur
+    _, pts, link6 = world.view(cam, world.objects([('becher', 'ziel', x, y, 0.0), ('schachtel', 'davor', *davor, math.atan2(*zur[::-1]))]),
+                               np.random.default_rng(3))
+    r = messen.measure(pts, (x, y), 'becher', world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
+    assert r.ok, r.reason
+    assert np.linalg.norm(r.details['gesehen'] - [x, y]) < 0.045
+
+
 def test_nothing_there(world):
     x, y = spot(world)
     cam = look(world, x, y)
