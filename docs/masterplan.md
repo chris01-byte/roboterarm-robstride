@@ -198,7 +198,7 @@ Was außer dem Gegenstand noch auf der Fläche steht, sieht er selbst (D2a, 26.1
 
 Aus einem Schrankfach oder Regal greift er mit demselben Verfahren (D2b, 27.12.2026). In 40 gewürfelten Fächern, 33 bis 80 cm breit und innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge, gibt es 38 Griffe, und in drei Durchgängen gelangen jedes Mal alle 38. Keine Bahn kam näher als 7 mm an Wände, Böden oder Dinge. Der Roboter steht dabei so weit davor wie vor einem Tisch derselben Höhe. Drei Fächer ist er mit echtem Kontakt gefahren, ohne anzustoßen. Eine offene Tür daneben ist D2c.
 
-Steht neben dem Arm eine offene Schranktür, eine Wand oder ein Kühlschrank, plant er mit dem Platz, den der Roboter misst (D2c, 27.12.2026). In 44 solchen Fällen berührte keine Bahn etwas, und 35 von 39 möglichen Griffen gelangen. Ab 35 cm Platz neben der Schulter gelangen alle, unter 25 cm bleibt er stehen. Am HomeMy fehlt dafür noch die Messung durch den L2.
+Steht neben dem Arm eine offene Schranktür, eine Wand oder ein Kühlschrank, plant er mit dem Platz, den der Roboter misst (D2c, 27.12.2026). In 44 solchen Fällen berührte keine Bahn etwas, und 35 von 39 möglichen Griffen gelangen. Ab 35 cm Platz neben der Schulter gelangen alle, unter 25 cm bleibt er stehen. Drei davon ist er mit echtem Kontakt gefahren, ohne anzustoßen. Am HomeMy fehlt dafür noch die Messung durch den L2.
 
 ## Reihenfolge
 

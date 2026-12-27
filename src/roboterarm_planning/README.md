@@ -172,7 +172,7 @@ Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Sch
 | 25 bis 30 cm | 1 von 4 |
 | unter 25 cm | in 4 Fällen blieb er stehen |
 
-Keine Bahn kam näher als 10 mm an Tür, Wand oder Kühlschrank. Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben, und der Ellbogen ragt nach außen. Eine Haltung ohne diesen Platz gibt es dafür nicht, auch nicht in einem Vorrat mit 5500 zusätzlichen schmalen Haltungen (ausprobiert, brachte keinen Griff mehr). So viel Platz außen neben der Schulter braucht er, je nachdem, wie weit die Schulter vor der Kante steht:
+Keine Bahn kam näher als 10 mm an Tür, Wand oder Kühlschrank. Drei der Griffe mit 31 bis 35 cm Platz ist er in MuJoCo mit echtem Kontakt gefahren, ohne anzustoßen. Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben, und der Ellbogen ragt nach außen. Eine Haltung ohne diesen Platz gibt es dafür nicht, auch nicht in einem Vorrat mit 5500 zusätzlichen schmalen Haltungen (ausprobiert, brachte keinen Griff mehr). So viel Platz außen neben der Schulter braucht er, je nachdem, wie weit die Schulter vor der Kante steht:
 
 | Höhe der Fläche | 28 cm davor | 33 cm | 38 cm | 43 cm |
 | --- | --- | --- | --- | --- |
