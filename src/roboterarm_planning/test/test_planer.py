@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip('rclpy')
 pytest.importorskip('moveit_msgs')
 
-from moveit_msgs.msg import CollisionObject, MoveItErrorCodes  # noqa: E402
+from moveit_msgs.msg import CollisionObject, MoveItErrorCodes, PlanningScene  # noqa: E402
 
 from roboterarm_planning import griff, griffablauf, karte, planer, szene  # noqa: E402
 
@@ -64,6 +64,23 @@ def test_eine_abgelehnte_gerade_wird_mit_halbem_tempo_noch_einmal_geplant(ohne_m
 def test_bogen_und_sofort_gefahrene_geraden_bekommen_keinen_zweiten_versuch(ohne_moveit, wie):
     ohne_moveit.pose((0.4, 0.0, -0.3), (0.0, 0.0, 0.0, 1.0), start=[0.0] * 6, **wie)
     assert len(ohne_moveit.anfragen) == 1
+
+
+def test_bleibt_moveit_die_antwort_schuldig_fragt_er_noch_einmal(ohne_moveit):
+    ja, nein, antworten, gefragt = SimpleNamespace(success=True), SimpleNamespace(success=False), [], []
+    ohne_moveit.apply = SimpleNamespace(call_async=lambda request: gefragt.append(request) or antworten.pop(0))
+
+    def anwenden(*was):
+        antworten[:], gefragt[:] = was, []
+        planer.Planer.apply_scene(ohne_moveit, PlanningScene())
+    anwenden(None, ja)
+    assert len(gefragt) == 2 and gefragt[0].scene.is_diff
+    anwenden(ja)
+    assert len(gefragt) == 1
+    for was in ((None, None), (nein,)):
+        with pytest.raises(RuntimeError, match='nicht übernommen'):
+            anwenden(*was)
+        assert len(gefragt) == len(was)
 
 
 # ---- drive_back: den Weg zurück, den der Arm gerade fuhr ----------------------------------------------------------------

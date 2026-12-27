@@ -241,7 +241,9 @@ class Planer:
     def apply_scene(self, scene_msg):
         scene_msg.is_diff = True
         scene_msg.robot_state.is_diff = True
-        response = self._spin(self.apply.call_async(ApplyPlanningScene.Request(scene=scene_msg)), 10.0)
+        request = ApplyPlanningScene.Request(scene=scene_msg)
+        # Once in 285 runs no answer came (27.12.2026). To put the same bodies in twice changes nothing.
+        response = self._spin(self.apply.call_async(request), 10.0) or self._spin(self.apply.call_async(request), 10.0)
         if response is None or not response.success:
             raise RuntimeError('Planungsszene nicht übernommen')
 
