@@ -290,12 +290,12 @@ def test_while_waiting_it_says_how_long(monkeypatch):
 
 
 def test_a_mac_stays_awake_during_the_long_test(start, monkeypatch):
-    """Sonst schliefe er nach ein paar Minuten ohne Eingabe ein."""
+    """Sonst ginge nach ein paar Minuten ohne Eingabe der Bildschirm aus, und niemand sähe die Ansagen."""
     gestartet = []
     monkeypatch.setattr(haupt.sys, 'platform', 'darwin')
     monkeypatch.setattr(haupt.subprocess, 'Popen', gestartet.append)
     haupt.wach_bleiben()
-    assert gestartet == [['caffeinate', '-i', '-w', str(haupt.os.getpid())]]
+    assert gestartet == [['caffeinate', '-d', '-i', '-w', str(haupt.os.getpid())]]
 
 
 def test_a_motor_that_ignores_its_limit_is_the_bad_news(start):

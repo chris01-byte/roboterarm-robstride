@@ -45,7 +45,7 @@ Statt Schritt 4 kommen drei Prüfungen:
 2. **Zehn Minuten ohne Kabel.** In der ersten und in der letzten Minute drehst du ein paar Grad, dazwischen lässt du ihn in Ruhe. Das Programm sagt jede Minute, wie lange noch. Es misst auch, wie warm er wird.
 3. **Zehn kurze Aussetzer:** Kabel ab, fünf Sekunden warten, Kabel dran. Nach jedem muss er noch in Betrieb sein und höchstens 1° neben seiner Stellung stehen. Beim letzten drehst du noch einmal.
 
-Der Rechner darf dabei nicht einschlafen: Netzteil anstecken, Deckel offen lassen. Den Ruhezustand schaltet das Programm am Mac für diese Zeit selbst ab.
+Der Rechner darf dabei nicht einschlafen: Netzteil anstecken, Deckel offen lassen. Bildschirm und Rechner hält das Programm am Mac für diese Zeit selbst wach.
 
 ## Was durchgeht
 

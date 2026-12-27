@@ -27,9 +27,10 @@ from roboterarm_robstride import usb_board  # noqa: E402
 
 
 def wach_bleiben():
-    """Ein Mac schläft nach ein paar Minuten ohne Eingabe ein, dann stünde auch die Uhr des Tests."""
+    """Ein Mac schaltet nach ein paar Minuten ohne Eingabe den Bildschirm ab und schläft ein. Dann sieht niemand die Ansagen,
+    und auch die Uhr des Tests steht."""
     if sys.platform == 'darwin':
-        subprocess.Popen(['caffeinate', '-i', '-w', str(os.getpid())])
+        subprocess.Popen(['caffeinate', '-d', '-i', '-w', str(os.getpid())])
 
 
 def main(argv=None, dialog=None):
