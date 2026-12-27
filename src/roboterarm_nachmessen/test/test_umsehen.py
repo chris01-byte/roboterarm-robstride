@@ -175,6 +175,22 @@ def test_he_reaches_into_a_cupboard_like_onto_a_table(welt, hoehe, tief, zufall)
         assert welt.umsicht.kommt_zurueck(fund.karte, haltungen[-1], haut, luft=0.0) or g.pitch_deg
 
 
+def test_what_the_robot_measures_beside_itself(welt):
+    """Die gewürfelte Tür steht außen am Fach, die Wand dort, wo sie soll. Hinter der Kante und neben der Schulter zählt nichts."""
+    scene, ort = vor(welt, 0.80, 0.10)
+    schrank = umgebung.fach(np.random.default_rng(5), scene, ort, 0.033)
+    tuer = umgebung.tuer(scene, ort, schrank)
+    wand = next(b for b in schrank if b.name == 'seite_aussen')
+    neben = abs(scene.foot[1])
+    assert umgebung.platz(scene, schrank) == pytest.approx((neben - 0.80, neben + 0.80)), 'weiter misst der L2 nicht'
+    aussen, innen = umgebung.platz(scene, [*schrank, tuer])
+    assert aussen == pytest.approx(wand.center[1] + wand.size[1] / 2, abs=0.002) and innen == pytest.approx(neben + 0.80)
+    for art in ('wand', 'kuehlschrank'):
+        assert umgebung.platz(scene, [umgebung.nebenan(scene, ort, art, 0.30)])[0] == pytest.approx(-0.30, abs=0.002)
+    hinten = tiefe.Box('stuhl', (-0.20, -0.30, 0.0), (0.40, 0.40, 1.0), 0.0)
+    assert umgebung.platz(scene, [hinten])[0] == pytest.approx(neben - 0.80), 'dort sieht er nichts'
+
+
 def neben(scene, frei):
     """Dieselbe Szene, und außen neben der Schulter ist nur so viel Platz: (Szene, die offene Tür dort)."""
     tuer = tiefe.Box('tuer', (scene.table_front_x - 0.20, -frei - 0.02, scene.table_top_z), (0.40, 0.02, 1.2), 0.0)

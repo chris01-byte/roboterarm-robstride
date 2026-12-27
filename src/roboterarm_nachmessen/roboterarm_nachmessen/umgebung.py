@@ -140,12 +140,13 @@ def _quer(scene, ding):
     return -math.sin(yaw) * ding.center[0] + math.cos(yaw) * ding.center[1]
 
 
-def platz(scene, dinge, ab=0.05, bis=1.0):
-    """Was der L2 des HomeMy davon sähe: So weit ist im Rahmen des Arms (außen, innen) Platz, m, höchstens bis.
+def platz(scene, dinge, ab=0.05, weit=0.80):
+    """Was der L2 des HomeMy davon sähe: So weit ist im Rahmen des Arms (außen, innen) Platz, m.
 
-    Es zählt, was vor der Kante steht, und nur weiter vorn als ab: Neben der Schulter und dahinter sieht er nichts.
+    Es zählt, was vor der Kante steht, und nur weiter vorn als ab: Neben der Schulter und dahinter sieht er nichts. Weiter als
+    weit neben die Mitte des Roboters misst er nicht.
     """
-    aussen, innen = -bis, bis
+    aussen, innen = abs(scene.foot[1]) - weit, abs(scene.foot[1]) + weit
     for b in dinge:
         if not isinstance(b, tiefe.Box):
             continue

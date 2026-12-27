@@ -23,7 +23,7 @@ Keine Nachricht heißt: keine brauchbare Kante. Der Arm hört nur zu, während e
 | `header` | wie oben, derselbe Rahmen und wann gemessen wurde |
 | `polygon.points` | die Ecken. Der Arm nimmt je Seite das engste y und stellt dort eine Wand in seine Planung, vom Boden bis über sich und von der Kante bis hinter sich. Ein Rechteck reicht: links und rechts je ein Wert. Es soll bis 0,4 m hinter die Schulter reichen, denn dort ist der Arm, wenn der Roboter weggefahren ist und er nach „Tragen“ geht |
 
-Steht nichts daneben, reicht der Platz so weit, wie der Roboter sieht. Kommt gar keine Nachricht, bleibt der Arm stehen: Er nimmt nicht an, dass Platz ist.
+Die Ecken sagen, bis wohin gemessen und frei ist. Der L2 des HomeMy misst höchstens 0,80 m neben die Mitte des Roboters, das sind 54 cm neben die Schulter. Steht nichts daneben, meldet er diese 0,80 m, und das heißt „mindestens so viel“. Hat der Roboter nicht gemessen, sendet er nichts, nie eine leere oder erfundene Fläche. Dann bleibt der Arm stehen: Er nimmt nicht an, dass Platz ist.
 
 ## Regeln
 
