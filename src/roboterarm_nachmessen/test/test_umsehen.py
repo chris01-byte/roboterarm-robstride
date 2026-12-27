@@ -9,7 +9,7 @@ import pytest
 
 from roboterarm_kalibrierung import geo
 from roboterarm_nachmessen import blick, kuenstlich, messen, tiefe, umgebung, umsehen
-from roboterarm_planning import erreichbar, flaeche, griffmeldung, karte, standplatz, szene
+from roboterarm_planning import erreichbar, flaeche, griffablauf, griffmeldung, karte, standplatz, szene
 from roboterarm_planning.pruefung import clearances
 
 DOSE = 0.0325, 0.115
@@ -195,7 +195,7 @@ def test_what_the_robot_measures_beside_itself(welt):
 def neben(scene, frei):
     """Dieselbe Szene, und außen neben der Schulter ist nur so viel Platz: (Szene, die offene Tür dort)."""
     tuer = tiefe.Box('tuer', (scene.table_front_x - 0.20, -frei - 0.02, scene.table_top_z), (0.40, 0.02, 1.2), 0.0)
-    return flaeche.mit_seiten(scene, (-frei, 1.0, -0.40)), tuer
+    return flaeche.mit_seiten(scene, (-frei, 1.0, -0.50)), tuer
 
 
 @pytest.mark.parametrize('hoehe, tief, frei', [(0.75, 0.12, 0.33), (0.90, 0.10, 0.30)])
@@ -206,6 +206,27 @@ def test_beside_an_open_cupboard_door_he_stays_in_his_lane(welt, hoehe, tief, fr
     assert fund.wahl, fund.grund
     for _, haltungen in fund.wahl:
         assert abstand(welt, scene, [*war, *haltungen], [umgebung.koerper(tuer)]) > 0.010
+
+
+def test_driving_back_draws_the_elbow_only_through_what_somebody_saw(welt):
+    """Er steht beim Griff außen ab und kommt beim Zurückfahren neben die Stelle, an der vorher die Schulter war."""
+    scene, ort = vor(welt, 0.62, 0.12)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    m = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), 0.115, 0.065, 0.065, 0.0, scene.table_top_z)
+    geht = {}
+    for hinten in (None, -0.50, -0.40, -0.21):
+        eng = scene if hinten is None else flaeche.mit_seiten(scene, (-0.54, 1.06, hinten))
+        wege = umsehen.Wege(welt.umsicht, eng, k, blick.body_of(m, 'dose'), umsehen.griffe(m, 'dose', scene.table_top_z))
+        geht[hinten] = {n for n in range(len(wege.strecken)) if wege.geht(n)}
+        assert (umsehen.BLIND in wege.gruende) is (len(geht[hinten]) < len(geht[None]))
+        wand = next((b for b in eng.obstacles if b.name == flaeche.HINTEN), None)
+        for n in geht[hinten] if wand else ():
+            arm = welt.umsicht._oberflaeche(wege.strecken[n][1][-1])
+            for weg in np.arange(0.0, flaeche.ZURUECK - eng.table_front_x, 0.01):
+                assert not wand.contains(arm - [weg, 0.0, 0.0], 0.01).any()
+        assert welt.umsicht.blind_zurueck(eng, griffablauf.TRAGEN_AM_TISCH) is (hinten in (-0.40, -0.21))
+    assert geht[-0.50] == geht[None] and geht[-0.50] > geht[-0.40] >= geht[-0.21], 'einen halben Meter weit muss jemand gesehen haben'
 
 
 def test_in_a_lane_too_narrow_to_look_he_says_so(welt):

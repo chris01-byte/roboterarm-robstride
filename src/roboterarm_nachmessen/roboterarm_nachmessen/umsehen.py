@@ -38,6 +38,7 @@ BLICKE = 8                      # öfter sieht der Arm für einen Griff nicht hi
 NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
 GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noch einmal, wenn es keinen anderen mehr gibt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
+BLIND = 'neben der Schulter hat der Roboter nicht weit genug nach hinten gesehen'
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
 HEBEN = griffablauf.HOCH_HALTEN, 0.04
@@ -343,6 +344,11 @@ class Umsicht:
         zellen, drin = karte.zellen(self.rueckweg(karte, q, ding))
         return drin and not (karte.raum(zellen, luft) & karte.gesperrt()).any()
 
+    def blind_zurueck(self, scene, q):
+        """Käme der Arm neben der Schulter durch Raum, in den niemand sah, wenn er in q stillhält und der Roboter zurückfährt?"""
+        raum = flaeche.nie_gesehen(scene)
+        return raum is not None and bool(raum.contains(self._oberflaeche(q), LUFT + WANDERT).any())
+
     def nach_fahrt(self, karte, weg, q, ding=None):
         """Die Karte, wenn der Roboter mit stillem Arm in q um weg gerade zurückgefahren ist: (für die eigene Prüfung, für MoveIt).
 
@@ -395,7 +401,8 @@ class Wege:
         """Käme der Arm hin, wenn außer Fläche und Roboter nichts da wäre?"""
         if nummer not in self._geht:
             _, haltungen, grund = self.strecken[nummer]
-            self._geht[nummer] = grund or self.umsicht.pruefer.stoesst(self.scene, haltungen, self.ziel)
+            self._geht[nummer] = (grund or self.umsicht.pruefer.stoesst(self.scene, haltungen, self.ziel)
+                                  or self.umsicht.blind_zurueck(self.scene, haltungen[-1]) and BLIND)
         return not self._geht[nummer]
 
     @property

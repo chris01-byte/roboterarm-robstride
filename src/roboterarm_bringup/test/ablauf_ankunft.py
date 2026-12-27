@@ -42,6 +42,7 @@ alles wüsste, und in jeder Umgebung von allem wegbleiben.
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from dataclasses import replace
@@ -54,6 +55,7 @@ L2_FEHLER = 0.0044, math.radians(0.7), 0.0006       # Standardabweichung, die de
 MITTE = -0.05               # m neben der Schulter: Dorthin bringt der Roboter den Gegenstand
 # m von der Mitte des Roboters zur Kante, dort geht der Arm nach „Tragen“: So weit fährt er zurück, und so weit, wenn hinter
 # ihm kein Platz ist. Dabei kommt er um bis zu WANDERT zur Seite ab (HomeMy, contracts/ros/table-approach.md, Regel 5).
+HINTEN = float(os.environ.get('ROBOTERARM_HINTEN', 0.50))       # m: So weit hinter die Schulter soll der Roboter gesehen haben
 WEGFAHREN, WANDERT = (0.68, 0.60), 0.005
 MINDESTENS, MINDESTENS_VOLL = 0.95, 0.80
 LUFT_FLAECHE = 0.003        # m: So nahe darf eine Bahn der wahren Fläche kommen, der Gegenstand ausgenommen
@@ -150,16 +152,16 @@ def fremdes(a, wahr, art):
     return dinge + [umgebung.tuer(wahr, a['steht'], dinge)] if 'neben' in a else dinge
 
 
-def platz_gemessen(wahr, dinge, rng):
+def platz_gemessen(wahr, dinge, rng, kurz=0.0):
     """Wie weit links und rechts neben sich und wie weit nach hinten der L2 des HomeMy Platz misst, im Rahmen des Roboters.
 
-    Nach seiner Prüfung misst er 0,3 bis 2,3 cm zu wenig, nie zu viel. Hinten reicht es bis 40 cm hinter die Schulter. Begann
-    die Anfahrt schon 0,75 m vor der Kante, wie nach einem Griff am selben Tisch, sind es nur 21 bis 26 cm.
+    Nach seiner Prüfung misst er 0,3 bis 2,3 cm zu wenig, nie zu viel. Hinten reicht es bis HINTEN hinter die Schulter. Begann
+    die Anfahrt schon 0,75 m vor der Kante, wie nach einem Griff am selben Tisch, sind es nur 21 bis 26 cm. kurz: so oft.
     """
     from roboterarm_nachmessen import umgebung
     aussen, innen = umgebung.platz(wahr, dinge)
     links, rechts = (wahr.foot[1] + y for y in (innen - rng.uniform(0.003, 0.023), aussen + rng.uniform(0.003, 0.023)))
-    return links, rechts, wahr.foot[0] - (0.40 if rng.random() < 0.7 else rng.uniform(0.21, 0.26))
+    return links, rechts, wahr.foot[0] - (HINTEN if rng.random() >= kurz else rng.uniform(0.21, 0.26))
 
 
 def gerade_gestellt(a, art):
@@ -267,9 +269,12 @@ def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
     looker.rng, looker.bahnen, looker.joints = rng, [], np.array(griffablauf.RUHE)
     hoehe = wahr.objects[art]['hoehe']
     ding = szene.Cylinder('ding', (*steht, wahr.table_top_z + hoehe / 2), halbmesser(wahr, art), hoehe)
-    fuss = {('arm_base_link', b.name) for b in (platte, ding, *fremd)}
+    blind = flaeche.mit_seiten(wahr, (-0.6, 1.0, sensor.platz[2] - ausgang.foot[0])) if sensor.platz else wahr
     if fremd:                                       # neben einer Tür zu nah an der Schulter sieht er gar nicht erst hin
-        aus['moeglich'] = not a.get('eng') and moeglich(looker, wahr, fremd, art, steht, gier)
+        aus['moeglich'] = not a.get('eng') and moeglich(looker, blind, fremd, art, steht, gier)
+    # Neben und hinter der Schulter hat niemand nachgesehen. Dort könnte etwas stehen, also darf der Arm auch dort nie hin.
+    fremd += [b for b in blind.obstacles if b.name == flaeche.HINTEN]
+    fuss = {('arm_base_link', b.name) for b in (platte, ding, *fremd)}
 
     def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=((0.0, 0.0),)):
         """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: So weit ist der Roboter
@@ -375,7 +380,7 @@ def moeglich(looker, wahr, fremd, art, steht, gier):
     haut = held_surface(ziel, griff.grip_height(m.height))
     for g, haltungen in pruefer.freie(alles, pruefer.strecken(umsehen.griffe(m, art, oben)), ziel):
         punkte = (haut + [0.0, 0.0, umsehen.rueckt(g)]) @ g.rotation.T + g.position     # dorthin rückt eine schräge Schachtel
-        if not any(b.contains(punkte).any() for b in fremd):
+        if not any(b.contains(punkte).any() for b in fremd) and not looker.umsicht.blind_zurueck(wahr, haltungen[-1]):
             return True
     return False
 
@@ -452,7 +457,8 @@ def main():
             sensor.werte = a['gemessen']
             wahr = als_flaeche(a['wahr']).in_szene(ausgang, reserve=0.0)
             dinge = umgebung.vorhanden() if args.fahren else fremdes(a, wahr, art)
-            sensor.platz = None if a.get('schweigt') else platz_gemessen(wahr, dinge, np.random.default_rng(a['nr']))
+            sensor.platz = None if a.get('schweigt') else platz_gemessen(wahr, dinge, np.random.default_rng(a['nr']),
+                                                                               0.3 if args.reihe == 'neben' else 0.0)
             if args.fahren:
                 print(kopf, flush=True)
                 # In der Physik steht die Fläche gerade. Gemeldet wird sie mit denselben Fehlern, nur ohne die Drehung.

@@ -145,6 +145,8 @@ class Looker:
         mapped = next((b for b in self.tables if b.name == karte.Karte.name), None)
         if mapped is not None and not self.umsicht.kommt_zurueck(mapped, griffablauf.TRAGEN_AM_TISCH, attached[0][2]):
             return False, 'dort steht etwas, oder niemand hat hingesehen'
+        if mapped is not None and self.umsicht.blind_zurueck(self.world.scene, griffablauf.TRAGEN_AM_TISCH):
+            return False, umsehen.BLIND
         return self.drive(griffablauf.TRAGEN_AM_TISCH, attached=attached, margin=margin)
 
     def tragen(self, scene, attached, margin=ABSTAND):

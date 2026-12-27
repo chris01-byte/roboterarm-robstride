@@ -11,7 +11,7 @@ import pytest
 pytest.importorskip('rclpy')
 pytest.importorskip('moveit_msgs')
 
-from roboterarm_nachmessen import ablauf  # noqa: E402
+from roboterarm_nachmessen import ablauf, umsehen  # noqa: E402
 from roboterarm_planning import erreichbar, flaeche, griff, griffablauf, karte, szene  # noqa: E402
 
 NAH, FREI = [[0.1] * 6, [0.5] * 6], [[0.2] * 6, [0.5] * 6]
@@ -167,12 +167,15 @@ def test_beim_griff_darf_der_arm_nur_in_keine_gesperrte_zelle(looker, monkeypatc
 def test_nach_tragen_am_tisch_nur_wenn_dort_platz_ist(mit_karte):
     haut = np.zeros((1, 3))
     gehalten = [('arm_grasp_point', 'ziel_gehalten', haut)]
-    platz, gefragt = [False], []
-    mit_karte.umsicht = SimpleNamespace(kommt_zurueck=lambda k, q, ding: gefragt.append((k, q, ding)) or platz[0])
+    platz, gefragt, blind = [False], [], [True]
+    mit_karte.umsicht = SimpleNamespace(kommt_zurueck=lambda k, q, ding: gefragt.append((k, q, ding)) or platz[0],
+                                        blind_zurueck=lambda scene, q: q is griffablauf.TRAGEN_AM_TISCH and blind[0])
     ok, text = mit_karte.tragen_am_tisch(gehalten)
     assert not ok and 'steht etwas' in text and mit_karte.gefahren == []
     assert gefragt[0][0] is mit_karte.karte and gefragt[0][1] is griffablauf.TRAGEN_AM_TISCH and gefragt[0][2] is haut
     platz[0] = True
+    assert mit_karte.tragen_am_tisch(gehalten) == (False, umsehen.BLIND) and mit_karte.gefahren == []
+    blind[0] = False
     mit_karte.bahnen = [bahn(FREI)]
     assert mit_karte.tragen_am_tisch(gehalten)[0] and len(mit_karte.gefahren) == 1
     hoch = replace(mit_karte.world.scene, table_top_z=griffablauf.AM_TISCH_BIS + 0.05)

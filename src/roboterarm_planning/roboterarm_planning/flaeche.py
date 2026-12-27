@@ -27,6 +27,7 @@ GEMESSEN = 'tisch', *WAENDE                                 # diese Körper sind
 WAND_HINTEN, WAND_DICK, WAND_HOCH = -0.60, 0.50, 1.00       # m hinter und über der Schulter. Weiter reicht der Arm nicht
 PLATZ = 0.08                    # m neben der Schulter: So viel braucht schon der hängende Arm mit etwas Luft
 PLATZ_ANZAHL = 3                # so oft misst der Roboter, was neben ihm steht. Es zählt der engste Wert.
+ZURUECK = 0.68                  # m von der Schulter zur Kante: So weit fährt er nach dem Griff zurück, bis der Arm nach „Tragen“ geht.
 
 RAHMEN = 'base_footprint'       # So heißt der Rahmen des Roboters, derselbe wie im Körpermodell
 
@@ -106,6 +107,18 @@ def seiten(scene):
         return None
     a, i, h = waende[AUSSEN], waende[INNEN], waende.get(HINTEN)
     return a.center[1] + a.size[1] / 2, i.center[1] - i.size[1] / 2, h.center[0] + h.size[0] / 2 if h else WAND_HINTEN
+
+
+def nie_gesehen(scene):
+    """Der Raum außen neben und hinter der Schulter, in den niemand sah, so lang, wie der Roboter nach dem Griff zurückfährt.
+
+    Hält der Arm dabei still, darf nichts von ihm darin liegen: Er würde blind hindurchgezogen. None: Es wurde überall gesehen.
+    """
+    wand = next((b for b in scene.obstacles if b.name == HINTEN), None)
+    if wand is None:
+        return None
+    weit = max(ZURUECK - scene.table_front_x, 0.0)
+    return replace(wand, center=(wand.center[0] + weit / 2, *wand.center[1:]), size=(wand.size[0] + weit, *wand.size[1:]))
 
 
 def zum_roboter(scene, punkt):

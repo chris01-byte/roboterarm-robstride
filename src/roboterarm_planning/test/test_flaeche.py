@@ -185,6 +185,10 @@ def test_where_nobody_looked_behind_the_shoulder_there_is_only_the_way_he_came(b
         assert zu(x, -flaeche.PLATZ - 0.01) and zu(x, aussen + 0.01) and zu(x, aussen - 0.01)
         assert not zu(x, -flaeche.PLATZ + 0.01) and not zu(x, flaeche.PLATZ), 'da hängt er selbst, und innen steht der Roboter'
     assert not zu(-0.20, -flaeche.PLATZ - 0.01) and not zu(-0.20, aussen + 0.01)
+    # Beim Zurückfahren zieht der Roboter einen stillen Arm bis hierher durch Ungesehenes.
+    raum, bis = flaeche.nie_gesehen(neu), -0.21 + flaeche.ZURUECK - neu.table_front_x
+    assert raum.contains([[bis - 0.01, -0.2, 0.0]])[0] and not raum.contains([[bis + 0.01, -0.2, 0.0]])[0]
+    assert flaeche.nie_gesehen(scene) is None
 
 
 def test_at_a_slanted_edge_the_walls_still_reach_it(scene):
