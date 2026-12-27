@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 25 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 55 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_karte.py`, `test/test_umsehen.py` | 56 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -48,7 +48,7 @@ Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand s
 1. **Überblick.** Der erste Blick geht nur von vor der Kante, denn dahinter kennt der Arm noch nichts. Dabei prüft er auch, ob die Fläche so hoch liegt wie gemessen.
 2. **Messen.** Den Gegenstand vermisst er nur, wenn er ganz zu sehen ist, und so genau, dass der erwartete Fehler höchstens 3 mm beträgt (`messfehler`). Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit. Aus 42 cm und nur 17° abwärts lag sie bis 8 mm daneben, denn so flach ist die Oberseite im Bild nur noch ein schmaler Streifen (27.12.2026). Ist die Stelle auf 1,5 cm genau gemeldet, zählt ein Nachbar nicht, dessen Mitte weiter weg liegt.
 3. **Nachsehen, wo er hin will.** Er sucht Griffe, als wäre alles Ungesehene frei. Dann sieht er dorthin, wo er für den besten hindurch müsste: heran, anheben und mit stillem Arm gerade zurück, wenn der Roboter wegfährt. Zeigt ein Blick dort nichts Neues, etwa weil doch etwas davorsteht, kommen Griffe durch diese Stelle zuletzt an die Reihe.
-4. **Planen.** Ist auf diesem Weg nichts mehr unbekannt, plant MoveIt ihn. Lehnt es ab, sucht der Arm nach einem anderen Griff.
+4. **Planen.** Ist auf diesem Weg nichts mehr unbekannt, plant MoveIt ihn, samt der freien Fahrt dorthin mit 10 mm Abstand. Geht es für keinen Griff, sieht der Arm noch einmal hin und fragt erneut, zu jedem Griff höchstens zweimal. Nach einem einzigen Blick war es sonst manchmal zu eng, auch am leeren Tisch (27.12.2026).
 
 Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
 

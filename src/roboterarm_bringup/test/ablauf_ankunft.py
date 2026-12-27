@@ -227,9 +227,6 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
                       for v in clearances(world.geometry, nur, JOINTS, w, bis, skip=fuss, attached=gehalten).values()]
         aus[name] = min(aus.get(name, bis * 1000), round(min(werte) * 1000, 1))
 
-    def fahren(ziel, name, **mehr):
-        return z.ok(*(lambda r: (r[0], name, r[1]))(looker.drive(ziel, **mehr)))
-
     def ablauf():
         try:
             looker.use(leser.messen(looker.spin_wall).in_szene(ausgang))
@@ -253,7 +250,8 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
         out, hoch = fund.plan, oben + griff.grip_height(m.height)
         g = out.grasp
         aus['griff'] = [round(g.yaw_deg), g.pitch_deg, round(math.dist(g.position, g.pre) * 1000)]
-        if not fahren(out.steps[0][1].end, 'Weg zum Vorgriff', extra=[fund.ziel]):
+        geht, text = looker.run(out.steps[0][1], extra=[fund.ziel])
+        if not z.ok(geht, 'Weg zum Vorgriff', text):
             return
         eng([looker.bahnen[-1].positions], [ding], 'luft_mm', 0.10)
         heran, anheben, weiter = (schritt for _, schritt in out.steps[1:])

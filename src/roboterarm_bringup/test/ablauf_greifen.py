@@ -216,11 +216,12 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     grip_z = table + griff.grip_height(second.height)
     g = out.grasp
     ctx['g'] = g
-    ok, text = looker.drive(out.steps[0][1].end, extra=[target])
+    steps = dict(out.steps)
+    ok, text = looker.run(steps['Vorgriff'], extra=[target])
     if not c.ok(ok, 'Vorgriff angefahren', text):
         return False
     looker.spin(1.0)
-    c.ok(*mit_text(looker.nachstellen(out.steps[0][1].end), 'gegen den Durchhang nachgestellt'))
+    c.ok(*mit_text(looker.nachstellen(steps['Vorgriff'].end), 'gegen den Durchhang nachgestellt'))
     looker.spin(0.5)
 
     across_jaws = g.width or second.width
@@ -233,7 +234,6 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     ctx['near'] = True
     # Die geraden Stücke fährt er genau so, wie sie vor dem Griff geplant und geprüft wurden. Neu geplant säße der Gegenstand
     # um Bruchteile eines mm anders im Greifer, und zwischen anderen Dingen lehnte MoveIt den Weg nach oben manchmal ab.
-    steps = dict(out.steps)
     ok, text = looker.run(steps['Anfahrt'], extra=[target], skip={('arm_link6', 'ziel')})
     if not c.ok(ok, 'gerade zugestellt', text):
         return False

@@ -369,7 +369,7 @@ class Wege:
 
     Dazu gehört auch, wie er wieder herauskommt: heran, anheben und dann mit stillem Arm gerade zurück, während der Roboter
     wegfährt. Dieser Raum hängt nicht davon ab, was in der Karte steht, er wird je Griff nur einmal gerechnet.
-    ohne: Nummern von Griffen, die MoveIt schon abgelehnt hat.
+    ohne: Nummern von Griffen, die nicht mehr in Frage kommen, weil MoveIt sie ablehnte.
     """
 
     def __init__(self, umsicht, scene, karte, ziel, griffe_):
@@ -504,7 +504,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     """
     world, karte, oben, von = umsicht.world, karten.Karte(scene), scene.table_top_z, None
     out, masken, schon, wege, fehler = Fund(karte=karte), [griffraum(karte, ort)], set(), None, np.inf
-    genau, abgelehnt, stelle = False, False, np.asarray(ort, float)[:2]
+    genau, abgelehnt, stelle = False, Counter(), np.asarray(ort, float)[:2]     # wie oft MoveIt welchen Griff ablehnte
     vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
     for _ in range(BLICKE):
         world.scene = replace(scene, obstacles=scene.obstacles + (karte,))
@@ -548,7 +548,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 hier = float(messfehler(ziel, lage[:3, 3])[0])
                 if hier < fehler:                                   # der genaueste Blick auf ihn zählt
                     out.messung, out.ziel, fehler, genau = messung, ziel, hier, hier <= GENAU
-                    wege = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben))
+                    wege, abgelehnt = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben)), Counter()
             elif out.messung is None and math.dist(messung.details['gesehen'], stelle) > UNGEFAEHR[0]:
                 stelle = messung.details['gesehen']                 # halb gesehen sagt immerhin, wo er ungefähr steht
         if out.messung is None:
@@ -557,7 +557,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 break
             masken = [griffraum(karte, stelle)]
             continue
-        frei = karte.ohne(out.ziel)
+        # Nach einem neuen Blick kennt der Arm mehr freien Raum. Was MoveIt einmal ablehnte, geht jetzt vielleicht.
+        frei, wege.ohne = karte.ohne(out.ziel), {n for n, oft in abgelehnt.items() if oft > 1}
         while True:
             wahl = wege.moegliche(frei, GRIFFE, vergeblich)
             bekannt = [w for w in wahl if not w[0]] if genau else []
@@ -570,8 +571,9 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 out.unbekannt.append(0)
                 out.grund = ''
                 return out
-            wege.ohne.update(n for _, n, *_ in bekannt)
-            out.wahl, out.karte, out.fuer_moveit, abgelehnt = [], karte, None, True
+            abgelehnt.update(n for _, n, *_ in bekannt)
+            wege.ohne.update(abgelehnt)
+            out.wahl, out.karte, out.fuer_moveit = [], karte, None
         masken = [w[-1] for w in wahl if w[0]] or [griffraum(karte, out.messung.center)]
         out.erreichbar = bool(wahl) or wege.erreichbar
         if wahl:

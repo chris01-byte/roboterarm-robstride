@@ -31,6 +31,7 @@ MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem
 # So weit vor der Kante beginnt der Arm eine freie Fahrt, 1 cm mehr als MoveIts Hülle an den Fingern zu groß ist.
 GERADE, DAVOR = (np.radians(3.0), 0.02), 0.022
 BLICK = 2, 1                 # beim Umsehen seltener: Geht es zu einem Blick nicht, gibt es noch andere
+GRIFF = 3, 3                 # zu einem Griff auch: Ist es dort zu eng, nimmt er einen anderen oder sieht noch einmal hin
 
 
 def depth_of(msg):
@@ -77,8 +78,8 @@ class Looker:
 
         lift: how far the arm lifts the object at first, for example to weigh it, m. None: as far as it holds it afterwards.
         hint_error: how far off hint can be at most, m, if that is known, see messen.measure.
-        The planned steps are in found.plan (griffablauf.Outcome), nothing of them is driven yet. The scene then holds the
-        map of what the camera saw. The object itself is not part of it but stands there as body ziel. Without a grasp
+        The planned steps are in found.plan (griffablauf.Outcome), from the way to the pre-grasp on, for run(). Nothing of
+        them is driven yet. The scene then holds the map of what the camera saw. The object itself is not part of it but stands there as body ziel. Without a grasp
         found.grund says why, and found.meldung what to tell the person.
 
         The map holds as long as the robot stands still and nobody moves anything. For another grasp after a drive it starts
@@ -96,12 +97,22 @@ class Looker:
             self.planer.add([found.ziel])
             grasps = [(g if lift is None else replace(g, lift=(*g.position[:2], g.position[2] + lift), hold=g.lift),
                        joints[erreichbar.HERAN]) for g, joints in found.wahl]
-            center = found.messung.center[:2]
-            out = griffablauf.plan_grasp(self.planer, 'ziel', center, found.wahl[0][0].position[2], self.planer.start(self.joints),
-                                         body=found.ziel, grasps=grasps, check=self.enough_room)
+            center, start, free = found.messung.center[:2], self.planer.start(self.joints), []
+
+            def check(step, result):
+                """Also: Is there a way to the pre-grasp that keeps margin? Better to know before the arm has chosen."""
+                if not self.enough_room(step, result):
+                    return False
+                if step == 'Vorgriff':
+                    free[:] = self.plan(result.end, start, extra=[found.ziel], tries=GRIFF)
+                    return free[0].ok and free[1] is None
+                return True
+            out = griffablauf.plan_grasp(self.planer, 'ziel', center, found.wahl[0][0].position[2], start,
+                                         body=found.ziel, grasps=grasps, check=check)
             if not out.ok:
                 self.planer.remove(['ziel'])
                 return None
+            out.steps[0] = 'Vorgriff', free[0]
             found.halten = out.grasp.hold or out.grasp.lift
             return out
         found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error)
@@ -249,9 +260,9 @@ class Looker:
                         skip=self.skip | set(skip), attached=attached)
 
     def enough_room(self, step, result, margin=ABSTAND, attached=()):
-        """check for plan_grasp: Does the arm keep margin from table and robot body, start and end included?
+        """For plan_grasp: Does the arm keep margin from table and robot body, start and end included?
 
-        Of the way to the pre-grasp only its end counts, because drive() plans that way itself. To the map it only has to
+        Of the way to the pre-grasp only its end counts, because umsehen() plans that way again, with margin. To the map it only has to
         stay out of every blocked cell: umsehen.py looked for the grasp with margin, more to what it saw than to what it
         did not see, and MoveIt's angles differ by a hair, which can put a point into the next cell.
         """

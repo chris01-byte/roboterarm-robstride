@@ -252,11 +252,15 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
     mit_karte.gestellt = []
     mit_karte.planer.add = lambda bodies: (mit_karte.gestellt.extend(bodies), mit_karte.bekommen.append([b.name for b in bodies]))
     fund = SimpleNamespace(karte=neu, fuer_moveit=fuer_moveit, ziel=DOSE, wahl=[(g, winkel)], messung=SimpleNamespace(center=np.array([0.4, 0.0, -0.26])))
-    versucht = []
+    versucht, weg = [], bahn(FREI)
 
     def plan_grasp(planer, name, center, hoehe, start, check=None, body=None, grasps=None):
-        versucht.append((name, hoehe, check, body, grasps))
-        return SimpleNamespace(ok=geplant, grasp=grasps[0][0])          # mit dem Weg weiter nach oben, siehe hold
+        versucht.append((name, hoehe, body, grasps))
+        # Der Weg zum Vorgriff wird gleich mit Abstand geplant. Ist es dort überall zu eng, taugt dieser Griff nicht.
+        mit_karte.bahnen = [bahn(NAH), weg] if geplant else [bahn(NAH)] * sum(ablauf.GRIFF)
+        assert check('Anfahrt', bahn(FREI)) and check('Vorgriff', bahn(FREI)) is geplant and not mit_karte.bahnen
+        assert mit_karte.gefragt[-1 if geplant else -6] == ['luft_tisch', 'luft_karte', 'luft_ziel']
+        return SimpleNamespace(ok=geplant, grasp=grasps[0][0], steps=[('Vorgriff', None), ('Anfahrt', 'gerade')])
 
     def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen, daneben):
         assert all(b.name != 'karte' for b in scene.obstacles) and (ort, art, daneben) == ((0.4, 0.0), 'dose', 0.02)
@@ -270,11 +274,12 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
     assert mit_karte.umsehen((0.4, 0.0), 'dose', 0.03, 0.02) is fund and bool(fund.plan) is geplant
     assert mit_karte.world.scene.obstacles[-1] is neu and ['ziel'] in mit_karte.bekommen
     assert [b for b in mit_karte.gestellt if b.name == 'karte'][-1] is fuer_moveit      # geprüft wird mit der anderen
-    (name, hoehe, check, body, [(erster, dort)]), = versucht
-    assert (name, hoehe, check, body) == ('ziel', -0.2, mit_karte.enough_room, DOSE) and dort is winkel[erreichbar.HERAN]
+    (name, hoehe, body, [(erster, dort)]), = versucht
+    assert (name, hoehe, body) == ('ziel', -0.2, DOSE) and dort is winkel[erreichbar.HERAN]
     assert erster.lift == pytest.approx((*g.position[:2], -0.17)) and erster.hold == g.lift      # zum Wiegen erst 3 cm
     if geplant:
         assert fund.halten == g.lift and 'ziel' not in mit_karte.entfernt
+        assert fund.plan.steps == [('Vorgriff', weg), ('Anfahrt', 'gerade')]
     else:
         assert mit_karte.entfernt == ['ziel']
 

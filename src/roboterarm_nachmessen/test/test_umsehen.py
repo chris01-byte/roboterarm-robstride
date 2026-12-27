@@ -27,7 +27,8 @@ def vor(welt, hoehe, tief=0.12, seitlich=-0.05, wahr=None):
     return scene, np.array([abstand + tief, seitlich])
 
 
-def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda q: True, wahr=None, daneben=None):
+def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda q: True, wahr=None, daneben=None,
+                planen=lambda fund: True):
     """Umsehen in einer künstlichen Welt. Gibt den Fund zurück und wo der Arm überall war."""
     world, war, rng = welt.world, [], np.random.default_rng(3)
     wahr = wahr or scene
@@ -45,7 +46,8 @@ def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda 
         lage = world.arm.camera(war[-1])
         bild = tiefe.render(leiser, lage, fest + dinge, rng=rng, gripper=world.gripper_depth())
         return lage, bild, 4, world.gripper_filter(world.arm.link6(war[-1]))
-    fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen, daneben=daneben)
+    fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen, planen,
+                             daneben=daneben)
     return fund, war
 
 
@@ -379,6 +381,23 @@ def test_he_remembers_where_a_look_showed_nothing(welt, monkeypatch):
     monkeypatch.setattr(umsehen.Wege, 'moegliche', merken)
     fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
     assert not fund.wahl and gemerkt[0] == 0.0 and gemerkt[-1] > 0.5, (fund.unbekannt, gemerkt)
+
+
+def test_if_moveit_finds_no_way_he_looks_again_and_asks_again(welt):
+    """Nach einem Blick war es für die Bahn zum Vorgriff zu eng. Mit dem nächsten kennt er mehr freien Raum."""
+    scene, ort = vor(welt, 0.75)
+    gefragt = []
+
+    def erst_beim_zweiten_mal(fund):
+        gefragt.append((fund.blicke, fund.wahl[0][0]))
+        return len({blicke for blicke, _ in gefragt}) > 1
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], planen=erst_beim_zweiten_mal)
+    assert fund.wahl and fund.plan and fund.blicke == gefragt[0][0] + 1 == len(war)
+    gefragt.clear()
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], planen=lambda fund: gefragt.extend(g for g, _ in fund.wahl))
+    assert not fund.wahl and fund.grund == 'kein Weg zum Griff' and fund.meldung == griffmeldung.ZUGESTELLT
+    oft = [sum(g is h for h in gefragt) for g in gefragt]
+    assert max(oft) == 2, 'denselben Griff lehnt MoveIt höchstens zweimal ab'
 
 
 def test_a_half_seen_object_is_looked_for_where_it_was_seen(welt, monkeypatch):
