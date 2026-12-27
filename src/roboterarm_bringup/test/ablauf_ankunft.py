@@ -464,9 +464,10 @@ def main():
                 print(kopf, flush=True)
                 # In der Physik steht die Fläche gerade. Gemeldet wird sie mit denselben Fehlern, nur ohne die Drehung.
                 sensor.werte = [a['kante'] + a['gemessen'][0] - a['wahr'][0], a['gemessen'][1] - a['wahr'][1], a['gemessen'][2]]
+                c.fremdes = list(map(umgebung.koerper, dinge))
                 if dinge:                                       # rechnet einige Sekunden, danach muss die Uhr erst aufholen
                     gerade = als_flaeche((a['kante'], 0.0, a['tisch'])).in_szene(ausgang, reserve=0.0)
-                    entry['moeglich'] = moeglich(looker, gerade, map(umgebung.koerper, dinge), art, a['steht'], gier)
+                    entry['moeglich'] = moeglich(looker, gerade, c.fremdes, art, a['steht'], gier)
                 looker.use(leser.messen(looker.spin_wall).in_szene(ausgang))
                 result = ein_griff(c, looker, planer, world, art, *a['steht'], gier, np.array(a['gemeldet']), entry, genau=a.get('genau'))
                 entry['bestanden'] = result is True and not entry['gruende'] and not entry['stoesse']

@@ -1,4 +1,5 @@
 """Zugang zu MoveIt, ohne laufendes MoveIt: Was steht in der Anfrage? Braucht die ROS-Nachrichten."""
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -19,6 +20,8 @@ def ohne_moveit(monkeypatch):
     """Planer, der jede Anfrage ablehnt. anfragen: was MoveIt bekommen hätte, szenen: Änderungen der Szene selbst."""
     p = object.__new__(planer.Planer)
     p.node, p.limits, p.anfragen, p.szenen = None, (np.full(6, -3.0), np.full(6, 3.0)), [], []
+    p._reported, p.free, p.gesagt = None, False, []             # gesagt: was der Wächter über den Weg hört
+    p._way = SimpleNamespace(publish=lambda m: p.gesagt.append(json.loads(m.data)))
     p.action = SimpleNamespace(send_goal_async=lambda goal: p.anfragen.append(goal) or SimpleNamespace(
         accepted=True, get_result_async=lambda: SimpleNamespace(result=SimpleNamespace(
             error_code=SimpleNamespace(val=MoveItErrorCodes.FAILURE), planned_trajectory=None, planning_time=0.0))))
@@ -235,6 +238,69 @@ def test_auf_der_geraden_bleibt_der_vorhalt_bis_zum_ende(haengt, monkeypatch):
     assert haengt.start([0.4] * 6) == pytest.approx([0.4] * 6), 'die nächste Bahn beginnt am geplanten Ende'
     assert haengt.drive_back(gerade)                                    # und genauso zurück
     assert [p.positions[0] for p in haengt.auftraege[-1].trajectory.points] == pytest.approx([0.42, 0.37, 0.32])
+
+
+# ---- announce: Der Wächter hört vor jeder Fahrt, wo Luft ist (contracts/frei.md) ---------------------------------------
+
+@pytest.fixture
+def faehrt(haengt, monkeypatch):
+    """haengt, der auch geplante Bahnen fährt."""
+    fertig = SimpleNamespace(result=SimpleNamespace(error_code=SimpleNamespace(val=MoveItErrorCodes.SUCCESS)))
+    haengt.executor = SimpleNamespace(wait_for_server=lambda timeout_sec: True, send_goal_async=lambda goal: haengt.auftraege.append(
+        goal) or SimpleNamespace(accepted=True, get_result_async=lambda: fertig))
+    monkeypatch.setattr(planer.ExecuteTrajectory, 'Goal', lambda trajectory: trajectory)
+    return haengt
+
+
+def test_vor_jeder_fahrt_hoert_der_waechter_wo_luft_ist(faehrt):
+    leer = {'weg': [], 'frei_ab': 0}
+    faehrt.execute(bahn(0.3, 0.5, 0.8))
+    assert faehrt.gesagt == [leer] and not faehrt.free, 'ohne Angabe arbeitet der Arm'
+    faehrt.execute(bahn(0.3, 0.5, 0.8), free_from=1)
+    assert faehrt.gesagt[-1] == {'weg': [[0.3] * 6, [0.5] * 6, [0.8] * 6], 'frei_ab': 1} and faehrt.free
+    faehrt.soll = [0.32] * 6
+    faehrt.execute(bahn(0.3, 0.5, 0.8), free_from=0)
+    assert faehrt.gesagt[-1]['weg'][0] == pytest.approx([0.32] * 6), 'angesagt werden die Sollwerte, nicht wo der Arm hängt'
+    faehrt.soll = [0.8] * 6
+    faehrt.drive_back(bahn(0.3, 0.8), free_from=0)
+    assert [q[0] for q in faehrt.gesagt[-1]['weg']] == [0.8, 0.3] and faehrt.free
+    faehrt.drive_back(bahn(0.3, 0.8))
+    assert faehrt.gesagt[-1] == leer and not faehrt.free
+
+
+def test_nachgestellt_bleibt_er_was_er_war(haengt):
+    assert haengt.trim(haengt.q, haengt.ist) == '' and haengt.gesagt == [{'weg': [], 'frei_ab': 0}]
+    haengt.free = True
+    assert haengt.trim(haengt.q, haengt.ist) == ''
+    assert [q[0] for q in haengt.gesagt[-1]['weg']] == pytest.approx([0.3, 0.32]) and haengt.free
+
+
+@pytest.mark.parametrize('hoert', [True, False])
+def test_solange_der_waechter_noch_frei_meldet_beginnt_keine_arbeit(faehrt, monkeypatch, hoert):
+    """Fiele der Rechner genau dann aus, ließe die Platine einem drückenden Arm den Strom."""
+    import rclpy
+    zeit = [0.0]
+    monkeypatch.setattr(planer, 'time', SimpleNamespace(time=lambda: zeit[0]))
+
+    def spin_once(node, timeout_sec):
+        zeit[0] += timeout_sec
+        if hoert and zeit[0] > 0.1:
+            faehrt._reported = False
+    monkeypatch.setattr(rclpy, 'spin_once', spin_once)
+    faehrt._reported = True
+    assert faehrt.execute(bahn(0.3, 0.5), free_from=0) == MoveItErrorCodes.SUCCESS and zeit == [0.0], 'frei bleibt frei, da wartet er nicht'
+    assert (faehrt.execute(bahn(0.3, 0.5)) == MoveItErrorCodes.SUCCESS) == hoert and len(faehrt.auftraege) == 1 + hoert
+    assert faehrt.drive_back(bahn(0.0, 0.3)) == hoert and len(faehrt.auftraege) == 1 + 2 * hoert
+    assert faehrt.pose((0.4, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0), execute=True).ok is False and len(faehrt.anfragen) == hoert
+
+
+@pytest.mark.parametrize('luft, hin, zurueck', [(None, None, None), ([True] * 4, 0, 0), ([True, True, True, False], None, 1),
+                                                ([False, True, True, True], 1, None), ([True, False, True, True], 2, 3), ([True] * 3, None, None)])
+def test_frei_ist_der_letzte_teil_des_wegs_in_beide_richtungen(luft, hin, zurueck):
+    """luft: je Punkt, ob von ihm bis zum nächsten überall Luft ist."""
+    weg = bahn(0.0, 0.1, 0.2, 0.3)
+    weg.clear = luft
+    assert (weg.free_from(), weg.free_from(back=True)) == (hin, zurueck)
 
 
 def test_wer_schon_da_ist_rueckt_sanft_ein(haengt):

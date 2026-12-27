@@ -20,8 +20,12 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     false, darf auch ein Programm rufen: Ein gehobener Arm wird zuerst langsam abgesenkt, das dauert bis
                     etwa 10 s, dann gehen die Motoren aus. Dafür braucht es weder Treiber noch controller_manager. Liegt
                     der Arm vorher irgendwo auf, bleiben sie an und bremsen, und der Dienst meldet einen Fehlschlag.
+  arm/frei          Thema std_msgs/Bool, zehnmal in der Sekunde und bei jedem Wechsel, für die Stromplatine: Dürfen die
+                    Motoren weiter halten, wenn jetzt der ganze Rechner ausfällt (contracts/frei.md)?
+  arm/freier_weg    Thema std_msgs/String, JSON, gehalten, von dem Programm, das den Arm fährt: weg, der Weg mit Luft rundherum
+                    als Liste von Gelenkwinkeln in rad, und frei_ab, ab welchem Punkt. Ein leerer Weg heißt: Der Arm arbeitet
   arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, liegt_auf,
-                    aufgehalten,
+                    aufgehalten, nicht_frei (warum arm/frei gerade falsch ist, sonst null),
                     fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment,
                     momentgrenzen, alter_ms
   /diagnostics      vom Treiber, einmal in der Sekunde: die Temperatur der Motoren
@@ -60,7 +64,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, Si
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool
 
 from . import joints, netz, protocol as p
@@ -74,6 +78,7 @@ from .waechter import (ANHALTEN, AUS, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT,
 WANDUHR = [Parameter('use_sim_time', Parameter.Type.BOOL, False)]
 
 TAKT = 0.01             # so oft schickt der Wächter Sollwerte, solange er selbst hält oder absenkt, s
+FREI_ALLE = 0.1         # so oft kommt arm/frei auch ohne Wechsel, s. Schweigt es 0,5 s, gilt der Arm als nicht frei
 ABSENKEN_MAX = 40.0     # so lange wartet arm/freigeben mit false auf den Arm, s
 STUMM = 0.5             # antwortet ein Motor im Betrieb so lange nicht, brechen die Fahrten ab, s
 TREIBER = 'robstride_driver/'
@@ -154,23 +159,28 @@ class Weiterleitung(Node):
 
 
 class Lauscher(Node):
-    """Welche Motoren antworten noch? Dieser Knoten läuft in keinem Executor: Jede Rückmeldung einzeln abzuholen kostet zu
-    viel Rechenzeit, die letzten paar anzusehen fast keine."""
+    """Welche Motoren antworten noch, und was melden sie? Dieser Knoten läuft in keinem Executor: Jede Rückmeldung einzeln
+    abzuholen kostet zu viel Rechenzeit, die letzten paar anzusehen fast keine."""
 
-    def __init__(self, motoren):
+    def __init__(self, gelenke):
         super().__init__('arm_waechter_lauscher', parameter_overrides=WANDUHR)
         self.declare_parameter('vom_bus', 'from_can_bus')
-        self.abo = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, lambda _: None, 2 * len(motoren))
-        self.zuletzt = dict.fromkeys(motoren, time.monotonic())
+        self.gelenke = {j.can_id: j for j in gelenke}
+        self.abo = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, lambda _: None, 2 * len(gelenke))
+        self.zuletzt = dict.fromkeys(self.gelenke, time.monotonic())
+        self.gesehen = {}                                    # {Motor: (Zeit, Rückmeldung)}
 
     def schweigt(self):
-        """Motoren, von denen seit STUMM Sekunden nichts kam."""
+        """Motoren, von denen seit STUMM Sekunden nichts kam. Was die anderen meldeten, steht danach in gesehen."""
         now = time.monotonic()
         with self.abo.handle:
             while (neu := self.abo.handle.take_message(self.abo.msg_type, self.abo.raw)) is not None:
                 frame = from_msg(neu[0])
-                if frame is not None and frame.type == p.TYPE_FEEDBACK:
-                    self.zuletzt[frame.area & 0xFF] = now
+                j = self.gelenke.get(frame.area & 0xFF) if frame is not None and frame.type == p.TYPE_FEEDBACK else None
+                fb = p.decode_feedback(frame, j.profile) if j is not None else None
+                if fb:
+                    self.zuletzt[j.can_id] = now
+                    self.gesehen[j.can_id] = now, fb
         return [m for m in sorted(self.zuletzt) if now - self.zuletzt[m] > STUMM]
 
 
@@ -191,9 +201,13 @@ class WaechterNode(Node):
         self.hoert = False                                   # der Wächter selbst braucht gerade die Rückmeldungen
         self.gemeldet = (w.stufe, None)
         self.einzeln = threading.Lock()                      # eine Freigabe nach der anderen
-        self.lauscher = Lauscher([j.can_id for j in cfg.joints])
+        self.lauscher = Lauscher(cfg.joints)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.status = self.create_publisher(String, 'arm/waechter', latched)
+        self.nicht_frei = 'der Wächter startet gerade'
+        self.frei = self.create_publisher(Bool, 'arm/frei', 10)
+        self.create_subscription(String, 'arm/freier_weg', self.on_weg, latched,
+                                 callback_group=MutuallyExclusiveCallbackGroup())
         self.bus = self.create_publisher(CanFrame, self.get_parameter('zum_bus').value, 50)
         self.cm = self.create_client(SetHardwareComponentState, 'controller_manager/set_hardware_component_state',
                                      callback_group=MutuallyExclusiveCallbackGroup())
@@ -226,6 +240,7 @@ class WaechterNode(Node):
         schweigt = self.lauscher.schweigt()
         with self.lock:
             self.w.pruefen()
+            self.w.gesehen = dict(self.lauscher.gesehen)
             hoeren, jetzt = self.w.hoert_zu, (self.w.stufe, self.w.grund)
             vorher, self.w.schweigt = self.w.schweigt, schweigt if self.w.stufe == GEREGELT else []
         if self.w.schweigt:
@@ -307,13 +322,27 @@ class WaechterNode(Node):
                     if self.w.stufe == GEREGELT:             # sonst meldet er womöglich nur alte Werte
                         self.w.temperatur[j.can_id] = float(werte['temperature_c'])
 
+    def on_weg(self, msg):
+        with self.lock:
+            lesbar = self.w.weg.lesen(msg.data, len(self.cfg.joints))
+        if not lesbar:
+            self.get_logger().warning('arm/freier_weg ist nicht lesbar. Der Arm gilt als nicht frei.')
+
     def halteschleife(self):
-        """Läuft in einem eigenen Thread: was der Wächter selbst an die Motoren schickt."""
+        """Läuft in einem eigenen Thread: was der Wächter selbst an die Motoren schickt, und ob der Arm frei ist."""
+        gemeldet, zuletzt = None, 0.0
         while rclpy.ok():
             with self.lock:
-                rahmen = self.w.takt()
+                rahmen, warum = self.w.takt(), self.w.nicht_frei()
             if rahmen:
                 self.sende(rahmen)
+            now = time.monotonic()
+            if (warum is None) != gemeldet or now - zuletzt >= FREI_ALLE:
+                self.frei.publish(Bool(data=warum is None))
+                gemeldet, zuletzt = warum is None, now
+            if warum != self.nicht_frei:
+                self.nicht_frei = warum
+                self.changed.set()
             time.sleep(TAKT)
 
     def frage_regler(self):
@@ -341,6 +370,7 @@ class WaechterNode(Node):
     def publish(self):
         with self.lock:
             z = self.w.zustand()
+        z['nicht_frei'] = self.nicht_frei
         z['alter_ms'] = round(max(self.weg.alter_ms, self.weg.alter_zuletzt), 2)   # Alter der Rahmen beim Wächter
         self.status.publish(String(data=json.dumps(z)))
         self.last_publish = time.monotonic()

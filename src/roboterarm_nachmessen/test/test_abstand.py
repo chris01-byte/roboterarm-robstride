@@ -13,26 +13,39 @@ pytest.importorskip('moveit_msgs')
 
 from roboterarm_nachmessen import ablauf, umsehen  # noqa: E402
 from roboterarm_planning import erreichbar, flaeche, griff, griffablauf, karte, szene  # noqa: E402
+from roboterarm_planning.planer import Result  # noqa: E402
 
 NAH, FREI = [[0.1] * 6, [0.5] * 6], [[0.2] * 6, [0.5] * 6]
 TISCH, BODEN = szene.Box('tisch', (0.5, 0.0, -0.4), (0.5, 1.2, 0.04)), szene.Box('boden', (0.0, 0.0, -1.0), (3.0, 3.0, 0.01))
 DOSE = szene.Cylinder('ziel', (0.4, 0.0, -0.3), 0.03, 0.1)
 
 
+class Bahn(Result):
+    positions = end = ok = duration = None
+
+
 def bahn(positionen, ok=True):
-    return SimpleNamespace(ok=ok, positions=positionen, end=positionen[-1], pipeline='ompl', duration=1.0)
+    out = Bahn(None, pipeline='ompl')
+    out.ok, out.positions, out.end, out.duration = ok, positionen, positionen[-1], 1.0
+    return out
 
 
 @pytest.fixture
 def looker(monkeypatch):
     """Looker ohne ROS. bahnen: was die Planung der Reihe nach liefert. gefragt: die zusätzlichen Körper je Planung.
-    pilz: ob Pilz dabei gefragt wurde. gefahren: was der Arm wirklich fuhr. beginn: wo der Arm steht, None: wie er meldet."""
-    monkeypatch.setattr(ablauf, 'too_near', lambda *a, **k: ('arm_link6', 'tisch', 0.003) if a[3] is NAH else None)
+    pilz: ob Pilz dabei gefragt wurde. gefahren: was der Arm wirklich fuhr. beginn: wo der Arm steht, None: wie er meldet.
+    luft: ab welchem Punkt der Arm auf jeder Fahrt frei war. eng: {Punkt: so nah kommt jede Bahn dort dem Tisch, m}."""
+    def along(g, s, j, positionen, margin, **k):
+        def nah(i):
+            return {('arm_link6', 'tisch'): out.eng[i]} if i in out.eng else {}
+        dazwischen = {('arm_link6', 'tisch'): 0.003} if positionen is NAH else {}
+        return [(0, positionen[0], nah(0)), (0, None, dazwischen), *((i, positionen[i], nah(i)) for i in range(1, len(positionen)))]
+    monkeypatch.setattr(ablauf, 'along', along)
     monkeypatch.setattr(ablauf, 'check_path', lambda *a, **k: None)
     monkeypatch.setattr(ablauf, 'clearances', lambda g, s, j, q, margin, **k: {('arm_link6', 'tisch'): 0.003} if q is NAH[0] else {})
     welt = SimpleNamespace(geometry=None, scene=SimpleNamespace(obstacles=[TISCH, BODEN]))
     out = ablauf.Looker(SimpleNamespace(create_subscription=lambda *a: None), None, welt)
-    out.joints, out.bahnen, out.gefragt, out.pilz, out.gefahren, out.beginn = [0.0] * 6, [], [], [], [], None
+    out.joints, out.bahnen, out.gefragt, out.pilz, out.gefahren, out.beginn, out.luft, out.eng = [0.0] * 6, [], [], [], [], None, [], {}
 
     def joints(_q, start=None, extra=(), pilz=True):
         out.gefragt.append([b.name for b in extra])
@@ -40,9 +53,53 @@ def looker(monkeypatch):
         geplant = out.bahnen.pop(0)
         out.beginn = geplant.positions[0]
         return geplant, None
-    out.planer = SimpleNamespace(start=lambda q: q if out.beginn is None else out.beginn, joints=joints,
-                                 execute=lambda r: out.gefahren.append(r) or 1)
+    out.planer = SimpleNamespace(start=lambda q: q if out.beginn is None else out.beginn, joints=joints, reference=lambda: None,
+                                 execute=lambda r, free_from: out.luft.append(free_from) or out.gefahren.append(r) or 1)
     return out
+
+
+@pytest.mark.parametrize('eng, ab', [({}, 0), ({0: 0.004}, 1), ({0: 0.004, 1: 0.004}, 2), ({2: 0.004}, None), ({0: 0.015, 2: 0.015}, 0)])
+def test_frei_ist_der_arm_ab_dort_wo_er_bis_zum_ende_einen_zentimeter_luft_hat(looker, eng, ab):
+    """Der Wächter meldet ihn dort als frei (contracts/frei.md). Endet er zu nah an etwas, ist er es nirgends."""
+    looker.eng, looker.bahnen = eng, [bahn([[0.2] * 6, [0.3] * 6, [0.5] * 6])]
+    assert looker.drive([0.5] * 6, margin=0.02)[0] and looker.luft == [ab]
+
+
+def test_eine_bahn_die_niemand_auf_luft_geprueft_hat_ist_arbeit(looker):
+    looker.beginn = FREI[0]
+    assert looker.run(bahn(FREI))[0] and looker.luft == [None]
+    looker.bahnen = [bahn(FREI), bahn(FREI)]
+    assert looker.drive([0.5] * 6, margin=0.0)[0] and looker.drive([0.5] * 6, margin=0.005)[0]
+    assert looker.luft[1:] == [None, None], 'weniger als ein Zentimeter reicht nicht'
+
+
+@pytest.mark.parametrize('zur_karte, davon_gesehen, zum_tisch, frei', [
+    (None, None, None, True), (None, None, 0.004, False), (0.006, None, None, True), (0.006, 0.006, None, False), (0.001, None, None, False)])
+def test_neben_ungesehenem_ist_der_arm_frei_neben_gesehenem_erst_mit_einem_zentimeter(looker, monkeypatch, zur_karte, davon_gesehen,
+                                                                                    zum_tisch, frei):
+    """In der Karte gilt beides als belegt. Nur aus dem, was niemand gesehen hat, muss er bloß draußen bleiben."""
+    gesehenes = SimpleNamespace(name='karte')
+    voll = SimpleNamespace(name='karte', nur_belegtes=lambda: gesehenes)
+    looker.world.scene = replace(szene.load(), obstacles=(TISCH, voll))
+
+    def clearances(geometry, scene, joints, q, bis, attached=()):
+        assert scene.obstacles == (gesehenes,) and bis == ablauf.ABSTAND and attached == ('Dose',)
+        return {} if davon_gesehen is None else {('arm_link6', 'karte'): davon_gesehen}
+    monkeypatch.setattr(ablauf, 'clearances', clearances)
+    nah = {('arm_link6', name): d for name, d in (('karte', zur_karte), ('tisch', zum_tisch)) if d is not None}
+    assert looker.air([0.1] * 6, nah, ('Dose',)) == frei
+
+
+def test_wo_der_arm_still_steht_ist_er_nur_mit_luft_frei(looker):
+    gesagt = []
+    looker.planer.announce = lambda punkte=(): gesagt.append(punkte) or True
+    looker.joints = NAH[0]
+    assert not looker.frei_hier() and gesagt == []
+    looker.joints = FREI[0]
+    assert looker.frei_hier() and gesagt == [[FREI[0]]]
+    looker.planer.reference = lambda: [0.21] * 6
+    assert looker.frei_hier() and gesagt[-1] == [[0.21] * 6], 'dorthin zeigen die Motoren, der Arm hängt ein wenig darunter'
+    assert looker.arbeitet() and gesagt[-1] == ()
 
 
 def test_geplant_wird_mit_dickerem_tisch_und_gegenstand(looker):
@@ -337,7 +394,7 @@ def test_nachgestellt_wird_um_so_viel_wie_der_arm_haengt(looker):
 
 def test_zurueck_geht_es_nur_die_letzte_bahn_und_nur_einmal(looker):
     zurueck = []
-    looker.planer.drive_back = lambda result: zurueck.append(result) or True
+    looker.planer.drive_back = lambda result, free_from: zurueck.append(result) or looker.luft.append(free_from) or True
     assert not looker.drive_back()[0]
     looker.bahnen = [bahn(FREI)]
     assert looker.drive([0.5] * 6)[0]

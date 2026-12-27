@@ -41,7 +41,7 @@ from pathlib import Path
 
 import numpy as np
 import rclpy
-from ablauf_greifen import LATCHED, RUHE, Check, bereit_machen, finish, one_round, richtig_gemeldet
+from ablauf_greifen import LATCHED, RUHE, Check, bereit_machen, finish, koerper, one_round, richtig_gemeldet
 from std_msgs.msg import String
 from std_srvs.srv import SetBool
 
@@ -106,6 +106,8 @@ def ein_griff(c, looker, planer, world, art, x, y, gier, melde, entry, fault=Non
         if fault != 'nothalt':                                  # danach gibt nur eine Person wieder frei
             finish(c, looker, planer, scene, (x, y, art, gier), ctx)
     looker.spin(0.3)
+    if fault != 'nothalt':
+        entry['frei_anteil'], entry['frei_mm'] = c.frei_nachrechnen(looker, koerper(world, c, art))
     entry.update(gruende=list(c.fehler), stoesse=neue_stoesse(stoesse, c.stoesse),
                  dauer_s=round(time.monotonic() - beginn, 1))
     c.failed = zaehler

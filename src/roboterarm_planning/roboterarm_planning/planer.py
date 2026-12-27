@@ -2,8 +2,11 @@
 
 Every call only plans unless execute=True is given. Executing still needs the
 hardware and the trajectory controller released by a person beforehand.
+Before anything moves, the guard of the motors hears whether the arm keeps
+clearance on the way (announce, contracts/frei.md).
 """
 import copy
+import json
 import math
 import time
 import xml.etree.ElementTree as ET
@@ -20,8 +23,10 @@ from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, Bou
 from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionFK, GetPositionIK
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
+from std_msgs.msg import Bool, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from . import szene
@@ -42,6 +47,7 @@ SAME_POINT = 0.01           # so nah muss der Sollwert am Ende einer Bahn stehen
 SAG = 0.06                  # rad, weiter hängt kein Gelenk neben seinem Sollwert (allowed_start_tolerance in moveit_controllers.yaml)
 TRIM_SPEED = 0.1            # rad/s, höchstens so schnell verschiebt trim den Sollwert
 PEAK = 1.875                # so viel schneller als im Mittel ist eine ruckfreie Bewegung aus der Ruhe in ihrer Mitte
+FREIER_WEG, ARM_FREI = 'arm/freier_weg', 'arm/frei'     # an den Wächter und von ihm, contracts/frei.md
 OMPL = 'ompl'
 ERRORS = {v: k for k, v in vars(MoveItErrorCodes).items() if k.isupper() and isinstance(v, int)}
 
@@ -137,6 +143,16 @@ class Result:
         self.seconds = seconds
         self.pipeline = pipeline
         self.planner = planner
+        self.clear = None               # for every waypoint: clearance all around up to the next one? None: nobody has looked
+
+    def free_from(self, back=False):
+        """Number of the waypoint from which on the arm has clearance to the end, None: not even there. back: driven backwards."""
+        if not self.clear or len(self.clear) != len(self.positions):
+            return None
+        clear = self.clear[::-1] if back else self.clear
+        blocked = [i for i, ok in enumerate(clear) if not ok]
+        first = blocked[-1] + 1 if blocked else 0
+        return first if first < len(clear) else None
 
     @property
     def ok(self):
@@ -186,6 +202,29 @@ class Planer:
         self._trimmed = None                            # (set point, where the arm stands with it) after trim() and lines
         node.create_subscription(JointTrajectoryControllerState, 'arm_controller/controller_state',
                                  self._on_controller, 10)
+        self._reported = None                           # the guard's last word on arm/frei, None: no guard is running
+        self.free = False                               # had the arm clearance where the path announced last ended?
+        self._way = node.create_publisher(String, FREIER_WEG, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        node.create_subscription(Bool, ARM_FREI, lambda m: setattr(self, '_reported', m.data), 10)
+
+    def announce(self, points=(), free_from=0):
+        """Tell the guard of the motors through which set points the arm is about to go, and from which on it has clearance.
+
+        On such a path, and only there, it reports the arm as free: If the computer fails, the power board then lets the motors
+        hold (contracts/frei.md). Without points the arm is about to work, and nothing may move before the guard says so
+        too: True once it does, or if there is no guard.
+        """
+        self.free = len(points) > 0
+        self._way.publish(String(data=json.dumps({'weg': [[round(float(v), 5) for v in p] for p in points],
+                                                  'frei_ab': int(free_from)})))
+        end = time.time() + 1.0
+        while not self.free and self._reported and time.time() < end:
+            import rclpy
+            rclpy.spin_once(self.node, timeout_sec=0.02)
+        return self.free or not self._reported
+
+    def _announce_path(self, path, free_from):
+        return self.announce() if free_from is None else self.announce([p.positions for p in path.points], free_from)
 
     def _now(self):
         """Time of the node in s: simulation time in lockstep, else wall clock."""
@@ -425,6 +464,8 @@ class Planer:
     def plan(self, goal, start=None, pipeline=PILZ, planner='PTP', execute=False, seconds=5.0, scaling=JOINT_SCALING,
              extra=()):
         """extra: bodies that are in the way for this one plan only. They never enter the scene itself."""
+        if execute and not self.announce():
+            return Result(-1, pipeline=pipeline, planner=planner)
         g = MoveGroup.Goal()
         r = g.request
         r.group_name = GROUP
@@ -449,15 +490,18 @@ class Planer:
         res = result.result
         return Result(res.error_code.val, res.planned_trajectory, res.planning_time, pipeline, planner)
 
-    def execute(self, result, timeout=120.0):
+    def execute(self, result, timeout=120.0, free_from=None):
         """Drive exactly this planned trajectory. Returns the MoveIt error code.
 
+        free_from: Result.free_from(), if clearance was checked. None: On this path the arm works.
         Planned is where the arm goes. If the set point is ahead of it after trim(), it runs into the path on the way. Only
         along a straight line it stays ahead: Those are short and close to things, and the arm sags the same all along them.
         """
         if not self.executor.wait_for_server(timeout_sec=10.0):
             return MoveItErrorCodes.FAILURE
         path = self._from_set_point(result.trajectory.joint_trajectory, result.planner == LINE)
+        if not self._announce_path(path, free_from):
+            return MoveItErrorCodes.FAILURE
         goal = ExecuteTrajectory.Goal(trajectory=result.trajectory if path is result.trajectory.joint_trajectory else
                                       RobotTrajectory(joint_trajectory=path))
         handle = self._spin(self.executor.send_goal_async(goal), 10.0)
@@ -479,7 +523,7 @@ class Planer:
             self._trimmed = list(led.points[-1].positions), list(path.points[-1].positions)
         return led
 
-    def drive_back(self, result, timeout=120.0):
+    def drive_back(self, result, timeout=120.0, free_from=None):
         """Drive the path just driven back to its start, straight through the trajectory controller. True once it is there.
 
         For a load the arm cannot lift: It then stands up to 7 degrees beside its set point, and MoveIt refuses every
@@ -490,7 +534,7 @@ class Planer:
         if here is None or not result.ok or np.abs(np.subtract(self.start(here), result.end)).max() > SAME_POINT:
             return False
         back = reversed_trajectory(result.trajectory.joint_trajectory)
-        return self._follow(self._from_set_point(back, result.planner == LINE), timeout)
+        return self._follow(self._from_set_point(back, result.planner == LINE), timeout, free_from)
 
     def trim(self, q, measured, timeout=30.0):
         """Under its load the arm hangs below its set point. Move that up by as much, so that the arm itself stands in q.
@@ -507,14 +551,14 @@ class Planer:
         if not beside <= SAG:                                       # also if the arm reports no angles (NaN)
             return f'der Arm steht {math.degrees(beside):.1f}° neben seinem Sollwert, das ist kein Durchhang mehr'
         goal = np.clip(here + q - measured, *self.limits)
-        if not self._follow(straight(here, goal), timeout):
+        if not self._follow(straight(here, goal), timeout, 0 if self.free else None):       # the arm only comes nearer to q
             return 'der Bahnregler hat es nicht gefahren'
         self._trimmed = list(goal), list(q)
         return ''
 
-    def _follow(self, path, timeout):
+    def _follow(self, path, timeout, free_from=None):
         """Send a path straight to the trajectory controller. True once it is there."""
-        if not self.controller.wait_for_server(timeout_sec=10.0):
+        if not self.controller.wait_for_server(timeout_sec=10.0) or not self._announce_path(path, free_from):
             return False
         goal = FollowJointTrajectory.Goal(trajectory=path)
         handle = self._spin(self.controller.send_goal_async(goal), 10.0)

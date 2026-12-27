@@ -29,6 +29,9 @@ Stufen:
 
 Vor jeder Freigabe schreibt er jedem Motor Momentgrenze und Überwachung und liest beides zurück. Fehlt eine Bestätigung,
 gibt er nicht frei. Außerdem prüft er, ob die Winkel der Motoren glaubwürdig sind (winkel_einwand).
+
+Laufend beantwortet er noch eine Frage, für die Stromplatine: Darf der Arm Strom behalten, wenn der ganze Rechner ausfällt
+(nicht_frei, frei.py)?
 """
 import math
 import time
@@ -36,6 +39,7 @@ from dataclasses import dataclass
 
 from . import protocol as p
 from .absenken import Absenken
+from .frei import FreierWeg
 
 UNKLAR, AUS, FREI, GEREGELT, PAUSE, HAELT, SENKT = 'unklar', 'aus', 'frei', 'geregelt', 'pause', 'haelt', 'senkt'
 OHNE_KRAFT = (AUS, FREI)    # In jeder anderen Stufe könnte ein Motor den Arm gerade halten
@@ -45,6 +49,10 @@ AKTUELL = 0.5               # so alt darf eine Rückmeldung sein, die noch etwas
 ANHALTEN = 1.0              # so lange wiederholt er am Ende den Halt, bis jeder Motor ihn bestätigt, s
 BUS_WEG = 3.0               # antwortet beim Absenken so lange niemand, hält der Wächter dort, s. Sonst senkte sich der Arm
                             # unerwartet weiter, wenn viel später jemand das Kabel wieder einsteckt
+DRUECKT = 0.9               # ab diesem Teil seiner Momentgrenze drückt ein Motor gegen etwas. Trägt der Arm 0,85 kg, braucht J4
+                            # am meisten, 77 % (gerechnet am Armmodell, 27.12.2026)
+DURCHHANG = 0.06            # so weit springt der Sollwert höchstens, wenn der Bahnregler einen gehaltenen Arm übernimmt, rad:
+                            # Er beginnt dort, wo der Arm hängt, nicht dort, wohin die Motoren zeigten (planer.SAG)
 
 @dataclass(frozen=True)
 class Sperre:
@@ -150,6 +158,9 @@ class Waechter:
         self.lage = {}                          # {Motor: (Zeit, Rückmeldung)}, nur solange er zuhört
         self.temperatur = {}                    # {Motor: °C}
         self.schweigt = []                      # Motoren, die im geregelten Betrieb nicht mehr antworten
+        self.gesehen = {}                       # {Motor: (Zeit, Rückmeldung)}, zehnmal in der Sekunde, auch im Betrieb
+        self.weg = FreierWeg()                  # hier ist rund um den Arm Luft
+        self._beginn = None                     # Der Bahnregler übernimmt gerade: (davor, Motoren mit neuem Sollwert)
         self.absenkung = None
         self._zuletzt = float('-inf')           # wann der letzte Sollwert durchging
         self._fenster_bis = None
@@ -183,6 +194,7 @@ class Waechter:
         if self.stufe in OHNE_KRAFT:
             self.stufe, self.grund = FREI, None
             self.soll.clear()
+            self.weg = FreierWeg()
         elif self.stufe == HAELT:
             self.uebergabe = True
 
@@ -256,13 +268,16 @@ class Waechter:
 
     def _sollwert(self, frame):
         haelt_lage = p.holds_position(frame)
-        if haelt_lage and self._regler_da and self.wartet_auf_regler:
+        if haelt_lage and (self.stufe == PAUSE or self._regler_da and self.wartet_auf_regler):
+            self._beginn = (self.stufe, None if self.stufe == FREI or self.nicht_frei() else self._sollwinkel()), set()
             self.stufe, self.uebergabe, self._regler_da = GEREGELT, False, False
         if self.stufe in (GEREGELT, PAUSE):
             if not haelt_lage:
                 self._pausieren('Der Bahnregler ist aus.')
                 return []
             self.soll[frame.destination] = frame
+            if self._beginn is not None:
+                self._beginn[1].add(frame.destination)
             self._zuletzt = self.clock()
             self.stufe, self.grund = GEREGELT, None
             return [frame]
@@ -321,6 +336,7 @@ class Waechter:
             return True
         if self.stufe in OHNE_KRAFT or not self.soll:
             return False
+        self.weg.setzen([])                     # wohin er sinkt, hat niemand geprüft
         self.absenkung = Absenken(self.cfg.joints, self.soll, self._frisch(), self.cfg.lowering_speed)
         self.stufe, self.grund, self.uebergabe = SENKT, grund, False
         return True
@@ -362,6 +378,7 @@ class Waechter:
     def _aus(self, grund):
         self.stufe, self.grund, self.uebergabe, self._fenster_bis = AUS, grund, False, None
         self.soll.clear()
+        self.nicht_bestaetigt = []
 
     # ---- von den Motoren ---------------------------------------------------------------------------------------------
 
@@ -380,6 +397,49 @@ class Waechter:
     def _frisch(self):
         now = self.clock()
         return {m: (t, fb) for m, (t, fb) in self.lage.items() if now - t <= AKTUELL}
+
+    # ---- für die Stromplatine ----------------------------------------------------------------------------------------
+
+    def nicht_frei(self):
+        """Warum die Motoren ohne Strom sein müssten, sobald der Rechner ausfällt, als Text. None: Der Arm ist frei, sie dürfen
+        weiter halten (contracts/frei.md)."""
+        if self.stufe == FREI:
+            return None                         # in Run, aber ohne Moment: Er kann nicht drücken
+        if self.stufe == AUS:
+            return 'nicht jeder Motor hat bestätigt, dass er aus ist' if self.haelt_an or self.nicht_bestaetigt else None
+        if self.stufe == UNKLAR:
+            return 'der Wächter weiß noch nicht, ob die Motoren halten'
+        if self.stufe == SENKT:
+            return 'der Arm senkt sich ab, und niemand hat geprüft, was darunter ist'
+        zuletzt = {m: fb for m, (t, fb) in {**self.gesehen, **self._frisch()}.items() if self.clock() - t <= AKTUELL}
+        lose = [self.gelenke[m].name for m, fb in sorted(zuletzt.items()) if fb.mode != p.MODE_RUN]
+        if lose:
+            return f'{", ".join(lose)} hält nicht'
+        drueckt = [self.gelenke[m].name for m, fb in sorted(zuletzt.items())
+                   if abs(fb.torque) >= DRUECKT * self.gelenke[m].limit_torque]
+        if drueckt:
+            return f'{", ".join(drueckt)} drückt mit aller erlaubten Kraft'
+        if len(self.soll) < len(self.gelenke) or self._beginn is not None and len(self._beginn[1]) < len(self.gelenke):
+            return 'der Bahnregler übernimmt gerade'
+        q = self._sollwinkel()
+        if self._beginn is not None:
+            self._anfang(q, *self._beginn[0])
+        return None if self.weg.frei(q) else 'er arbeitet, oder niemand hat gesagt, dass um ihn herum Luft ist'
+
+    def _anfang(self, q, stufe, davor):
+        """Der Bahnregler hat übernommen und hält jetzt q. Hing der Arm eben noch lose, ist dort Luft, bis ein Programm etwas
+        anderes sagt. War ein gehaltener Arm frei, bleibt er es."""
+        self._beginn = None
+        if stufe == FREI:
+            if not self.weg.gesagt and all(abs(v) <= j.hang_tol for v, j in zip(q, self.cfg.joints) if j.hang_tol is not None):
+                self.weg.setzen([q])
+        elif davor is not None and self.weg.punkte and max(abs(a - b) for a, b in zip(q, davor)) <= DURCHHANG:
+            if not self.weg.frei(q):
+                self.weg.setzen([q])
+
+    def _sollwinkel(self):
+        """Wohin die Motoren gerade zeigen, rad je Gelenk."""
+        return [j.joint_position(p.decode_motion(self.soll[j.can_id], j.profile).position) for j in self.cfg.joints]
 
     def pruefen(self):
         """Etwa zehnmal in der Sekunde: Hält überhaupt noch jemand, und wird ein Motor zu heiß?"""

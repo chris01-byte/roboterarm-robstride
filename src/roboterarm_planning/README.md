@@ -17,7 +17,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/standplatz.py`, `config/standplatz.yaml` | Wie weit vor einer Fläche der Roboter stehen soll, je Höhe und Tiefe. Gerechnet mit `tools/greifraum/standplatz.py`. |
 | `roboterarm_planning/griff.py` | Griffstellungen für einen Gegenstand auf dem Tisch, ohne ROS. Für runde Gegenstände `candidates`, für eine gedrehte Schachtel `box_candidates`. |
 | `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene und misst ihre Abstände, ohne ROS. |
-| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. Mit `extra` stehen Körper nur für diese eine Planung im Weg. |
+| `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. Mit `extra` stehen Körper nur für diese eine Planung im Weg. Vor jeder Fahrt hört der Wächter, wo der Arm unterwegs Luft hat (`announce`, [Vertrag](../../contracts/frei.md)). |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
 | `roboterarm_planning/gewicht.py`, `config/gewicht.yaml` | Wiegt beim Anheben, was im Greifer ist: aus den Momenten der Gelenke, einmal ohne und einmal mit Gegenstand. Ohne ROS. |
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
@@ -27,7 +27,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `test/test_flaeche_lesen.py` | 12 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
 | `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
-| `test/test_planer.py` | Was in der Anfrage an MoveIt steht, und wie der Arm sich nach dem Durchhang einstellt. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
+| `test/test_planer.py` | Was in der Anfrage an MoveIt steht, wie der Arm sich nach dem Durchhang einstellt, und was der Wächter vor jeder Fahrt hört. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
 ## Szene und Körpermodell
 

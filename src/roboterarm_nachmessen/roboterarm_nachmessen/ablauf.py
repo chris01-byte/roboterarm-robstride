@@ -16,7 +16,7 @@ from sensor_msgs.msg import Image, JointState
 
 from roboterarm_planning import erreichbar, flaeche, gewicht, griff, griffablauf, karte, szene
 from roboterarm_planning.planer import SAME_POINT
-from roboterarm_planning.pruefung import check_path, clearances, too_near
+from roboterarm_planning.pruefung import along, check_path, clearances, nearest
 
 from . import blick, messen, umsehen
 
@@ -53,6 +53,7 @@ class Looker:
         self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
         self.umsicht = None                             # der Vorrat an Blicken, erst geladen, wenn er gebraucht wird
         self.last = None                                # the last path driven to its end
+        self.seen = None                                # (map, the same one with only what the camera saw), see air()
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self._scene_changed()
@@ -180,6 +181,7 @@ class Looker:
             zurueck = self.planer.pose(punkt[:3, 3] - [zu_weit, 0.0, 0.0], griff.quat_from_matrix(punkt[:3, :3]),
                                        start=start, linear=True)
             if zurueck.ok and self.enough_room('Zurückziehen', zurueck, margin, attached):
+                self.near(zurueck, attached=attached, margin=margin)            # is it free on the way, too?
                 self.run(zurueck, attached=attached)
         return self.drive(griffablauf.TRAGEN, attached=attached, margin=margin)
 
@@ -265,9 +267,31 @@ class Looker:
         return best
 
     def near(self, result, extra=(), skip=(), attached=(), margin=ABSTAND):
-        """(link, body, distance in m) where the path comes nearer than margin, else None."""
-        return too_near(self.world.geometry, self.world.scene, JOINTS, result.positions, margin, extra=extra,
-                        skip=self.skip | set(skip), attached=attached)
+        """(link, body, distance in m) where the path comes nearer than margin, else None. result then knows where it is clear."""
+        spots = along(self.world.geometry, self.world.scene, JOINTS, result.positions, margin, extra=extra,
+                      skip=self.skip | set(skip), attached=attached)
+        result.clear = None
+        if margin >= ABSTAND:
+            result.clear = [True] * len(result.positions)
+            for i, q, near in spots:
+                result.clear[i] = result.clear[i] and self.air(q, near, attached)
+        return nearest(spots, margin)
+
+    def air(self, q, near, attached=()):
+        """Is the arm free at q, does it have 1 cm to everything it knows (contracts/frei.md)? near: what clearances() found there.
+
+        What nobody has seen counts as blocked in the map. Of that the arm only has to keep out, as on its way to a grasp.
+        """
+        to_map = min((d for (_, body), d in near.items() if body == karte.Karte.name), default=ABSTAND)
+        if to_map < karte.ZELLE / 2 or any(d < ABSTAND for (_, body), d in near.items() if body != karte.Karte.name):
+            return False
+        if to_map >= ABSTAND:
+            return True
+        mapped = next(b for b in self.world.scene.obstacles if b.name == karte.Karte.name)
+        if self.seen is None or self.seen[0] is not mapped:
+            self.seen = mapped, mapped.nur_belegtes()
+        return not clearances(self.world.geometry, replace(self.world.scene, obstacles=(self.seen[1],)), JOINTS, q, ABSTAND,
+                              attached=attached)
 
     def enough_room(self, step, result, margin=ABSTAND, attached=()):
         """For plan_grasp: Does the arm keep margin from table and robot body, start and end included?
@@ -305,13 +329,30 @@ class Looker:
         Between other things a new path is hard to find. This one was planned and checked, and it holds both ways.
         """
         result, self.last = self.last, None
-        if result is None or not self.planer.drive_back(result):
+        if result is None or not self.planer.drive_back(result, free_from=result.free_from(back=True)):
             return False, 'der Arm steht nicht am Ende seiner letzten Bahn'
         return True, f'denselben Weg, {result.duration:.1f} s'
 
+    def arbeitet(self):
+        """From now on the arm works: It is about to touch something. The guard no longer reports it as free (contracts/frei.md).
+
+        run() says so by itself before a path without clearance. Said earlier, the power board knows it before the arm moves.
+        """
+        return self.planer.announce()
+
+    def frei_hier(self, extra=(), skip=(), attached=()):
+        """The arm stands still where work ended, for example with the object above the surface. True if it has clearance there.
+
+        Then the guard reports it as free again. After a path from drive() it does so without this.
+        """
+        q = self.planer.start(self.joints)
+        near = clearances(self.world.geometry, self.world.scene, JOINTS, q, ABSTAND, extra=extra, skip=self.skip | set(skip),
+                          attached=attached)
+        return self.air(q, near, attached) and self.planer.announce([self.planer.reference() or self.joints])
+
     def _execute(self, result):
         from moveit_msgs.msg import MoveItErrorCodes
-        return self.planer.execute(result) == MoveItErrorCodes.SUCCESS
+        return self.planer.execute(result, free_from=result.free_from()) == MoveItErrorCodes.SUCCESS
 
     def measure(self, hint, kind, frames=3):
         """Measure at hint from where the arm stands now, median over a few depth images.

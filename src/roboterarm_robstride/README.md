@@ -18,10 +18,12 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/bruecke_node.py` | Die Brücke als ROS-Knoten `usb_bruecke`. |
 | `roboterarm_robstride/waechter.py` | Kern des Wächters: Kein Aussetzer lässt den Arm los, Freigabebefehle nur während einer Freigabe durch eine Person, glaubwürdige Winkel und Momentgrenzen vor jeder Freigabe, Sollwerte ohne Moment ab der Freigabe, bis der Bahnregler läuft. Ohne ROS. |
 | `roboterarm_robstride/absenken.py` | Den gehobenen Arm langsam nach unten führen, ohne Treiber und Bahnplanung. Ohne ROS. |
-| `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`. |
+| `roboterarm_robstride/frei.py` | Auf welchem Weg hat der Arm rundherum Luft? Nur dort meldet ihn der Wächter als frei, für die Stromplatine ([Vertrag](../../contracts/frei.md)). Ohne ROS. |
+| `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`, Meldung `arm/frei`. |
 | `roboterarm_robstride/netz.py` | Setzt dieses Profil und findet Programme des Arms, die trotzdem aus dem Heimnetz erreichbar sind. Ohne ROS. |
 | `test/test_protocol.py` | 51 Prüfungen, ohne ROS und ohne Hardware. |
 | `test/test_waechter.py` | 45 Prüfungen des Wächters. Acht davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
+| `test/test_frei.py` | 37 Prüfungen, wann der Arm frei ist, ohne ROS. Am Armmodell mit Schwerkraft prüft es `test_frei_am_arm.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_netz.py` | 36 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 
 ## Das Lesewerkzeug

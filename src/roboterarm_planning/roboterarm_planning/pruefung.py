@@ -242,13 +242,25 @@ def too_near(geometry, scene, joint_names, positions, margin, extra=(), skip=(),
     The arm sags under its weight, so a planned path needs more than no contact. Where the first or the last pose is
     nearer by itself, that distance counts for the whole path instead of margin.
     """
-    def near(q):
-        return clearances(geometry, scene, joint_names, q, margin, extra, skip, attached)
-    dense = fill_in(positions, step_deg)
-    first, last = near(dense[0]), near(dense[-1])
-    worst = None
-    for q in dense[1:-1]:
-        for pair, distance in near(q).items():
+    return nearest(along(geometry, scene, joint_names, positions, margin, extra, skip, attached, step_deg), margin)
+
+
+def along(geometry, scene, joint_names, positions, margin, extra=(), skip=(), attached=(), step_deg=2.0):
+    """What a path comes nearer to than margin, for every pose of it: [(number of the last waypoint, pose, clearances there)].
+
+    Between two waypoints it is filled in as in check_path.
+    """
+    dense = [(0, positions[0])]
+    for i in range(1, len(positions)):
+        dense += [(i - 1, q) for q in fill_in(positions[i - 1:i + 1], step_deg)[1:-1]] + [(i, positions[i])]
+    return [(i, q, clearances(geometry, scene, joint_names, q, margin, extra, skip, attached)) for i, q in dense]
+
+
+def nearest(spots, margin):
+    """Of along(): (link, body name, distance in m) as in too_near, or None."""
+    first, last, worst = spots[0][2], spots[-1][2], None
+    for *_, near in spots[1:-1]:
+        for pair, distance in near.items():
             if distance < min(first.get(pair, margin), last.get(pair, margin)) - 1e-3:
                 if worst is None or distance < worst[2]:
                     worst = (*pair, distance)

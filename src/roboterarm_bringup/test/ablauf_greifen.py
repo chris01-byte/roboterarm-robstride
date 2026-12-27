@@ -16,6 +16,9 @@ dem Anheben heraus, und die Dose ist zu schwer. Die ersten beiden enden im Halt,
 schwere stellt der Arm gleich wieder ab. Danach geht er in Ruhe. Jedes Ergebnis steht
 mit einem Satz für die Person auf arm/griff (contracts/griff.md).
 
+Die ganze Zeit hört das Skript auf arm/frei (contracts/frei.md) und rechnet nach: Meldete der
+Wächter den Arm als frei, war dann wirklich rundherum Luft?
+
 Freigaben von Arm und Greifer gibt das Skript wie eine anwesende Person. Zum Ausprobieren reicht --runden 1.
 Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
 """
@@ -35,14 +38,14 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import JointState
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import SetBool, Trigger
 
 from roboterarm_nachmessen import kuenstlich
 from roboterarm_nachmessen.ablauf import ABSTAND, Looker
-from roboterarm_planning import flaeche, gewicht, griff, griffablauf, griffmeldung
+from roboterarm_planning import flaeche, gewicht, griff, griffablauf, griffmeldung, szene
 from roboterarm_planning.planer import Planer
-from roboterarm_planning.pruefung import held_surface
+from roboterarm_planning.pruefung import clearances, held_surface
 from roboterarm_robstride import joints, netz
 from roboterarm_sim import uhr
 
@@ -57,6 +60,7 @@ GRENZEN = [j.limit_torque * j.gear_ratio for j in joints.load().joints]     # Mo
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SUCCEEDED, ABORTED = 4, 6
 FAELLE = ('weg', 'verloren', 'zu_schwer', 'usb')
+LUFT_FREI = 0.003       # m: 1 cm ist geplant, der Arm hängt bis 5,5 mm durch
 
 
 class Check(Node):
@@ -79,6 +83,9 @@ class Check(Node):
         self.gelesen = None                                   # die letzte Meldung, wie Roboter und App sie bekommen
         self.create_subscription(String, griffmeldung.THEMA, lambda m: setattr(self, 'gelesen', json.loads(m.data)), LATCHED)
         self.clients_ = {}
+        self.frei, self.schritte = [], []                     # [(Zeit, frei, wahre Winkel, was er hält)], [(Zeit, Schritt)]
+        self.in_der_hand, self.fremdes = (), []               # und was sonst noch dort steht, wovon der Arm nichts weiß
+        self.create_subscription(Bool, 'arm/frei', self._on_frei, 50)
         self.gleichtakt = uhr.folge_simulationsuhr(self)      # Arm im Gleichtakt; der Greifer läuft nach der Wanduhr
 
     def _on_objects(self, msg):
@@ -92,7 +99,32 @@ class Check(Node):
         rclpy.spin_until_future_complete(self, future, timeout_sec=timeout)
         return future.result()
 
+    def _on_frei(self, msg):
+        if self.truth is not None:
+            self.frei.append((time.monotonic(), msg.data, self.truth, self.in_der_hand))
+
+    def frei_nachrechnen(self, looker, ding):
+        """War immer Luft, wenn der Wächter seit dem letzten Mal „frei“ meldete? ding: der Gegenstand. (Anteil der Zeit, mm)."""
+        proben, schritte, self.frei, self.schritte = self.frei, self.schritte, [], []
+        eng, wo, teile = math.inf, '', {}
+        for zeit, frei, q, gehalten in proben:
+            schritt = next((text for ende, text in schritte if ende >= zeit), 'danach')
+            teile.setdefault(schritt, []).append(frei)
+            if frei:
+                nah = clearances(looker.world.geometry, looker.ohne_karte(), JOINTS, q, 0.03, skip=looker.skip, attached=gehalten,
+                                 extra=self.fremdes + ([] if gehalten else [ding]))
+                if nah and min(nah.values()) < eng:
+                    (glied, ding), eng = min(nah.items(), key=lambda n: n[1])
+                    wo = f'{glied} vor {ding} bei „{schritt}“'
+        anteil = np.mean([p[1] for p in proben]) if proben else 0.0
+        print('         frei: ' + ', '.join(f'{text} {100 * np.mean(v):.0f} %' for text, v in teile.items()), flush=True)
+        self.ok(eng >= LUFT_FREI and anteil > 0.0, 'frei gemeldet nur mit Luft rundherum',
+                f'{100 * anteil:.0f} % der Zeit frei, am engsten ' + (f'{eng * 1000:.1f} mm, {wo}' if wo else 'über 30 mm'))
+        self.spin(0.2)                                          # das dauert Sekunden, danach muss die Uhr erst aufholen
+        return round(float(anteil), 3), None if eng == math.inf else round(eng * 1000, 1)
+
     def ok(self, condition, text, detail=''):
+        self.schritte.append((time.monotonic(), text))
         if not condition:
             self.failed += 1
             self.fehler.append(text + (f' [{detail}]' if detail else ''))
@@ -151,6 +183,15 @@ class Check(Node):
 def mit_text(ergebnis, text):
     """(ging es, Einzelheit) von Looker als Eintrag für Checks.ok."""
     return ergebnis[0], text, ergebnis[1]
+
+
+def koerper(world, c, art='dose'):
+    """Der Gegenstand, wo er wirklich steht, als Körper."""
+    spec, (_, _, x, y, gier, *_) = world.cfg['gegenstaende'][art], c.objects['ziel']
+    mitte = x, y, world.scene.table_top_z + spec['hoehe'] / 2
+    if 'durchmesser' in spec:
+        return szene.Cylinder('ziel', mitte, spec['durchmesser'] / 2, spec['hoehe'])
+    return szene.Box('ziel', mitte, (spec['tiefe'], spec['breite'], spec['hoehe']), gier)
 
 
 def across(world, q, xy):
@@ -224,6 +265,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     c.ok(*mit_text(looker.nachstellen(steps['Vorgriff'].end), 'gegen den Durchhang nachgestellt'))
     looker.spin(0.5)
 
+    c.ok(looker.arbeitet(), 'ab hier arbeitet der Arm')             # die Platine weiß es, bevor er dem Gegenstand nahe kommt
     across_jaws = g.width or second.width
     entry.update(greifer_dreh_deg=round(g.yaw_deg), greifer_neig_deg=g.pitch_deg)
     wide = min(across_jaws + SPARE, 0.085)
@@ -273,6 +315,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     scene.clear()
     # Der Gegenstand wandert jetzt mit dem Greifer. MoveIt plant mit ihm, die eigene Prüfung prüft ihn ebenso mit.
     carried = [('arm_grasp_point', 'ziel_gehalten', held_surface(target, grip_z - table, pitch=math.radians(g.pitch_deg)))]
+    c.in_der_hand = carried
     on_table = {('ziel_gehalten', 'tisch')}           # nur beim Anheben und Absetzen darf er den Tisch berühren
     lift = steps['Anheben']
     if fault == 'nothalt':
@@ -306,6 +349,7 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
             c.spin(0.1)
         c.ok(bool(c.status.get('verloren')), 'Verlust erkannt, Halt', 'die Finger schließen weiter')
         c.melden(griffmeldung.VERLOREN, art)
+        c.in_der_hand = ()
         planer.detach('ziel')
         planer.remove(['ziel'])
         return 'verloren'
@@ -343,6 +387,11 @@ def _griff(c, looker, planer, world, hint, entry, scene, ctx, fault, art, genau)
     soll, ist = (world.arm.grasp_point(q)[:3, 3] for q in (dort, c.truth))
     entry['weg_daneben_mm'] = round(float(np.linalg.norm(ist - soll)) * 1000, 1)
     c.ok(entry['weg_daneben_mm'] < 3.0, 'er steht auch mit Last auf 3 mm dort', f"{entry['weg_daneben_mm']} mm")
+    if not am_tisch:                                            # nach drive() sagt er es von selbst
+        looker.frei_hier(attached=carried)
+    c.spin(0.5)
+    entry['beim_wegfahren_frei'] = frei = bool(c.frei and c.frei[-1][1])
+    print(f'         Fährt der Roboter jetzt weg, ist der Arm {"frei" if frei else "nicht frei, um ihn herum ist es zu eng"}.', flush=True)
     c.ok(c.status.get('haelt') is True and c.gripper_truth.get('gehalten') == 'ziel', 'hält beim Tragen')
     if fault == 'usb' and not aussetzer(c):
         return False
@@ -416,6 +465,7 @@ def abstellen(c, looker, planer, scene, ctx, target, carried, wide, art, lift=No
     if not c.ok(ok, 'abgesetzt', text):
         return False
     planer.detach('ziel')
+    c.in_der_hand = ()
     scene[:] = [target]
     status, res = c.grip(wide, 0.0)
     c.spin(0.5)
@@ -433,6 +483,7 @@ def abstellen(c, looker, planer, scene, ctx, target, carried, wide, art, lift=No
 def finish(c, looker, planer, scene, home, ctx):
     """Jede Runde endet in Ruhe, auch nach einem Fehler. Was in MoveIt steht, steht dabei noch im Weg."""
     _, attached = planer.objects()
+    c.in_der_hand = ()
     if attached:                                   # nach einem Abbruch: loslassen, dann geht es ohne Last zurück
         c.grip(0.085, 0.0)
         planer.remove(list(attached))
@@ -536,6 +587,7 @@ def main():
                              'weg': griffmeldung.LEER}.get(fault, fault),
                          0.40 if fault is None else SCHWER if fault == 'zu_schwer' else None)
         entry['bestanden'] = result is True or result == fault
+        entry['frei_anteil'], entry['frei_mm'] = c.frei_nachrechnen(looker, koerper(world, c))
         report['runden'].append(entry)
 
     rounds = [e for e in report['runden'] if e['fehlerfall'] is None]

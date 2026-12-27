@@ -19,6 +19,8 @@ Dieser Vertrag gilt für Treiber, Startdateien, Bahnplanung und die Roboter-Repo
 
 Nach dem Start des Wächters steht `zustand` kurz auf „unklar“, bis er weiß, ob die Motoren noch von vorher halten. Antwortet kein Motor, bleibt es dabei.
 
+In jedem Zustand meldet der Wächter dazu, ob der Arm frei ist, also Strom behalten darf, wenn der ganze Rechner ausfällt: [`frei.md`](frei.md). Mit dem Zustand „frei“ hat das nichts zu tun.
+
 ## Übergänge
 
 | Von | Nach | Auslöser |

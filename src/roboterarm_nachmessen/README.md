@@ -16,7 +16,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
 | `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen und Schrankfächer für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank, Wände und Böden eines Fachs, eine offene Tür, eine Wand oder einen Kühlschrank daneben. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
-| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
+| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 25 Prüfungen, ohne ROS und ohne Hardware |
 | `test/test_karte.py`, `test/test_umsehen.py` | 61 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
@@ -89,6 +89,7 @@ Jede freie Fahrt von `Looker.drive` lässt 10 mm Luft zu Tisch, Körper des Robo
 2. Die eigene Prüfung misst die Abstände der Bahn nach (`too_near` in `roboterarm_planning`), auch zum Körper des Roboters.
 3. Steht der Arm am Start oder am Ziel selbst näher, kann Schritt 1 nichts finden. Dann plant MoveIt ohne die dickeren Körper, und es gilt die erste Bahn, die nirgends näher kommt als Start und Ziel.
 4. Findet sich keine, bleibt der Arm stehen.
+5. Aus denselben Abständen weiß er, ab wo er bis zum Ende der Fahrt 1 cm Luft hat. Dort meldet ihn der Wächter als frei, und die Stromplatine darf ihm den Strom lassen, wenn der Rechner ausfällt ([Vertrag](../../contracts/frei.md)). Neben Raum, den niemand gesehen hat, genügt es, dass er nicht hineinragt.
 
 Nur auszusortieren reichte nicht: OMPL kürzt seine Bahnen, bis sie an den Hindernissen entlangstreichen. An den zehn Plätzen der Griffserie waren auf dem Weg zum Suchblick und zurück nach Ruhe 35 von 80 Bahnen zu knapp oder ungültig. Mit dem dickeren Tisch kam keine mehr dem Tisch zu nah.
 
