@@ -21,7 +21,7 @@ Ein Beispiel nach den Maßen des HomeMy liegt in [`roboterarm_planning/config/ko
 ## Regeln
 
 - Jeder Quader umschließt das echte Teil, lieber etwas zu groß als zu klein.
-- Ein anderer Arm steht in seiner Ruhelage darin, mit `gehoert_zu` und `mit_hub`. Bewegt er sich, gilt das Modell nicht. Zwei Arme zugleich zu bewegen, ist nicht Teil von Format 1. Dafür gilt auch eine Grenze gegen Kippen: Beide Arme samt Last ziehen den HomeMy in der Fahrt höchstens mit 1,5 kg·m nach vorn, im Stand mit 2,2 (Masse mal Abstand vor der Robotermitte; Fahrsimulation, 27.12.2026, mit geschätztem Robotergewicht, nach dem Wiegen neu rechnen). Ein Arm allein kommt mit 0,85 kg auf höchstens 1,2.
+- Ein anderer Arm steht in seiner Ruhelage darin, mit `gehoert_zu` und `mit_hub`. Bewegt er sich, gilt das Modell nicht. Zwei Arme zugleich zu bewegen, ist nicht Teil von Format 1. Dafür gilt auch eine Grenze gegen Kippen: Beide Arme samt Last ziehen den HomeMy in der Fahrt höchstens mit 1,5 kg·m nach vorn, im Stand mit 2,2 (Masse mal Abstand vor der Robotermitte; Fahrsimulation, 27.12.2026, mit geschätztem Robotergewicht, nach dem Wiegen neu rechnen). Ein Arm allein kommt mit 0,85 kg auf höchstens 1,2. Eine Stütze vorn bekommt der HomeMy vorerst nicht, nichts finge ihn also auf. Zwei Arme arbeiten deshalb erst gleichzeitig, wenn die Planung diese Grenze prüft.
 - Den Boden (z = 0) fügt die Planung selbst hinzu. Tisch und Gegenstände gehören nicht zum Körper, sondern zur Umgebung.
 - Abgelehnt wird eine Datei mit unbekannten Schlüsseln, einem anderen Format, doppelten Namen, `von` nicht kleiner als `bis`, einem unbekannten Arm in `gehoert_zu` oder einem Arm-Fuß in einem Quader.
 - Fehlt eine angegebene Datei, plant die Planung nicht. Sie greift nie still auf das Beispiel zurück.
