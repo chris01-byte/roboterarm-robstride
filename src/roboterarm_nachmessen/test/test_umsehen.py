@@ -76,7 +76,7 @@ def test_the_stock_of_poses_is_sound(welt):
 
 def test_the_stock_fits_only_while_the_lift_stands_still(welt):
     assert welt.umsicht.passt(vor(welt, 0.60)[0]) and welt.umsicht.passt(vor(welt, 0.94)[0])
-    assert welt.umsicht.passt(flaeche.mit_seiten(vor(welt, 0.94)[0], (-0.31, 0.62))), 'was daneben steht, misst er jedes Mal neu'
+    assert welt.umsicht.passt(flaeche.mit_seiten(vor(welt, 0.94)[0], (-0.31, 0.62, -0.40))), 'was daneben steht, misst er jedes Mal neu'
     assert not welt.umsicht.passt(szene.load(hub=0.20))
 
 
@@ -195,7 +195,7 @@ def test_what_the_robot_measures_beside_itself(welt):
 def neben(scene, frei):
     """Dieselbe Szene, und außen neben der Schulter ist nur so viel Platz: (Szene, die offene Tür dort)."""
     tuer = tiefe.Box('tuer', (scene.table_front_x - 0.20, -frei - 0.02, scene.table_top_z), (0.40, 0.02, 1.2), 0.0)
-    return flaeche.mit_seiten(scene, (-frei, 1.0)), tuer
+    return flaeche.mit_seiten(scene, (-frei, 1.0, -0.40)), tuer
 
 
 @pytest.mark.parametrize('hoehe, tief, frei', [(0.75, 0.12, 0.33), (0.90, 0.10, 0.30)])

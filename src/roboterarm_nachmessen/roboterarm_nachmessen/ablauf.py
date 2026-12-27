@@ -164,9 +164,9 @@ class Looker:
         weg = scene.table_front_x - vorher.table_front_x
         if flaeche.seiten(scene) is None and flaeche.seiten(vorher) is not None:
             # Was neben ihm stand, steht noch dort. Er fuhr gerade, nur etwas zur Seite. Neu messen kann er mit dem Arm davor nicht.
-            aussen, innen = flaeche.seiten(vorher)
+            aussen, innen, hinten = flaeche.seiten(vorher)
             scene = flaeche.mit_seiten(scene, (min(aussen + umsehen.WANDERT, -flaeche.PLATZ),
-                                               max(innen - umsehen.WANDERT, flaeche.PLATZ)))
+                                               max(innen - umsehen.WANDERT, flaeche.PLATZ), hinten + weg))
         if alt is None or abs(jetzt.yaw - tisch.yaw) > GERADE[0] or abs(scene.table_top_z - vorher.table_top_z) > GERADE[1]:
             alt, weg = karte.Karte(scene), 0.0
         self._umsicht_bereit()

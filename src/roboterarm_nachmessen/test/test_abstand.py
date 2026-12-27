@@ -145,15 +145,15 @@ def test_die_karte_wird_mit_abstand_geplant_und_geht_mit_der_flaeche(mit_karte):
 
 
 def test_die_waende_neben_dem_roboter_plant_moveit_mit_und_sie_gehen_wieder(mit_karte):
-    eng = flaeche.mit_seiten(mit_karte.world.scene, (-0.25, 0.6))
+    eng = flaeche.mit_seiten(mit_karte.world.scene, (-0.25, 0.6, -0.4))
     mit_karte.use(eng)
-    assert mit_karte.bekommen[-1] == ['tisch', 'karte', 'platz_aussen', 'platz_innen'] and mit_karte.entfernt == []
+    assert mit_karte.bekommen[-1] == ['tisch', 'karte', 'platz_aussen', 'platz_innen', 'platz_hinten'] and mit_karte.entfernt == []
     assert ('arm_base_link', 'platz_aussen') in mit_karte.skip
     mit_karte.bahnen = [bahn(FREI)]
     assert mit_karte.drive([0.5] * 6)[0]
-    assert mit_karte.gefragt == [['luft_tisch', 'luft_karte', 'luft_platz_aussen', 'luft_platz_innen']]
+    assert mit_karte.gefragt == [['luft_tisch', 'luft_karte', 'luft_platz_aussen', 'luft_platz_innen', 'luft_platz_hinten']]
     mit_karte.use(mit_karte.leer)
-    assert sorted(mit_karte.entfernt) == ['karte', 'platz_aussen', 'platz_innen']
+    assert sorted(mit_karte.entfernt) == ['karte', 'platz_aussen', 'platz_hinten', 'platz_innen']
 
 
 def test_beim_griff_darf_der_arm_nur_in_keine_gesperrte_zelle(looker, monkeypatch):
@@ -229,7 +229,7 @@ def test_nach_dem_wegfahren_steht_die_offene_tuer_noch_da(mit_karte):
     gehalten = [('arm_grasp_point', 'ziel_gehalten', np.zeros((1, 3)))]
     eigene, gestellt = karte.Karte(mit_karte.leer), []
     mit_karte.umsicht = SimpleNamespace(nach_fahrt=lambda *a: (eigene, eigene), passt=lambda scene: True, ueber_der_kante=lambda *a: -0.10)
-    vorher = flaeche.mit_seiten(mit_karte.world.scene, (-0.30, 0.70))
+    vorher = flaeche.mit_seiten(mit_karte.world.scene, (-0.30, 0.70, -0.40))
     mit_karte.planer.add = gestellt.extend
 
     def tragen(platz):
@@ -238,14 +238,15 @@ def test_nach_dem_wegfahren_steht_die_offene_tuer_noch_da(mit_karte):
         gestellt.clear()
         fuss = mit_karte.leer.foot
         neu = flaeche.Flaeche(0.68 + fuss[0], 0.0, mit_karte.leer.table_top_z - mit_karte.leer.floor_z,
-                              platz=platz and tuple(y + fuss[1] for y in platz)).in_szene(mit_karte.leer, reserve=0.0)
+                              platz=platz and (platz[0] + fuss[1], platz[1] + fuss[1], platz[2])).in_szene(mit_karte.leer, reserve=0.0)
         assert mit_karte.tragen(neu, gehalten)[0]
         waende = [b for b in gestellt if b.name in (flaeche.AUSSEN, flaeche.INNEN)]
         assert len(waende) == 2 and all(b in mit_karte.world.scene.obstacles for b in waende)
         assert all(b.center[0] + b.size[0] / 2 == pytest.approx(0.68) for b in waende), 'bis zur Kante, die jetzt weiter weg ist'
         return flaeche.seiten(mit_karte.world.scene)
-    assert tragen(None) == pytest.approx((-0.29, 0.69))
-    assert tragen((0.90, -0.50)) == pytest.approx((-0.50, 0.90)), 'eine neue Messung geht vor'
+    gefahren = 0.68 - vorher.table_front_x
+    assert tragen(None) == pytest.approx((-0.29, 0.69, -0.40 + gefahren)), 'auch was hinten niemand sah, liegt jetzt weiter vorn'
+    assert tragen((0.90, -0.50, -0.40)) == pytest.approx((-0.50, 0.90, -0.40)), 'eine neue Messung geht vor'
 
 
 @pytest.mark.parametrize('ueber, geplant, platz, gerade', [

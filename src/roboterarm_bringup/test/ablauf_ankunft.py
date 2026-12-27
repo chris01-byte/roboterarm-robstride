@@ -112,16 +112,17 @@ def faecher(anzahl=40):
     return aus
 
 
-def neben(tueren=24, waende=16, enge=4):
+def neben(tueren=24, waende=16, enge=4, neben_schulter=0.20):
     """Fächer mit offener Tür auf der Seite des Arms, und Flächen, neben denen eine Wand oder ein Kühlschrank steht.
 
-    Der Roboter steht so, dass der Gegenstand 15 cm außen neben der Schulter liegt (contracts/flaeche.md, Regel 8). Neben der
-    Schulter sind dann mindestens 25 cm Platz. In den letzten Fällen sind es nur 11 bis 22, dort darf der Arm stehen bleiben.
+    Der Roboter steht so, dass der Gegenstand 20 cm außen neben der Schulter liegt (contracts/flaeche.md, Regel 8). Neben der
+    Schulter sind dann mindestens 30 cm Platz bis zur Tür und 27 bis zur Wand. In den letzten Fällen sind es nur 11 bis 22,
+    dort darf der Arm stehen bleiben.
     """
     aus = []
     for a in faecher(tueren) + flaechen(waende + enge, zufall=28):
         nr = len(aus) + 1
-        rng, gier, quer = np.random.default_rng(4000 + nr), math.radians(a['wahr'][1]), -0.15
+        rng, gier, quer = np.random.default_rng(4000 + nr), math.radians(a['wahr'][1]), -neben_schulter
         a = a | {'nr': nr, 'genau': 0.015, 'neben': 'tuer'}
         if 'fach' not in a:
             eng = nr > tueren + waende
@@ -150,10 +151,15 @@ def fremdes(a, wahr, art):
 
 
 def platz_gemessen(wahr, dinge, rng):
-    """Wie weit links und rechts neben sich der L2 des HomeMy Platz misst, im Rahmen des Roboters: 1,0 bis 1,6 cm zu wenig."""
+    """Wie weit links und rechts neben sich und wie weit nach hinten der L2 des HomeMy Platz misst, im Rahmen des Roboters.
+
+    Nach seiner Prüfung misst er 0,3 bis 2,3 cm zu wenig, nie zu viel. Hinten reicht es bis 40 cm hinter die Schulter. Begann
+    die Anfahrt schon 0,75 m vor der Kante, wie nach einem Griff am selben Tisch, sind es nur 21 bis 26 cm.
+    """
     from roboterarm_nachmessen import umgebung
     aussen, innen = umgebung.platz(wahr, dinge)
-    return tuple(wahr.foot[1] + y for y in (innen - rng.uniform(0.010, 0.016), aussen + rng.uniform(0.010, 0.016)))
+    links, rechts = (wahr.foot[1] + y for y in (innen - rng.uniform(0.003, 0.023), aussen + rng.uniform(0.003, 0.023)))
+    return links, rechts, wahr.foot[0] - (0.40 if rng.random() < 0.7 else rng.uniform(0.21, 0.26))
 
 
 def gerade_gestellt(a, art):
@@ -220,9 +226,9 @@ class Kantensensor:
             msg.pose.covariance[i] = s * s
         self.pub.publish(msg)
         if self.platz is not None:
-            links, rechts = self.platz
+            links, rechts, hinten = self.platz
             m = self.vieleck(header=msg.header)
-            m.polygon.points = [self.ecke(x=x, y=y) for x, y in ((0.05, links), (p.x, links), (p.x, rechts), (0.05, rechts))]
+            m.polygon.points = [self.ecke(x=x, y=y) for x, y in ((hinten, links), (p.x, links), (p.x, rechts), (hinten, rechts))]
             self.neben.publish(m)
 
 
@@ -238,7 +244,7 @@ class Zeuge:
         return condition
 
 
-def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
+def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
     """Ein Griff, nur geplant und geprüft. ausgang: Szene, bevor der Arm die Fläche kennt. Gibt zurück, was herauskam."""
     from ablauf_greifen import LIFT
     from roboterarm_nachmessen import tiefe, umgebung, umsehen
@@ -325,8 +331,14 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
             looker.use(*am_griff)
             looker.joints = still
             daneben = np.random.default_rng([a['nr'], round(weit * 100)]).normal(0.0, L2_FEHLER)
-            neu = als_flaeche((weit + daneben[0], a['wahr'][1] + math.degrees(daneben[1]), a['wahr'][2] + daneben[2]))
-            geht, text = looker.tragen(neu.in_szene(ausgang), gehalten)
+            sensor.werte = [weit + daneben[0], a['wahr'][1] + math.degrees(daneben[1]), a['wahr'][2] + daneben[2]]
+            sensor.platz = None                                     # zum Platz sagt der L2 nach dem Wegfahren nichts mehr
+            try:
+                neu = leser.messen(looker.spin_wall, platz=False).in_szene(ausgang)
+            except flaeche.Unbrauchbar as grund:
+                z.ok(False, 'Kante nach dem Wegfahren', str(grund))
+                return
+            geht, text = looker.tragen(neu, gehalten)
             z.ok(geht, f'Tragen, {weit * 100:.0f} cm vor der Kante', text)
             for koerper, name in (([platte], 'flaeche_mm'), (fremd, 'fremd_mm')):
                 eng([b.positions for b in looker.bahnen[vorher:]], koerper, name, gehalten=gehalten,
@@ -457,7 +469,7 @@ def main():
                     print(f'  -> misslungen: {"; ".join(entry["gruende"] + entry["stoesse"]) or "ohne Grund"}, '
                           f'{"endet im Halt" if entry["halt"] else "ENDET NICHT IM HALT"}', flush=True)
             else:
-                entry.update(trocken(looker, planer, leser, ausgang, a, art, gier, rng))
+                entry.update(trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng))
                 if args.reihe == 'fehler':                      # hier ist Stehenbleiben richtig, aus dem richtigen Grund
                     kopf = f"{a['nr']:2d}. Fläche {a['tisch']:.2f} m, der Roboter {a['name']}: {'; '.join(entry['gruende'])}"
                     entry['bestanden'] = len(entry['gruende']) == 1 and a['erwartet'] in entry['gruende'][0]

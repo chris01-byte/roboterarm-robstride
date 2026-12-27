@@ -34,7 +34,7 @@ def nachricht(node, x=0.41, y=0.0, z=0.91, grad=-2.0, alt_s=0.0, rahmen=RAHMEN, 
 def platz(node, links=0.70, rechts=-0.52, alt_s=0.0, rahmen=RAHMEN):
     m = PolygonStamped()
     m.header.frame_id, m.header.stamp = rahmen, (node.get_clock().now() - Duration(seconds=alt_s)).to_msg()
-    m.polygon.points = [Point32(x=x, y=y) for x, y in ((0.0, links), (0.4, links), (0.4, rechts), (0.0, rechts))]
+    m.polygon.points = [Point32(x=x, y=y) for x, y in ((-0.4, links), (0.4, links), (0.4, rechts), (-0.4, rechts))]
     return m
 
 
@@ -56,7 +56,7 @@ def test_it_asks_and_stops_listening_afterwards(node):
     pub = senden(node)
     f = Flaechenleser(node).messen(warte(node))
     assert (f.abstand, f.hoehe) == pytest.approx((0.41, 0.91)) and math.degrees(f.drehung) == pytest.approx(-2.0)
-    assert f.fehler == pytest.approx((0.004, 0.012, 0.001)) and f.platz == pytest.approx((0.70, -0.52))
+    assert f.fehler == pytest.approx((0.004, 0.012, 0.001)) and f.platz == pytest.approx((0.70, -0.52, -0.40))
     for _ in range(20):
         rclpy.spin_once(node, timeout_sec=0.02)
     assert pub.get_subscription_count() == 0, 'der L2 rechnet nur, solange jemand zuhört'
@@ -99,7 +99,7 @@ def test_any_point_of_the_edge_will_do(node, grad):
 
 def test_the_narrowest_room_beside_the_robot_counts(node):
     senden(node, neben=[{}, {'links': 0.66}, {'rechts': -0.47}])
-    assert Flaechenleser(node).messen(warte(node)).platz == pytest.approx((0.66, -0.47))
+    assert Flaechenleser(node).messen(warte(node)).platz == pytest.approx((0.66, -0.47, -0.40))
 
 
 @pytest.mark.parametrize('neben', [(), [{'alt_s': 5.0}]])
@@ -108,6 +108,15 @@ def test_a_robot_that_says_nothing_about_the_room_beside_it_has_none(node, neben
     senden(node, neben=neben)
     with pytest.raises(Unbrauchbar, match='wie viel Platz neben ihm'):
         Flaechenleser(node).messen(warte(node), frist_s=0.8)
+
+
+def test_after_driving_back_the_edge_is_enough(node):
+    """Dann sagt der L2 zum Platz nichts mehr, und ein Arm mit einem Gegenstand davor darf nicht stehen bleiben."""
+    senden(node, neben=())
+    f = Flaechenleser(node).messen(warte(node), frist_s=0.8, platz=False)
+    assert (f.abstand, f.hoehe) == pytest.approx((0.41, 0.91)) and f.platz is None
+    with pytest.raises(Unbrauchbar, match='misst keine Fläche'):
+        Flaechenleser(rclpy.create_node('niemand')).messen(warte(node), frist_s=0.0, platz=False)
 
 
 def test_the_room_in_the_wrong_frame_is_named(node):

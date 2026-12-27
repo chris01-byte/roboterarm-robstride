@@ -32,11 +32,13 @@ class Flaechenleser:
     def __init__(self, node, thema=THEMA, rahmen=RAHMEN):
         self.node, self.thema, self.rahmen = node, thema, rahmen
 
-    def messen(self, warte, frist_s=6.0):
+    def messen(self, warte, frist_s=6.0, platz=True):
         """Fläche vor dem stehenden Roboter, sonst flaeche.Unbrauchbar mit dem Grund. warte(s) dreht den Knoten.
 
         Es zählen nur Messungen, die nach dieser Frage begannen: Eine ältere stammt vielleicht noch aus der Fahrt. Der Arm
         fragt, solange er hängt: Vor dem Roboter würde er selbst verdecken, was neben ihm steht.
+        platz=False: nur die Kante, nach dem Wegfahren mit dem Gegenstand (Looker.tragen). Zum Platz sagt der Roboter dann
+        nichts mehr, und was neben ihm stand, nimmt der Arm selbst mit.
         """
         beginn, messungen, plaetze, fremd = self.node.get_clock().now().nanoseconds, [], [], set()
 
@@ -47,15 +49,18 @@ class Flaechenleser:
                 elif Time.from_msg(msg.header.stamp).nanoseconds >= beginn:
                     liste.append(lesen(msg))
             return neu
-        abos = [self.node.create_subscription(PoseWithCovarianceStamped, self.thema, sammeln(messungen, werte), 10),
-                self.node.create_subscription(PolygonStamped, THEMA_PLATZ, sammeln(plaetze, ecken), 10)]
+        abos = [self.node.create_subscription(PoseWithCovarianceStamped, self.thema, sammeln(messungen, werte), 10)]
+        if platz:
+            abos.append(self.node.create_subscription(PolygonStamped, THEMA_PLATZ, sammeln(plaetze, ecken), 10))
+        noch = flaeche.PLATZ_ANZAHL if platz else 0
         try:
             ende = time.monotonic() + frist_s
-            while (len(messungen) < flaeche.ANZAHL or len(plaetze) < flaeche.PLATZ_ANZAHL) and time.monotonic() < ende:
+            while (len(messungen) < flaeche.ANZAHL or len(plaetze) < noch) and time.monotonic() < ende:
                 warte(0.05)
         finally:
             for abo in abos:
                 self.node.destroy_subscription(abo)
-        if fremd and not (messungen and plaetze):
+        if fremd and not (messungen and (plaetze or not platz)):
             raise flaeche.Unbrauchbar(f'Die Fläche kommt im Rahmen {", ".join(sorted(fremd))} statt {self.rahmen}.')
-        return replace(flaeche.aus_messungen(messungen), platz=flaeche.platz_aus(plaetze))
+        kante = flaeche.aus_messungen(messungen)
+        return replace(kante, platz=flaeche.platz_aus(plaetze)) if platz else kante

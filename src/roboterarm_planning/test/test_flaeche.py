@@ -154,10 +154,10 @@ def test_the_hand_camera_has_the_last_word(scene):
 def test_what_stands_beside_the_robot_becomes_a_wall_on_the_right_side(beide, arm, seite):
     """Rechts ist nur 52 cm neben der Mitte frei, links 90. Für den linken Arm ist rechts innen."""
     scene = beide(arm)
-    neu = Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.90, -0.52)).in_szene(scene)
+    neu = Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.90, -0.52, -0.70)).in_szene(scene)
     fuss = scene.foot[1]
     erwartet = sorted(seite * (y - fuss) for y in (0.90, -0.52))
-    assert flaeche.seiten(neu) == pytest.approx(erwartet)
+    assert flaeche.seiten(neu) == pytest.approx([*erwartet, flaeche.WAND_HINTEN]) and flaeche.HINTEN not in [b.name for b in neu.obstacles]
     waende = [b for b in neu.obstacles if b.name in (flaeche.AUSSEN, flaeche.INNEN)]
     assert len(waende) == 2
 
@@ -170,8 +170,25 @@ def test_what_stands_beside_the_robot_becomes_a_wall_on_the_right_side(beide, ar
         assert not zu(neu.table_front_x + 0.01, aussen - 0.01, z), 'dahinter weiß die Karte mehr'
 
 
+@pytest.mark.parametrize('arm', ['rechts', 'links'])
+def test_where_nobody_looked_behind_the_shoulder_there_is_only_the_way_he_came(beide, arm):
+    """Außen neben und hinter der Schulter sieht der L2 am Standplatz nichts. Der hängende Arm kam dort durch, mehr weiß niemand."""
+    scene = beide(arm)
+    neu = Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.80, -0.80, scene.foot[0] - 0.21)).in_szene(scene)
+    aussen, _, hinten = flaeche.seiten(neu)
+    assert hinten == pytest.approx(-0.21)
+    waende = [b for b in neu.obstacles if b.name in flaeche.WAENDE]
+
+    def zu(x, y):
+        return any(b.contains([[x, y, z]])[0] for b in waende for z in (scene.floor_z + 0.02, 0.0, 0.8))
+    for x in (-0.55, -0.22):
+        assert zu(x, -flaeche.PLATZ - 0.01) and zu(x, aussen + 0.01) and zu(x, aussen - 0.01)
+        assert not zu(x, -flaeche.PLATZ + 0.01) and not zu(x, flaeche.PLATZ), 'da hängt er selbst, und innen steht der Roboter'
+    assert not zu(-0.20, -flaeche.PLATZ - 0.01) and not zu(-0.20, aussen + 0.01)
+
+
 def test_at_a_slanted_edge_the_walls_still_reach_it(scene):
-    neu = Flaeche(0.40, math.radians(8), 0.75, GENAU, platz=(0.60, -0.60)).in_szene(scene)
+    neu = Flaeche(0.40, math.radians(8), 0.75, GENAU, platz=(0.60, -0.60, -0.40)).in_szene(scene)
     tisch_ = tisch(neu)
     for name, dazu in ((flaeche.AUSSEN, 1), (flaeche.INNEN, -1)):
         wand = next(b for b in neu.obstacles if b.name == name)
@@ -180,9 +197,9 @@ def test_at_a_slanted_edge_the_walls_still_reach_it(scene):
 
 
 def test_a_new_measurement_replaces_the_walls_and_none_takes_them_away(scene):
-    eng, weit = (Flaeche(0.35, 0.0, 0.75, GENAU, platz=p) for p in ((0.9, -0.45), (0.9, -0.60)))
+    eng, weit = (Flaeche(0.35, 0.0, 0.75, GENAU, platz=p) for p in ((0.9, -0.45, -0.20), (0.9, -0.60, -0.40)))
     namen = [b.name for b in weit.in_szene(eng.in_szene(scene)).obstacles]
-    assert namen.count(flaeche.AUSSEN) == namen.count(flaeche.INNEN) == 1
+    assert [namen.count(name) for name in flaeche.WAENDE] == [1, 1, 1]
     assert flaeche.seiten(weit.in_szene(eng.in_szene(scene)))[0] == pytest.approx(-0.60 - scene.foot[1])
     assert flaeche.seiten(Flaeche(0.35, 0.0, 0.75, GENAU).in_szene(eng.in_szene(scene))) is None
 
@@ -191,14 +208,14 @@ def test_a_new_measurement_replaces_the_walls_and_none_takes_them_away(scene):
 def test_without_room_for_the_hanging_arm_it_refuses(scene, neben, grund):
     """Auch, wenn die Tür sogar bis vor die Schulter ragt."""
     with pytest.raises(Unbrauchbar, match=grund):
-        Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.9, scene.foot[1] - neben)).in_szene(scene)
+        Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.9, scene.foot[1] - neben, -0.40)).in_szene(scene)
 
 
 def test_of_several_measurements_the_narrowest_counts():
-    def ecken(links, rechts):
-        return [(0.0, links), (0.4, links), (0.4, rechts), (0.0, rechts)]
-    assert flaeche.platz_aus([ecken(0.9, -0.52), ecken(0.7, -0.6), ecken(0.8, -0.5)]) == (0.7, -0.5)
-    for messungen, grund in (([ecken(0.9, -0.5)] * 2, 'wie viel Platz'), ([], 'wie viel Platz'),
+    def ecken(links, rechts, hinten=-0.4):
+        return [(hinten, links), (0.4, links), (0.4, rechts), (hinten, rechts)]
+    assert flaeche.platz_aus([ecken(0.9, -0.52), ecken(0.7, -0.6, -0.25), ecken(0.8, -0.5)]) == (0.7, -0.5, -0.25)
+    for messungen, grund in (([ecken(0.9, -0.5)] * 2, 'wie viel Platz'), ([], 'wie viel Platz'), ([[]] * 3, 'keinen brauchbaren'),
                              ([ecken(0.9, 0.1)] * 3, 'keinen brauchbaren'), ([ecken(math.nan, -0.5)] * 3, 'keinen brauchbaren')):
         with pytest.raises(Unbrauchbar, match=grund):
             flaeche.platz_aus(messungen)
