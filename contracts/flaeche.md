@@ -50,7 +50,8 @@ Geschrieben in [`flaeche.py`](../src/roboterarm_planning/roboterarm_planning/fla
 ## Was damit noch fehlt
 
 - **Andere Dinge** auf der Fläche, Hängeschränke darüber und Schränke daneben sagt ihm niemand. Er sieht sie selbst ([Umsehen](../src/roboterarm_nachmessen/README.md#umsehen)).
-- **Was der Roboter neben sich nicht sieht.** Der L2 des HomeMy erkennt eine offene Tür, eine Wand und einen vorstehenden Kühlschrank (252 von 252 Fällen, Simulation der L2-Sitzung). Er sieht kein Glas, nichts, was nur oben hängt, etwa eine Dunstabzugshaube, und nichts dicht neben der Schulter oder dahinter. Was dort steht, müsste er sich vom Heranfahren merken. Den Platz meldet er noch nicht, das braucht dort ein Ja des Besitzers.
+- **Was der Roboter neben sich nicht sieht.** Der L2 des HomeMy erkennt eine offene Tür, eine Wand und einen vorstehenden Kühlschrank (252 von 252 Fällen, Simulation der L2-Sitzung). Er sieht kein Glas und nichts, was nur oben hängt, etwa eine Dunstabzugshaube. Den Platz meldet er noch nicht, das braucht dort ein Ja des Besitzers.
+- **Neben und hinter der Schulter** sieht der L2 am Standplatz nichts. Auf 0,8 m Höhe misst er erst ab 5 cm vor der Schulter, auf 1,2 m ab 20 cm. Den Rest müsste er sich vom Heranfahren merken. Auch dann bleiben zwei Lücken: Kommt danach jemand neben die Schulter, merkt er es nicht, denn der kleine LiDAR sieht dort nur auf 16 cm Höhe. Und wird der Roboter von Hand geschoben oder sein Programm neu gestartet, ist das Gemerkte weg; dann sendet er nichts, und der Arm bleibt stehen.
 - **Hängeschränke über einer Arbeitsplatte** sind meist zu hoch und liegen hinter deren Kante. Aus ihnen greift der Arm nicht.
 - **Flächen über 0,94 m** sieht der L2 des HomeMy nicht mehr von oben. Dort muss die Handkamera messen.
 - **Am Amadeus** ist offen, welcher Sensor die Kante misst.

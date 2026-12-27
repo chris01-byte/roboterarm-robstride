@@ -23,8 +23,8 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
 | `test/test_planung.py` | 101 Prüfungen, ohne ROS. |
-| `test/test_flaeche.py` | 33 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
-| `test/test_flaeche_lesen.py` | 8 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
+| `test/test_flaeche.py` | 40 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
+| `test/test_flaeche_lesen.py` | 12 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
 | `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht, und wie der Arm sich nach dem Durchhang einstellt. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
@@ -163,7 +163,7 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 
 ### Neben einer offenen Tür
 
-Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Schranktür, eine Wand oder ein vorstehender Kühlschrank, sagt ihm der Roboter, wie weit Platz ist (`flaeche/platz`, [Vertrag](../../contracts/flaeche.md)), und er plant mit einer senkrechten Wand an dieser Stelle. Gerechnet am 27.12.2026 an 24 Fächern mit offener Tür und 20 Flächen neben Wand oder Kühlschrank, der Gegenstand 15 cm außen neben der Schulter:
+Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Schranktür, eine Wand oder ein vorstehender Kühlschrank, sagt ihm der Roboter, wie weit Platz ist (`flaeche/platz`, [Vertrag](../../contracts/flaeche.md)), und er plant mit einer senkrechten Wand an dieser Stelle. Gerechnet am 27.12.2026 an 24 Fächern mit offener Tür und 20 Flächen neben Wand oder Kühlschrank, der Gegenstand 15 cm außen neben der Schulter, mit dem ganzen Ablauf samt MoveIt. Zwei Durchgänge, beide mit demselben Ergebnis:
 
 | Platz außen neben der Schulter | gelungen, von den Griffen, die es dort gibt |
 | --- | --- |
@@ -172,7 +172,7 @@ Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Sch
 | 25 bis 30 cm | 1 von 4 |
 | unter 25 cm | in 4 Fällen blieb er stehen |
 
-Keine Bahn kam näher als 10 mm an Tür, Wand oder Kühlschrank. Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben und braucht den Ellbogen außen. So viel Platz außen neben der Schulter braucht er dafür, je nachdem, wie weit die Schulter vor der Kante steht:
+Keine Bahn kam näher als 10 mm an Tür, Wand oder Kühlschrank. Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben, und der Ellbogen ragt nach außen. Eine Haltung ohne diesen Platz gibt es dafür nicht, auch nicht in einem Vorrat mit 5500 zusätzlichen schmalen Haltungen (ausprobiert, brachte keinen Griff mehr). So viel Platz außen neben der Schulter braucht er, je nachdem, wie weit die Schulter vor der Kante steht:
 
 | Höhe der Fläche | 28 cm davor | 33 cm | 38 cm | 43 cm |
 | --- | --- | --- | --- | --- |
