@@ -23,6 +23,7 @@ from scipy import ndimage
 KINDS_ROUND = ('dose', 'becher')
 NEAR_GUESS = 0.010              # m, so well the height of the table is known beforehand (flaeche.KAMERA)
 SMALL_REST = 0.17               # m: Of a table seen less wide than that, the tilt is not to be trusted, see _layer
+LEVEL = math.cos(math.radians(4.0))     # tables stand level, and the calibrated camera adds less than a degree
 
 
 @dataclass
@@ -72,7 +73,7 @@ def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
         if norm < 1e-9:
             continue
         n /= norm
-        if abs(n[2]) < 0.95:
+        if abs(n[2]) < LEVEL:
             continue
         n = n if n[2] > 0 else -n
         count = int(np.sum(np.abs(pts @ n - n @ a) < tol))
@@ -86,7 +87,7 @@ def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
     centroid = near.mean(axis=0)
     _, _, vt = np.linalg.svd(near - centroid, full_matrices=False)
     n = vt[-1] if vt[-1][2] > 0 else -vt[-1]
-    return n, float(n @ centroid)
+    return (n, float(n @ centroid)) if n[2] >= LEVEL else None        # a strip of wall in a cupboard is no table
 
 
 def _layer(points, tol):

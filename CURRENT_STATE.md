@@ -1,10 +1,10 @@
 # Aktueller Stand
 
-Stand: 26.12.2026
+Stand: 27.12.2026
 
 ## Phase
 
-Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappen, Greifer-Attrappe, Treibern, Bahnregler und MoveIt. Er kalibriert sich am Wandbrett mit der Handkamera, sieht sich an einer gemeldeten Stelle um, misst den Gegenstand nach, greift ihn auch zwischen anderen Dingen mit begrenzter Kraft, hebt, trägt und stellt ihn wieder ab. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu sieben Ablaufprüfungen mit ROS 2 Jazzy. Ein RS02 und ein RS00 wurden am 24.12.2026 einzeln am Tisch gelesen, der RS02 ist seit dem 25.12.2026 als J2 eingerichtet und hat dort seine Stellung ohne Bus gehalten. Sonst noch kein echter Motor und kein echter Greifer-Servo. Bewegt hat sich noch kein Arm.
+Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft in der Simulation mit Motor-Attrappe, Kamera-Attrappen, Greifer-Attrappe, Treibern, Bahnregler und MoveIt. Er kalibriert sich am Wandbrett mit der Handkamera, sieht sich an einer gemeldeten Stelle um, misst den Gegenstand nach, greift ihn auch zwischen anderen Dingen und aus einem Schrankfach mit begrenzter Kraft, hebt, trägt und stellt ihn wieder ab. Die Prüfungen ohne ROS laufen mit `pytest` im Hauptordner, dazu sieben Ablaufprüfungen mit ROS 2 Jazzy. Ein RS02 und ein RS00 wurden am 24.12.2026 einzeln am Tisch gelesen, der RS02 ist seit dem 25.12.2026 als J2 eingerichtet und hat dort seine Stellung ohne Bus gehalten. Sonst noch kein echter Motor und kein echter Greifer-Servo. Bewegt hat sich noch kein Arm.
 
 ## Entschieden
 
@@ -89,13 +89,13 @@ Simulation mit Bahnplanung, Kalibrierung, Nachmessen und Greifer. Der Arm läuft
 - Glänzende, durchsichtige und schwarze Gegenstände sind in den künstlichen Tiefenbildern nicht abgebildet.
 - **Glas:** Durchsichtiges sieht eine Tiefenkamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, hält der Arm den Platz für frei. Bis A8 das mit echten Gläsern geklärt hat, steht beim Greifen kein Glas daneben.
 - **Neben dem Roboter** nimmt der Arm an, dass Platz ist. Er schwenkt dort bis 45 cm nach außen. In einer Ecke oder neben einem vorstehenden Kühlschrank muss der Roboter ihm das noch sagen können ([Vertrag](contracts/flaeche.md)).
-- Ein Schrankfach ist noch nicht geplant (D2b). Wände und Böden sieht der Arm inzwischen.
+- **Offene Schranktür:** Aus einem Fach greift der Arm in der Simulation (D2b), eine Tür davor kennt er aber nicht. Steht sie im rechten Winkel ab, stieße er fast immer dagegen. Bis der Roboter ihm sagt, wie viel Platz neben ihm ist, greift er nur aus Fächern ohne Tür oder mit ganz zur Seite geklappter Tür ([Vertrag](contracts/flaeche.md)).
 - Ein Griff kostet zum Umsehen und Planen 25 bis 30 s Rechenzeit, dazu die Fahrten. Das lässt sich verkürzen, wenn er beim Fahren schon weiterrechnet.
 - Höhere Flächen als 0,79 m lehnt die Tischanfahrt des HomeMy bisher ab. Für die Küchenzeile braucht sie den Abstand aus `standplatz.py`, über 0,94 m sieht der L2 die Fläche nicht mehr.
 - „Tragen am Tisch“ gilt bis zu Tischen von 0,79 m bei Hub ganz oben. Über höheren Flächen hält der Arm den Gegenstand still, bis der Roboter zurückgefahren ist ([`contracts/gelenke.md`](contracts/gelenke.md)).
 - Die Padmitte wandert mit der Öffnung: bei 65 mm liegt sie 3,5 mm näher am Handgelenk als der Greifpunkt im Armmodell. Gehört in C3.
 - Greifer vor dem ersten echten Einsatz: die Stufen G1 bis G5. Offen ist dabei, ob der XL330 den Strom an der Versorgung und ohne Vorzeichen meldet, wie `homemy_gripper` annimmt. Meldet er ihn mit Vorzeichen, bricht die Referenzfahrt oder das Greifen mit Fehler ab. Die Kraft ist bis zur Eichung in G4 ein Richtwert; in der Simulation liegt sie 13 % über der Schätzung. Ob 1,0 A beim Greifen den Servo zu warm macht, zeigt G5.
-- HomeMy bindet den Arm auf seinem Arm-Zweig in fester Version ein und hat keine eigene Kopie von `homemy_gripper` mehr (26.12.2026). In den `main` von HomeMy kommt das erst mit einem Ja des Besitzers.
+- HomeMy bindet den Arm in fester Version ein und hat keine eigene Kopie von `homemy_gripper` mehr (26.12.2026). Eine neue Version kommt dort erst mit einem Ja des Besitzers in den `main`.
 - Rutscht ein Gegenstand beim Anheben nach unten durch, merkt der Greifer das nicht. Das kann nur die Kamera prüfen.
 - Mit hängendem Arm darf der Hub am HomeMy in Ruhe höchstens 5 cm sinken, in „Kamera vorn“ höchstens 15 cm. Das muss die Hubsteuerung des Roboters sperren.
 

@@ -135,6 +135,16 @@ def test_a_half_hidden_cup_still_tells_where_it_was_seen(world):
     assert np.linalg.norm(r.details['gesehen'] - [x, y]) < 0.045
 
 
+def test_a_strip_of_wall_is_no_table(world):
+    """In einem Schrankfach sah die Kamera fast nur Wand. Die Ebene darin stand senkrecht, der Tisch lag angeblich 46 m höher."""
+    rng = np.random.default_rng(0)
+    wand = np.column_stack([rng.uniform(0.3, 0.6, 400), 0.25 + rng.normal(0, 0.001, 400), rng.uniform(-0.05, 0.05, 400) - 0.30])
+    assert messen.table_plane(wand, -0.30) is None
+    boden = np.column_stack([rng.uniform(0.3, 0.6, 200), rng.uniform(0.0, 0.25, 200), -0.27 + rng.normal(0, 0.001, 200)])
+    n, off = messen.table_plane(np.vstack([wand, boden]), -0.30)
+    assert n[2] > 0.999 and off == pytest.approx(-0.27, abs=0.002), 'ein Boden 3 cm höher als gemeldet fällt weiter auf'
+
+
 def test_nothing_there(world):
     x, y = spot(world)
     cam = look(world, x, y)

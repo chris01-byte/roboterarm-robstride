@@ -27,7 +27,7 @@ def vor(welt, hoehe, tief=0.12, seitlich=-0.05, wahr=None):
     return scene, np.array([abstand + tief, seitlich])
 
 
-def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda q: True, wahr=None):
+def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda q: True, wahr=None, daneben=None):
     """Umsehen in einer künstlichen Welt. Gibt den Fund zurück und wo der Arm überall war."""
     world, war, rng = welt.world, [], np.random.default_rng(3)
     wahr = wahr or scene
@@ -45,7 +45,7 @@ def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda 
         lage = world.arm.camera(war[-1])
         bild = tiefe.render(leiser, lage, fest + dinge, rng=rng, gripper=world.gripper_depth())
         return lage, bild, 4, world.gripper_filter(world.arm.link6(war[-1]))
-    fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen)
+    fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen, daneben=daneben)
     return fund, war
 
 
@@ -236,9 +236,9 @@ def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt, monk
 
     def geht(q):
         gefragt.append(tuple(q))
-        return len(gefragt) > 1                                         # den ersten Blick findet MoveIt nicht
+        return len(gefragt) > 4                                         # zu den ersten vier Blicken findet MoveIt keinen Weg
     fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=geht)
-    assert fund.wahl and len(war) == len(gefragt) - 1
+    assert fund.wahl and len(war) == len(gefragt) - 4
     assert len(set(gefragt)) == len(gefragt)
     gefragt.clear()
     fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=lambda q: False)
@@ -269,6 +269,10 @@ def test_only_what_is_seen_whole_gets_measured(welt):
     assert not umsehen.ganz_zu_sehen(world.camera, lage, vase, ziel, 0.004)
 
 
+def unsicher(welt, k, orte, ziel):
+    return welt.umsicht._unsicher(k, np.reshape(orte, (-1, 3)), umsehen.Bedarf(k, k.zustand == karte.UNBEKANNT), ziel)
+
+
 def test_a_line_of_sight_through_the_unseen_counts_as_blocked(welt):
     """Links steht eine Flasche, rechts war noch niemand. Nur von vorn ist der Blick auf den Gegenstand sicher frei."""
     scene, ort = vor(welt, 0.75, tief=0.15, seitlich=0.0)
@@ -278,29 +282,103 @@ def test_a_line_of_sight_through_the_unseen_counts_as_blocked(welt):
     k.zustand[quer < 0.10] = karte.FREI
     k.zustand[np.hypot(hinten - 0.08, quer + 0.10) < 0.04] = karte.BELEGT
     k.zustand[hinten > 0.20] = karte.UNBEKANNT                          # hinter ihm liegt sein Schatten, der stört nicht
-    vorn, links, rechts = (np.array(ziel.center) + [-0.30, y, 0.15] for y in (0.0, -0.20, 0.35))
-    anteile = umsehen.verdeckt(k, [vorn, links, rechts], ziel)
-    assert anteile[0] < 0.1 and anteile[1] > 0.3 and anteile[2] > 0.9, anteile
+    vorn, links, rechts = unsicher(welt, k, [np.array(ziel.center) + [-0.30, y, 0.15] for y in (0.0, -0.20, 0.35)], ziel)
+    assert vorn < 0.1 and links > 0.3 and rechts > 0.9, (vorn, links, rechts)
 
 
-def test_he_prefers_the_view_that_is_sure_to_show_the_object(welt):
-    """Rechts vom Gegenstand hat noch niemand hingesehen. Von dort könnte etwas im Bild stehen, also sieht er zuerst von links."""
-    scene, ort = vor(welt, 0.75, tief=0.12, seitlich=0.0)
-    k = karte.Karte(scene)
+def test_he_prefers_the_view_that_is_sure_to_show_the_object(welt, monkeypatch):
+    """Genau dort, wo er am liebsten hindurchsähe, war noch niemand. Es könnte etwas im Bild stehen, also sieht er anders hin."""
+    scene, ort = vor(welt, 0.92, tief=0.14)
     ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + DOSE[1] / 2), *DOSE)
-    quer = k.mitten()[:, 1].reshape(k.form)
-    for seite in (1, -1):
-        k.zustand[...] = karte.FREI
-        k.zustand[(seite * quer > 0.05) & (seite * quer < 0.12)] = karte.UNBEKANNT
-        k.bilder += 1
-        welt.umsicht.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+
+    def blicke(k):
+        welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
         try:
-            blicke = welt.umsicht.naechster(k, k.zustand == karte.UNBEKANNT, nah=ziel)
+            gefunden = welt.umsicht.naechster(k, np.zeros(k.form, bool), nah=ziel)
         finally:
-            welt.umsicht.world.scene = welt.scene
-        assert blicke
-        orte = np.array([welt.umsicht.lagen[n][:3, 3] for _, n in blicke])
-        assert umsehen.verdeckt(k, orte, ziel).max() < 0.1
+            welt.world.scene = welt.scene
+        assert gefunden
+        return [welt.umsicht.lagen[n][:3, 3] for _, n in gefunden]
+    frei, k = karte.Karte(scene), karte.Karte(scene)
+    frei.zustand[...] = k.zustand[...] = karte.FREI
+    frei.bilder = k.bilder = 1
+    weg = blicke(frei)[0][:2] - ziel.center[:2]
+    davor = ziel.center[:2] + 0.06 * weg / np.hypot(*weg)
+    k.zustand[(np.hypot(*(k.mitten()[:, :2] - davor).T) < 0.015).reshape(k.form)] = karte.UNBEKANNT
+    mit = unsicher(welt, k, blicke(k), ziel).max()
+    monkeypatch.setattr(umsehen, 'UNSICHER', 0.0)
+    ohne = blicke(k)
+    monkeypatch.undo()
+    assert mit < 0.1 and unsicher(welt, k, ohne, ziel).max() > 0.3
+
+
+def test_flat_and_distant_looks_measure_worse(welt):
+    """Aus 42 cm und 17 Grad abwärts lag eine Dose 8 mm daneben. So ein Blick reicht zum Suchen, nicht zum Greifen."""
+    ziel = szene.Cylinder('ziel', (0.45, 0.0, -0.25), *DOSE)
+    oben = np.array([0.45, 0.0, -0.25 + DOSE[1] / 2])
+
+    def fehler(weit, grad):
+        strahl = np.array([-math.cos(math.radians(grad)), 0.0, math.sin(math.radians(grad))])
+        return float(umsehen.messfehler(ziel, oben + weit * strahl)[0])
+    assert fehler(0.42, 17) > 0.005 > umsehen.GENAU > fehler(0.42, 40) > fehler(0.25, 40)
+    assert umsehen.GENAU > fehler(0.33, 25), 'an der Küchenzeile und im Fach kommt er oft nicht steiler hin'
+
+
+def test_he_grasps_only_what_was_measured_from_a_good_look(welt, monkeypatch):
+    """Jeder Blick auf den Gegenstand ist zu ungenau: Dann greift er nicht und sagt, woran es liegt."""
+    scene, ort = vor(welt, 0.75)
+    monkeypatch.setattr(umsehen, 'GENAU', 0.0002)
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
+    assert not fund.wahl and fund.messung is not None and len(war) > 3
+    assert 'ungenau' in fund.grund and fund.meldung == griffmeldung.ZUGESTELLT
+
+
+def test_a_neighbour_is_not_grasped_in_place_of_the_reported_object(welt):
+    """Der Gegenstand ist auf 1,5 cm gemeldet, dort steht nichts. 9 cm daneben steht eine andere Dose, die bleibt stehen."""
+    scene, ort = vor(welt, 0.75)
+    fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort + [0.0, 0.09])], daneben=0.015)
+    assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN
+    fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort + [0.0, 0.02])], daneben=0.015)
+    assert fund.wahl and math.dist(fund.messung.center[:2], ort + [0.0, 0.02]) < 0.003
+
+
+def test_a_grasp_through_space_that_stays_unseen_comes_last(welt):
+    scene, ort = vor(welt, 0.75, tief=0.14)
+    mass = messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), DOSE[1], 0.065, 0.065, 0.0, scene.table_top_z, 1000)
+    k = karte.Karte(scene)
+    k.zustand[...] = karte.FREI
+    wege = umsehen.Wege(welt.umsicht, scene, k, blick.body_of(mass, 'dose'), umsehen.griffe(mass, 'dose', scene.table_top_z))
+    alle = [w[1] for w in wege.moegliche(k, 8)]
+    nur = {(a, b): np.argwhere(wege._raeume[a][1] & ~wege._raeume[b][1]) for a in alle for b in alle if a != b}
+    a, b = next((a, b) for a, b in nur if len(nur[a, b]) and len(nur[b, a]) > 1)
+    wege.ohne.update(set(alle) - {a, b})
+    k.zustand[tuple(nur[a, b][0])] = karte.UNBEKANNT                    # dem einen fehlt eine Zelle, dem anderen zwei
+    k.zustand[tuple(nur[b, a][:2].T)] = karte.UNBEKANNT
+    assert [w[:2] for w in wege.moegliche(k, 8)] == [(1, a), (2, b)]
+    vergeblich = np.zeros(k.form, bool)
+    vergeblich[tuple(nur[a, b][0])] = True
+    assert [w[:2] for w in wege.moegliche(k, 8, vergeblich)] == [(2, b), (1, a)]
+    assert [w[1] for w in wege.moegliche(k, 1, vergeblich)] == [b]
+
+
+def test_he_remembers_where_a_look_showed_nothing(welt, monkeypatch):
+    """Vor dem Gegenstand steht etwas, von dem die Kamera nie einen Wert bekommt, etwa Glas."""
+    scene, ort = vor(welt, 0.75, tief=0.14)
+    sehen, moegliche, gemerkt = karte.Karte.sehen, umsehen.Wege.moegliche, []
+    p = karte.Karte(scene).mitten() - [scene.table_front_x, ort[1], scene.table_top_z]
+    glas = (np.abs(p[:, 0] - 0.06) < 0.02) & (np.abs(p[:, 1] - 0.02) < 0.02) & (p[:, 2] < 0.10)
+
+    def ohne_wert(self, *args):
+        sehen(self, *args)
+        self.zustand[glas.reshape(self.form)] = karte.UNBEKANNT
+
+    def merken(self, k, anzahl, vergeblich):
+        gemerkt.append(float(vergeblich.ravel()[glas].mean()))
+        return moegliche(self, k, anzahl, vergeblich)
+    monkeypatch.setattr(karte.Karte, 'sehen', ohne_wert)
+    monkeypatch.setattr(umsehen.Wege, 'moegliche', merken)
+    fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
+    assert not fund.wahl and gemerkt[0] == 0.0 and gemerkt[-1] > 0.5, (fund.unbekannt, gemerkt)
 
 
 def test_a_half_seen_object_is_looked_for_where_it_was_seen(welt, monkeypatch):

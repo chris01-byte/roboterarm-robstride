@@ -158,7 +158,7 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 
 - **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,85 bis 0,93 m auf 40 cm. Dann reicht der Arm bis 20 cm.
 - **Unter 0,55 m und über 1,05 m** ist nicht gerechnet. Für niedrige Flächen müsste der Hub herunter: 20 cm tiefer ist ein Couchtisch von 0,55 m für den Arm wie einer von 0,75 m.
-- **Ein Schrankfach** von 33 × 33 cm, 35 cm tief, erreicht der Arm von 40 cm aus bei Böden in 0,75, 0,90 und 1,05 m Höhe, bis 18 cm tief. Das ist nur gerechnet. Wände und Böden sieht er inzwischen, aber einen Weg hinein hat er noch nicht geplant.
+- **Für ein Schrankfach oder Regal** gelten dieselben Abstände. Der Roboter muss also nicht wissen, ob vor ihm ein Tisch oder ein Fach ist. Der Boden liegt dabei zwischen 0,55 und 1,05 m hoch, das Fach ist mindestens 33 cm breit und innen 26 cm hoch, und der Gegenstand steht höchstens 20 cm hinter der Kante. Eine Tür darf nicht im Weg stehen ([Vertrag](../../contracts/flaeche.md)).
 - **Bis Tisch 0,79 m und 28 cm Abstand** hatte der Arm am 25.12.2026 eine Lücke, 38 cm vor der Schulter. Dort nimmt er seitdem einen Vorgriff von 8 statt 10 cm.
 
 ### Ergebnis
@@ -171,13 +171,14 @@ Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/
 | gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 22 mm |
 | gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 19 von 20 | 21 mm |
 | dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 35 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 24 mm, zu Fremdem 11 mm |
+| Schrankfächer und Regale, der Boden 0,55 bis 1,05 m hoch, 33 bis 80 cm breit, innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge (D2b, 27.12.2026) | 38 von 38 Griffen, die es dort gibt; in 2 weiteren Fächern gibt es keinen | 17 mm, zu Wänden, Böden und Dingen 11 mm |
 | absichtlich falsche Messungen an drei Flächen | 15 von 15-mal blieb der Arm stehen und nannte den Grund | 24 mm |
 
 Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Meist reichten zwei Blicke, höchstens vier. Der eine Griff fehlt an einer 0,94 m hohen, frei stehenden Platte: Hinter ihr ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sieben zwischen fremden Dingen.
 
-Die freien Wege würfelt MoveIt jedes Mal neu, deshalb schwankt der kleinste Abstand: In drei Durchgängen der vollgestellten Flächen waren es 17, 14 und 11 mm, gegriffen hat der Arm jedes Mal dieselben 35.
+Die freien Wege würfelt MoveIt jedes Mal neu, deshalb schwankt der kleinste Abstand: In vier Durchgängen der vollgestellten Flächen waren es 17, 14, 11 und 15 mm, gegriffen hat der Arm jedes Mal dieselben 35.
 
-Bei den vollgestellten Flächen weiß der Arm nichts von den fremden Dingen, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
+Bei den vollgestellten Flächen und den Schrankfächern weiß der Arm nichts von den fremden Dingen und Wänden, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
 
 Nach dem Wegfahren ging es auch, wenn der Roboter zu nah stehen blieb: In 14 ausgesuchten Umgebungen kam der Arm auch 0,56 und 0,52 m vor der Kante noch nach „Tragen“, obwohl der Gegenstand dort bis 8 cm über der Fläche hing.
 

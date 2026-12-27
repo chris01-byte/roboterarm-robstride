@@ -46,11 +46,17 @@ HEBEN = griffablauf.HOCH_HALTEN, 0.04
 RUECKT, SCHRAEG = 0.015, 0.015
 VERSUCHE = 40                   # so viele Haltungen werden höchstens genau geprüft
 VIELE = 2000                    # Zellen
-NAH = 0.15, 0.30                # m vom Gegenstand: Aus dieser Nähe misst die Kamera ihn genau
-REICHT = 0.45                   # m: Kommt sie nicht so nah heran, zählt auch diese Entfernung, dann ist er auf 2 mm vermessen
+NAH = 0.15                      # m: Näher geht die Kamera nicht an ihn heran, sonst passt er nicht ins Bild
+# m, so weit darf seine Messung höchstens danebenliegen, und wie der Fehler wächst: mit dem Quadrat der Entfernung, und je
+# flacher der Blick, desto schmaler ist die Oberseite im Bild. Aus 42 cm und 17° abwärts gemessen lag eine Dose 8 mm daneben,
+# aus derselben Entfernung und 40° abwärts 2 mm (27.12.2026, künstliche Bilder).
+GENAU, JE_M2 = 0.003, 0.009
+UNGENAU = 0.006                 # m: Aus so einem Blick greift er nicht, er weiß danach aber, wo er besser hinsieht
 RAND = 0.012, 0.004             # m um die Oberseite herum muss er ganz im Bild sein: beim Planen eines Blicks, beim Messen
+ANDERER = 0.010                 # m: Liegt seine Mitte so viel weiter weg, als die gemeldete Stelle ungenau ist, ist es ein Nachbar
 BLOCK = 10                      # Bildpunkte: So grob reicht es, um zu schätzen, was ein Blick zeigt.
 GEHOERT_DAZU = 0.012            # m um den Gegenstand: Was dort belegt oder ungesehen ist, ist er selbst
+UNSICHER = 0.5                  # so viel mehr muss ein Blick zeigen, wenn auf dem Weg dorthin noch nichts als frei bekannt ist
 JE_GLIED = 40                   # Punkte auf jedem Glied für die schnelle Vorauswahl
 
 
@@ -101,7 +107,7 @@ class Bedarf:
 
     def __init__(self, karte, maske):
         self.karte = karte
-        offen = maske & (karte.zustand == karten.UNBEKANNT)
+        self.maske = offen = maske & (karte.zustand == karten.UNBEKANNT)
         self.offen = int(offen.sum())
         nummer = np.argwhere(offen)
         if len(nummer) > VIELE:                         # zum Schätzen reicht dann jede achte Zelle
@@ -184,26 +190,29 @@ def ganz_zu_sehen(kamera, lage, davor, ziel, rand):
     return not np.any((hier > 0) & (hier < p[:, 2] - 0.010))
 
 
-def verdeckt(karte, orte, ziel):
-    """Je Kameraort (n, 3) der Anteil der Sichtlinien auf ziel, die durch Belegtes gehen oder durch Raum, den niemand sah.
+def messfehler(ziel, orte):
+    """So weit liegt die Mitte von ziel höchstens daneben, m, wenn die Kamera ihn von diesen Orten (n, 3) aus misst."""
+    strahl = np.reshape(orte, (-1, 3)) - ziel.center - [0.0, 0.0, ziel.height / 2]
+    return JE_M2 * np.linalg.norm(strahl, axis=1) ** 3 / np.maximum(strahl[:, 2], 1e-6)     # Entfernung² / sin(Winkel)
+
+
+def verdeckt(karte, orte, punkte_, egal):
+    """Geht die Sichtlinie von der Kamera durch Belegtes oder durch Raum, den noch niemand sah? (Orte, Punkte)
 
     Von einer Flasche kennt der Arm nur die Seite, die er gesehen hat. Hielte er den Rest für Luft, suchte er sich immer wieder
-    Blicke aus, bei denen sie doch vor dem Gegenstand steht (27.12.2026, im Schrankfach bis zu acht).
+    Blicke aus, bei denen sie doch im Bild steht (27.12.2026, im Schrankfach bis zu acht).
+    egal: Maske der Zellen, die nicht zählen, weil sie zum Gesuchten selbst gehören.
     """
-    w, orte = np.linspace(0, 2 * math.pi, 12, endpoint=False), np.reshape(orte, (-1, 3))
-    ring = ziel.radius * np.column_stack([np.cos(w), np.sin(w), np.zeros(12)])
-    punkte_ = np.vstack([ring + [0, 0, ziel.height / 2], ring - [0, 0, ziel.height / 4]]) + ziel.center     # oben, und weiter unten
-    q = orte[:, None, None] + (punkte_ - orte[:, None])[:, :, None] * np.linspace(0, 1, 40)[:, None]    # (Orte, Punkte, Schritte, 3)
-    p = karte.lokal(q.reshape(-1, 3))
-    zelle = np.floor(p / karten.ZELLE).astype(int)
-    drin = np.all((zelle >= 0) & (zelle < karte.form), axis=1)
-    zu = ~drin & (p[:, 0] > 0)                                  # rund um die Karte ist hinter der Kante nichts bekannt
-    zu[drin] = karte.zustand[tuple(zelle[drin].T)] != karten.FREI
-    zu &= ~ziel.contains(q.reshape(-1, 3), GEHOERT_DAZU)
-    zu = zu.reshape(q.shape[:3]).any(axis=2)
-    vorn = (orte - ziel.center) @ ring.T >= 0                   # unten zählt nur die Seite, die der Kamera zugewandt ist
-    zu_sehen = np.hstack([np.ones_like(vorn), vorn])
-    return (zu & zu_sehen).sum(axis=1) / zu_sehen.sum(axis=1)
+    orte, sperrt = np.reshape(orte, (-1, 3)), karte.gesperrt() & ~egal
+    aus = np.zeros((len(orte), len(punkte_)), bool)
+    for teil in np.linspace(0.0, 1.0, 40):
+        p = karte.lokal((orte[:, None] + teil * (punkte_ - orte[:, None])).reshape(-1, 3))
+        zelle = np.floor(p / karten.ZELLE).astype(int)
+        drin = np.all((zelle >= 0) & (zelle < karte.form), axis=1)
+        zu = ~drin & (p[:, 0] > 0)                              # rund um die Karte ist hinter der Kante nichts bekannt
+        zu[drin] = sperrt[tuple(zelle[drin].T)]
+        aus |= zu.reshape(aus.shape)
+    return aus
 
 
 class Umsicht:
@@ -259,8 +268,8 @@ class Umsicht:
             u, v = _bildpunkt(world.camera, mitte)
             frei &= (mitte[:, 2] > 0.0) & (u >= 0) & (u < world.camera.width) & (v >= 0) & (v < world.camera.height)
         if nah is not None:
-            weit = np.linalg.norm(np.asarray(nah.center) - self.lagen[:, :3, 3], axis=1)
-            frei &= (weit >= NAH[0]) & (weit <= REICHT)
+            fehler = messfehler(nah, self.lagen[:, :3, 3])
+            frei &= (np.linalg.norm(self.lagen[:, :3, 3] - nah.center, axis=1) >= NAH) & (fehler <= UNGENAU)
             frei[frei] = [ganz_zu_sehen(world.camera, self.lagen[i], greifer, nah, RAND[0]) for i in np.flatnonzero(frei)]
             # Auch nichts, was schon bekannt ist, darf davor stehen. Er selbst zählt nicht.
             andere = bedarf.belegt[~nah.contains(bedarf.belegt, 0.010)]
@@ -268,10 +277,10 @@ class Umsicht:
                           for i in np.flatnonzero(frei)]
         weg = np.zeros(len(self.q)) if von is None else JE_RAD * np.abs(self.q - von).max(axis=1)
         blicke = [(bedarf.zeigt(world.camera, self.lagen[i], greifer), i) for i in np.flatnonzero(frei)]
-        if nah is not None:                             # je näher, desto genauer: 10 cm weiter weg wiegt so viel wie 0,2 mehr
-            weg = weg + 2.0 * weit
-            offen = np.flatnonzero(frei)                # und freie Sicht auf ihn so viel wie 50 cm
-            weg[offen] += verdeckt(karte, self.lagen[offen][:, :3, 3], nah)
+        if nah is not None:                             # 1 mm genauer wiegt so viel wie 0,3 mehr zu sehen
+            weg = weg + 300.0 * fehler
+        if karte.bilder and frei.any():
+            weg[frei] += self._unsicher(karte, self.lagen[frei][:, :3, 3], bedarf, nah)
         blicke = sorted((b for b in blicke if b[0] >= WENIG or nah is not None), key=lambda b: weg[b[1]] - b[0])
         gut = []
         for zeigt, i in blicke[:VERSUCHE]:
@@ -280,6 +289,23 @@ class Umsicht:
             if self.frei(i):
                 gut.append((zeigt, i))
         return gut
+
+    @staticmethod
+    def _unsicher(karte, orte, bedarf, nah):
+        """Je Kameraort, wie fraglich es ist, ob der Blick zeigt, was er soll: 0, wenn der Weg dorthin schon als frei bekannt ist.
+
+        Ist es der Gegenstand (nah), zählt es doppelt so viel wie bei dem, was auf dem Weg zum Griff noch fehlt.
+        """
+        if nah is None:
+            punkte_ = bedarf.zellen[np.linspace(0, len(bedarf.zellen) - 1, min(len(bedarf.zellen), 30)).astype(int)]
+            return UNSICHER * verdeckt(karte, orte, punkte_, ndimage.binary_dilation(bedarf.maske, iterations=2)).mean(axis=1)
+        w = np.linspace(0, 2 * math.pi, 12, endpoint=False)
+        ring = nah.radius * np.column_stack([np.cos(w), np.sin(w), np.zeros(12)])
+        punkte_ = np.vstack([ring + [0, 0, nah.height / 2], ring - [0, 0, nah.height / 4]]) + nah.center    # oben, und weiter unten
+        zu = verdeckt(karte, orte, punkte_, nah.contains(karte.mitten(), GEHOERT_DAZU).reshape(karte.form))
+        vorn = (orte - nah.center) @ ring.T >= 0                # unten zählt nur die Seite, die der Kamera zugewandt ist
+        zaehlt = np.hstack([np.ones_like(vorn), vorn])
+        return 2 * UNSICHER * (zu & zaehlt).sum(axis=1) / zaehlt.sum(axis=1)
 
     def _oberflaeche(self, q, ding=None, huelle=False):
         """Punkte auf dem Arm in q. ding: Oberfläche eines gehaltenen Gegenstands im Rahmen arm_grasp_point. huelle: für die
@@ -397,12 +423,13 @@ class Wege:
         huelle, nah = self.karte.raum(zellen[1], 0.0), self.karte.raum(zellen[0], LUFT_UNGESEHEN, ueber_eck=False)
         return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, self.karte.raum(zellen[1], karten.ZELLE) & ~nah
 
-    def moegliche(self, karte, anzahl):
+    def moegliche(self, karte, anzahl, vergeblich=None):
         """Griffe, denen nichts Belegtes im Weg ist: [(Zahl der ungesehenen Zellen, Nummer, Griff, Winkel, ihre Maske)].
 
-        karte: ohne den Gegenstand selbst. Wem am wenigsten fehlt, der steht vorn, bei Gleichstand der bessere Griff.
+        karte: ohne den Gegenstand selbst. Wem am wenigsten fehlt, der steht vorn, bei Gleichstand der bessere Griff. Zuletzt
+        kommen Griffe durch Raum, in den der Arm schon umsonst hineinsehen wollte (vergeblich, Maske).
         """
-        out, belegt = [], karte.nur_belegtes()
+        out, zuletzt, belegt = [], [], karte.nur_belegtes()
         for n, (g, haltungen, grund) in enumerate(self.strecken):
             if grund or n in self.ohne or self._versperrt(belegt, haltungen) or not self.geht(n):
                 continue
@@ -413,10 +440,11 @@ class Wege:
             frei, gesehen, _ = self._raeume[n]
             if not (frei & (karte.zustand == karten.BELEGT)).any():
                 fehlt = gesehen & (karte.zustand == karten.UNBEKANNT)
-                out.append((int(fehlt.sum()), n, g, haltungen, fehlt))
+                umsonst = vergeblich is not None and (fehlt & vergeblich).any()
+                (zuletzt if umsonst else out).append((int(fehlt.sum()), n, g, haltungen, fehlt))
                 if len(out) == anzahl:
                     break
-        return sorted(out, key=lambda w: w[:2])
+        return (sorted(out, key=lambda w: w[:2]) + sorted(zuletzt, key=lambda w: w[:2]))[:anzahl]
 
     def fuer_moveit(self, karte, nummern):
         """Dieselbe Karte, nur frei, wo für diese Griffe allein MoveIts Hülle in Ungesehenes ragt, nicht der wirkliche Arm.
@@ -475,14 +503,17 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     Fertig ist er, wenn auf diesem Weg nichts mehr unbekannt ist und MoveIt ihn plant.
     """
     world, karte, oben, von = umsicht.world, karten.Karte(scene), scene.table_top_z, None
-    out, masken, schon, wege, naechste = Fund(karte=karte), [griffraum(karte, ort)], set(), None, np.inf
+    out, masken, schon, wege, fehler = Fund(karte=karte), [griffraum(karte, ort)], set(), None, np.inf
     genau, abgelehnt, stelle = False, False, np.asarray(ort, float)[:2]
+    vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
     for _ in range(BLICKE):
         world.scene = replace(scene, obstacles=scene.obstacles + (karte,))
         ganz = out.ziel or szene.Cylinder('ungefaehr', (*stelle, oben + UNGEFAEHR[1] / 2), *UNGEFAEHR)
         blicke = umsicht.naechster(karte, masken[0], ganz, schon, von) if out.blicke and not genau else []
+        gesucht = None
         for maske in masken:
-            blicke = blicke or umsicht.naechster(karte, maske, None, schon, von)
+            if not blicke:
+                blicke, gesucht = umsicht.naechster(karte, maske, None, schon, von), maske & (karte.zustand == karten.UNBEKANNT)
         for _, nummer in blicke:
             schon.add(nummer)
             if fahren(umsicht.q[nummer], world.scene):
@@ -490,22 +521,33 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 break
         else:
             out.grund = out.grund or 'kein Blick dorthin'
+            if blicke:
+                continue                                # alle drei lehnte MoveIt ab, es gibt noch andere
             break
         lage, tiefe, bilder, eigenes = aufnehmen()
         karte.sehen(world.camera, lage, tiefe, bilder, eigenes)
         out.blicke += 1
+        if gesucht is not None and out.messung is not None:
+            rest = gesucht & (karte.zustand == karten.UNBEKANNT)
+            if rest.sum() > 0.9 * gesucht.sum():        # auch die Zellen ringsum wird er so nicht zu sehen bekommen
+                vergeblich |= ndimage.binary_dilation(rest, iterations=3)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         wo, wie = (stelle, daneben) if out.messung is None else (out.messung.center[:2], 0.005)
         messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie)
         if messung.table_z:
             flaeche.kamera_stimmt(scene, messung.table_z)
+        ziel = blick.body_of(messung, art) if messung.ok else None
+        ganz_da = messung.ok and ganz_zu_sehen(world.camera, lage, tiefe, ziel, RAND[1])
+        if messung.ok and daneben is not None:
+            weg = math.dist(messung.center[:2] if ganz_da else messung.details['gesehen'], ort[:2]) - daneben
+            if weg > (ANDERER if ganz_da else world.cfg['messen']['halb']):
+                messung = replace(messung, ok=False, reason='dort steht etwas anderes')
         out.etwas_da |= messung.ok or 'Zweifel' in messung.reason
         if messung.ok:
-            ziel = blick.body_of(messung, art)
-            if ganz_zu_sehen(world.camera, lage, tiefe, ziel, RAND[1]):
-                weit = float(np.linalg.norm(np.asarray(ziel.center) - lage[:3, 3]))
-                if weit < naechste:                                 # der nächste Blick auf ihn zählt
-                    out.messung, out.ziel, naechste, genau = messung, ziel, weit, weit <= REICHT
+            if ganz_da:
+                hier = float(messfehler(ziel, lage[:3, 3])[0])
+                if hier < fehler:                                   # der genaueste Blick auf ihn zählt
+                    out.messung, out.ziel, fehler, genau = messung, ziel, hier, hier <= GENAU
                     wege = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben))
             elif out.messung is None and math.dist(messung.details['gesehen'], stelle) > UNGEFAEHR[0]:
                 stelle = messung.details['gesehen']                 # halb gesehen sagt immerhin, wo er ungefähr steht
@@ -517,7 +559,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             continue
         frei = karte.ohne(out.ziel)
         while True:
-            wahl = wege.moegliche(frei, GRIFFE)
+            wahl = wege.moegliche(frei, GRIFFE, vergeblich)
             bekannt = [w for w in wahl if not w[0]] if genau else []
             if not bekannt:
                 break
@@ -534,7 +576,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
         out.erreichbar = bool(wahl) or wege.erreichbar
         if wahl:
             out.unbekannt.append(wahl[0][0])
-            out.grund = f'auf dem Weg zum Griff sind {wahl[0][0]} Zellen nicht zu sehen'
+            out.grund = (f'auf dem Weg zum Griff sind {wahl[0][0]} Zellen nicht zu sehen' if wahl[0][0] else
+                         'der Gegenstand ist von hier nur ungenau zu messen')
         elif not out.erreichbar:
             out.grund = f'von hier aus kein Griff: {wege.gruende}'
             if genau or out.blicke >= NOCHMAL:                          # aus der Ferne gemessen kann er knapp danebenliegen

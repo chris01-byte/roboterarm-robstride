@@ -14,12 +14,12 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
 | `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
-| `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
+| `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen und Schrankfächer für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank, Wände und Böden eines Fachs. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 22 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 43 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_nachmessen.py` | 25 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 55 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -28,7 +28,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 1. Tiefenbild in Punkte im Armrahmen umrechnen, mit dem kalibrierten Kamerasitz aus Abschnitt B.
 2. Punkte auf den eigenen Fingern weglassen. Sie liegen in der unteren Bildhälfte, 5 bis 12 cm vor der Kamera.
 3. Die Tischebene suchen. Auf 1 cm genau hat sie der Roboter schon gemessen, dort zählt die waagrechte Schicht mit den meisten Punkten. Zwischen anderen Dingen ist oft nur ein kleiner Rest des Tisches zu sehen. Ist er schmaler als 17 cm, gilt er als waagrecht: Frei angepasst kippte die Ebene dort zum Brett daneben. In 634 Blicken auf 50 vollgestellte Flächen lag die Höhe am Gegenstand höchstens 1,2 mm daneben, vorher bis 13 mm (26.12.2026).
-4. Punkte über dem Tisch in 8 cm um die gemeldete Stelle, mit 6 cm Rand, auf einem 4-mm-Raster in Gruppen teilen.
+4. Punkte über dem Tisch in 8 cm um die gemeldete Stelle, mit 6 cm Rand, auf einem 4-mm-Raster in Gruppen teilen. Ist die Stelle genauer bekannt, zählt nur, was bis 5 cm neben dieser Genauigkeit beginnt: In einem Schrankfach hielt der Arm sonst eine Tasse daneben für den verdeckten Becher (27.12.2026).
 5. Die Gruppe nehmen, die der gemeldeten Stelle am nächsten kommt. Liegt eine zweite, etwa gleich große Gruppe kaum weiter weg, gibt es keine Messung, sondern „Zweifel“.
 6. Die Oberseite vermessen. Sie ist von oben ganz zu sehen, die Seiten nur von einer Seite. Damit nahe Teile nicht mehr zählen als ferne, kommt sie erst auf ein gleichmäßiges 2-mm-Raster.
    - Dose: Mitte und Fläche des Deckels.
@@ -46,8 +46,8 @@ Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung
 Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand steht. Was sonst dort ist, sagt ihm niemand: Vasen, Flaschen, eine Wand, ein Hängeschrank. Deshalb gilt hinter der Kante **alles als gesperrt, bis die Handkamera dort freien Raum gesehen hat** ([`karte.py`](../roboterarm_planning/roboterarm_planning/karte.py)). Kein Hindernis ist ein Sonderfall, und an jeder Fläche läuft dasselbe:
 
 1. **Überblick.** Der erste Blick geht nur von vor der Kante, denn dahinter kennt der Arm noch nichts. Dabei prüft er auch, ob die Fläche so hoch liegt wie gemessen.
-2. **Messen.** Den Gegenstand vermisst er aus der Nähe, und nur, wenn er ganz zu sehen ist. Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit.
-3. **Nachsehen, wo er hin will.** Er sucht Griffe, als wäre alles Ungesehene frei. Dann sieht er dorthin, wo er für den besten hindurch müsste: heran, anheben und mit stillem Arm gerade zurück, wenn der Roboter wegfährt.
+2. **Messen.** Den Gegenstand vermisst er nur, wenn er ganz zu sehen ist, und so genau, dass der erwartete Fehler höchstens 3 mm beträgt (`messfehler`). Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit. Aus 42 cm und nur 17° abwärts lag sie bis 8 mm daneben, denn so flach ist die Oberseite im Bild nur noch ein schmaler Streifen (27.12.2026). Ist die Stelle auf 1,5 cm genau gemeldet, zählt ein Nachbar nicht, dessen Mitte weiter weg liegt.
+3. **Nachsehen, wo er hin will.** Er sucht Griffe, als wäre alles Ungesehene frei. Dann sieht er dorthin, wo er für den besten hindurch müsste: heran, anheben und mit stillem Arm gerade zurück, wenn der Roboter wegfährt. Zeigt ein Blick dort nichts Neues, etwa weil doch etwas davorsteht, kommen Griffe durch diese Stelle zuletzt an die Reihe.
 4. **Planen.** Ist auf diesem Weg nichts mehr unbekannt, plant MoveIt ihn. Lehnt es ab, sucht der Arm nach einem anderen Griff.
 
 Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
@@ -77,7 +77,7 @@ Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues 
 - **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
 - **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 
-Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Will er den Gegenstand vermessen, zieht er Blicke vor, auf deren Weg zu ihm schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
+Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Er zieht Blicke vor, auf deren Weg dorthin schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
 
 ## Wie der Arm fährt
 
