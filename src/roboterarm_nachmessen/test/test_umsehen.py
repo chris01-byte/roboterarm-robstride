@@ -1,5 +1,6 @@
 """Umsehen vor dem Griff: Wohin sieht der Arm, wann ist er fertig, und wann bleibt er stehen? Ohne ROS."""
 import math
+from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -265,7 +266,7 @@ def test_a_wrong_height_shows_at_the_first_view(welt):
     assert abstand(welt, wahr, war, [next(b for b in wahr.obstacles if b.name == 'tisch')]) > 0.010
 
 
-def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt, monkeypatch):
+def test_a_view_that_cannot_be_reached_is_replaced_as_long_as_there_are_others(welt, monkeypatch):
     scene, ort = vor(welt, 0.75)
     gefragt, naechster = [], welt.umsicht.naechster
 
@@ -286,6 +287,26 @@ def test_a_view_that_cannot_be_reached_is_replaced_and_never_repeated(welt, monk
     gefragt.clear()
     fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=lambda q: False)
     assert not war and not fund.wahl and fund.grund == 'kein Blick dorthin'
+
+
+def test_if_there_is_no_other_view_he_tries_the_refused_ones_again(welt, monkeypatch):
+    """Neben einer offenen Tür gibt es oft nur einen guten Blick, und MoveIt findet erst beim zweiten oder dritten Mal hin."""
+    scene, ort = vor(welt, 0.75)
+    _, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
+    nur, naechster, gefragt = {tuple(q) for q in war}, welt.umsicht.naechster, Counter()
+
+    def wenige(k, maske, nah=None, ohne=(), von=None, anzahl=3):
+        return [(z, n) for z, n in naechster(k, maske, nah, ohne, von, 30) if tuple(welt.umsicht.q[n]) in nur][:anzahl]
+    monkeypatch.setattr(welt.umsicht, 'naechster', wenige)
+
+    def geht(q, erst=1 + umsehen.GEDULD):
+        gefragt[tuple(q)] += 1
+        return gefragt[tuple(q)] >= erst
+    fund, noch = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=geht)
+    assert fund.wahl and {tuple(q) for q in noch} == nur
+    gefragt.clear()
+    fund, noch = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=lambda q: geht(q, 99))
+    assert not noch and fund.grund == 'kein Blick dorthin' and max(gefragt.values()) <= 1 + umsehen.GEDULD
 
 
 def test_only_what_is_seen_whole_gets_measured(welt):

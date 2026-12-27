@@ -36,6 +36,7 @@ WANDERT = 0.010                 # m: So weit seitlich kommt der Roboter beim Zur
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
 BLICKE = 8                      # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
 NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
+GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noch einmal, wenn es keinen anderen mehr gibt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
@@ -519,22 +520,36 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     out, masken, schon, wege, fehler = Fund(karte=karte), [griffraum(karte, ort)], set(), None, np.inf
     genau, abgelehnt, stelle = False, Counter(), np.asarray(ort, float)[:2]     # wie oft MoveIt welchen Griff ablehnte
     vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
+    verweigert, geduld = set(), False                   # Blicke, zu denen MoveIt keinen Weg fand
+
+    def suchen(ganz):
+        """Die besten Blicke, die noch nicht dran waren, und welche Zellen sie zeigen sollen, None beim Messen aus der Nähe."""
+        if out.blicke and not genau:
+            nah = umsicht.naechster(karte, masken[0], ganz, schon, von)
+            if nah:
+                return nah, None
+        for maske in masken:
+            blicke = umsicht.naechster(karte, maske, None, schon, von)
+            if blicke:
+                return blicke, maske & (karte.zustand == karten.UNBEKANNT)
+        return [], None
     for _ in range(BLICKE):
         world.scene = replace(scene, obstacles=scene.obstacles + (karte,))
         ganz = out.ziel or szene.Cylinder('ungefaehr', (*stelle, oben + UNGEFAEHR[1] / 2), *UNGEFAEHR)
-        blicke = umsicht.naechster(karte, masken[0], ganz, schon, von) if out.blicke and not genau else []
-        gesucht = None
-        for maske in masken:
-            if not blicke:
-                blicke, gesucht = umsicht.naechster(karte, maske, None, schon, von), maske & (karte.zustand == karten.UNBEKANNT)
+        blicke, gesucht = suchen(ganz)
+        if not blicke and verweigert:                   # neben einer Tür findet MoveIt oft erst beim zweiten oder dritten Mal hin
+            schon -= verweigert
+            verweigert, geduld = set(), True
+            blicke, gesucht = suchen(ganz)
         for _, nummer in blicke:
             schon.add(nummer)
-            if fahren(umsicht.q[nummer], world.scene):
+            if any(fahren(umsicht.q[nummer], world.scene) for _ in range(GEDULD if geduld else 1)):
                 von = umsicht.q[nummer]
                 break
+            verweigert.add(nummer)
         else:
             out.grund = out.grund or 'kein Blick dorthin'
-            if blicke:
+            if blicke and not geduld:
                 continue                                # alle drei lehnte MoveIt ab, es gibt noch andere
             break
         lage, tiefe, bilder, eigenes = aufnehmen()
