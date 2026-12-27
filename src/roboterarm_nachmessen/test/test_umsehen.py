@@ -174,6 +174,36 @@ def test_he_reaches_into_a_cupboard_like_onto_a_table(welt, hoehe, tief, zufall)
         assert welt.umsicht.kommt_zurueck(fund.karte, haltungen[-1], haut, luft=0.0) or g.pitch_deg
 
 
+def neben(welt, scene, frei):
+    """Dieselbe Szene, und außen neben der Schulter ist nur so viel Platz: (Szene, Welt mit dem passenden Vorrat, die Tür)."""
+    eng = flaeche.mit_seiten(scene, (-frei, 1.0))
+    welt.world.scene = eng
+    try:
+        umsicht = umsehen.Umsicht(welt.world)
+    finally:
+        welt.world.scene = welt.scene
+    tuer = tiefe.Box('tuer', (scene.table_front_x - 0.20, -frei - 0.02, scene.table_top_z), (0.40, 0.02, 1.2), 0.0)
+    return eng, SimpleNamespace(world=welt.world, umsicht=umsicht, scene=welt.scene), tuer
+
+
+@pytest.mark.parametrize('hoehe, tief, frei', [(0.75, 0.12, 0.33), (0.90, 0.10, 0.30)])
+def test_beside_an_open_cupboard_door_he_stays_in_his_lane(welt, hoehe, tief, frei):
+    scene, ort = vor(welt, hoehe, tief, seitlich=-0.15)
+    eng, schmal, tuer = neben(welt, scene, frei)
+    fund, war = umsehen_mit(schmal, eng, ort, [dose(scene, ort), tuer])
+    assert fund.wahl, fund.grund
+    for _, haltungen in fund.wahl:
+        assert abstand(welt, scene, [*war, *haltungen], [umgebung.koerper(tuer)]) > 0.010
+
+
+def test_in_a_lane_too_narrow_to_look_he_says_so(welt):
+    """Nicht „nicht gefunden“: Er hat gar nicht hingesehen."""
+    scene, ort = vor(welt, 0.90, 0.10, seitlich=0.0)
+    eng, schmal, tuer = neben(welt, scene, 0.14)
+    fund, war = umsehen_mit(schmal, eng, ort, [dose(scene, ort), tuer])
+    assert not war and not fund.wahl and fund.grund == 'kein Blick dorthin' and fund.meldung == griffmeldung.ZUGESTELLT
+
+
 def test_an_object_that_is_walled_in_is_left_alone(welt):
     """Rundherum steht etwas, 2 cm daneben: Der Greifer passt nicht dazwischen, und die Person erfährt es."""
     scene, ort = vor(welt, 0.75)

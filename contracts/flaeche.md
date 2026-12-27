@@ -16,6 +16,15 @@ Der Arm greift von jeder Abstellfläche: Tisch, Küchenzeile, Kommode, Schrankfa
 
 Keine Nachricht heißt: keine brauchbare Kante. Der Arm hört nur zu, während er fragt.
 
+`flaeche/platz`, `geometry_msgs/PolygonStamped`, vom Roboter: der freie Platz vor der Kante (D2c, 27.12.2026).
+
+| Feld | Inhalt |
+| --- | --- |
+| `header` | wie oben, derselbe Rahmen und wann gemessen wurde |
+| `polygon.points` | die Ecken. Der Arm nimmt je Seite das engste y und stellt dort eine Wand in seine Planung, vom Boden bis über sich und von der Kante bis hinter sich. Ein Rechteck reicht: links und rechts je ein Wert |
+
+Steht nichts daneben, reicht der Platz so weit, wie der Roboter sieht. Kommt gar keine Nachricht, bleibt der Arm stehen: Er nimmt nicht an, dass Platz ist.
+
 ## Regeln
 
 1. **Erst stehen, dann messen.** Der Roboter steht, bevor der Arm fragt. Es zählen fünf Messungen, die nach der Frage begannen, davon der Median.
@@ -24,7 +33,9 @@ Keine Nachricht heißt: keine brauchbare Kante. Der Arm hört nur zu, während e
 4. **Was niemand gemessen hat, gilt als belegt.** Unter der Fläche ist bis zum Boden alles zu, ob Unterschrank, Schublade oder Stuhl. Nach hinten und zur Seite gilt sie als groß.
 5. **Die Handkamera prüft nach.** Beim ersten Blick sieht sie die Fläche selbst. Liegt sie mehr als 10 mm höher oder tiefer als gemessen, bleibt der Arm stehen. Bis dahin ist er noch ganz vor der Kante, ein Fehler in der Höhe schadet also nicht.
 6. Fährt der Roboter, gilt die Messung nicht mehr.
-7. **Im Schrankfach oder Regal** zählt die Kante des Bodens, auf dem der Gegenstand steht, nicht die eines Bodens darüber oder darunter. Der Roboter steht so weit davor wie vor einem Tisch dieser Höhe und muss dem Arm nicht sagen, dass es ein Fach ist: Wände und Böden sieht der Arm selbst (D2b).
+7. **Neben dem Roboter gemessen wird mit hängendem Arm,** bevor er sich bewegt. Danach verdeckt er dem Sensor die Sicht. Es zählt der engste von drei Werten. Beim Wegfahren nimmt der Arm die Wände mit, 1 cm enger.
+8. **Steht außen neben dem Arm etwas,** etwa eine offene Schranktür, stellt sich der Roboter so, dass der Gegenstand 15 cm außen neben der Schulter liegt. Dann ist es am weitesten weg. Unter 25 cm Platz neben der Schulter, 51 cm neben der Robotermitte, kann der Arm nicht hineinsehen, ohne anzustoßen, und bleibt stehen. Auf der anderen Seite genügt der Platz, den schon der Roboter braucht: 36 cm neben seiner Mitte sind 62 cm neben der Schulter. Deshalb greift meist der Arm auf der Seite der Tür, denn für den anderen stünde sie dem Roboter selbst im Weg.
+9. **Im Schrankfach oder Regal** zählt die Kante des Bodens, auf dem der Gegenstand steht, nicht die eines Bodens darüber oder darunter. Der Roboter steht so weit davor wie vor einem Tisch dieser Höhe und muss dem Arm nicht sagen, dass es ein Fach ist: Wände und Böden sieht der Arm selbst (D2b).
    Der L2 des HomeMy erfüllt das noch nicht. Er nimmt den untersten Boden, den er ab 0,55 m findet, und das war in der Simulation nur in 48 von 82 Fällen der richtige. Abstand und Richtung der Kante stimmten dabei auf höchstens 3 cm und 1,5°, denn die Böden sind vorn bündig (Messung der L2-Sitzung, 27.12.2026). Damit er den richtigen nimmt, muss ihm jemand die ungefähre Höhe sagen. Böden liegen mindestens 26 cm auseinander, 5 bis 10 cm genau reicht also.
 
 | Grenze | Wert |
@@ -39,8 +50,7 @@ Geschrieben in [`flaeche.py`](../src/roboterarm_planning/roboterarm_planning/fla
 ## Was damit noch fehlt
 
 - **Andere Dinge** auf der Fläche, Hängeschränke darüber und Schränke daneben sagt ihm niemand. Er sieht sie selbst ([Umsehen](../src/roboterarm_nachmessen/README.md#umsehen)).
-- **Neben dem Roboter, vor der Kante,** nimmt der Arm an, dass Platz ist. Er schwenkt dort bis 45 cm nach außen. Steht der Roboter in einer Ecke, neben einer Wand oder einem Kühlschrank, der vorsteht, muss er das dem Arm noch sagen können.
-- **Eine offene Schranktür** ist derselbe Fall. Steht sie im rechten Winkel ab, stieße der Arm bei 34 von 36 Griffen gegen die Tür auf seiner Außenseite, bei 4 gegen die auf der anderen. Wüsste er von ihr, käme er in 34 oder 35 von 38 Fächern trotzdem hinein (gerechnet am 27.12.2026). Bis das eingebaut ist, greift er nur aus Fächern ohne Tür oder mit ganz zur Seite geklappter Tür. Der L2 des HomeMy meldet neben einer offenen Drehtür zwar meist keine Kante (66 von 90 Fällen, Simulation), und dann bleibt der Arm stehen. Verlassen kann man sich darauf nicht.
+- **Was der Roboter neben sich nicht sieht.** Der L2 des HomeMy erkennt eine offene Tür, eine Wand und einen vorstehenden Kühlschrank (252 von 252 Fällen, Simulation der L2-Sitzung). Er sieht kein Glas, nichts, was nur oben hängt, etwa eine Dunstabzugshaube, und nichts dicht neben der Schulter. Den Platz meldet er noch nicht, das braucht dort ein Ja des Besitzers.
 - **Hängeschränke über einer Arbeitsplatte** sind meist zu hoch und liegen hinter deren Kante. Aus ihnen greift der Arm nicht.
 - **Flächen über 0,94 m** sieht der L2 des HomeMy nicht mehr von oben. Dort muss die Handkamera messen.
 - **Am Amadeus** ist offen, welcher Sensor die Kante misst.

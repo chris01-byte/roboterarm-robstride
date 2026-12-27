@@ -144,6 +144,18 @@ def test_die_karte_wird_mit_abstand_geplant_und_geht_mit_der_flaeche(mit_karte):
     assert mit_karte.entfernt == ['karte'] and mit_karte.bekommen[-1] == ['tisch']
 
 
+def test_die_waende_neben_dem_roboter_plant_moveit_mit_und_sie_gehen_wieder(mit_karte):
+    eng = flaeche.mit_seiten(mit_karte.world.scene, (-0.25, 0.6))
+    mit_karte.use(eng)
+    assert mit_karte.bekommen[-1] == ['tisch', 'karte', 'platz_aussen', 'platz_innen'] and mit_karte.entfernt == []
+    assert ('arm_base_link', 'platz_aussen') in mit_karte.skip
+    mit_karte.bahnen = [bahn(FREI)]
+    assert mit_karte.drive([0.5] * 6)[0]
+    assert mit_karte.gefragt == [['luft_tisch', 'luft_karte', 'luft_platz_aussen', 'luft_platz_innen']]
+    mit_karte.use(mit_karte.leer)
+    assert sorted(mit_karte.entfernt) == ['karte', 'platz_aussen', 'platz_innen']
+
+
 def test_beim_griff_darf_der_arm_nur_in_keine_gesperrte_zelle(looker, monkeypatch):
     """Den Abstand prüft schon umsehen.py. MoveIts Winkel weichen um ein Haar ab, ein Punkt kann in die Nachbarzelle rutschen."""
     halb = karte.ZELLE / 2

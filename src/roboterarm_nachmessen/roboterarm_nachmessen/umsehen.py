@@ -480,8 +480,8 @@ class Fund:
     @property
     def meldung(self):
         """Ergebnis für arm/griff, wenn es keinen Griff gibt (contracts/griff.md)."""
-        if self.messung is None:
-            return griffmeldung.ZUGESTELLT if self.etwas_da else griffmeldung.NICHT_GEFUNDEN
+        if self.messung is None:                        # ohne einen einzigen Blick weiß er nicht, ob dort etwas steht
+            return griffmeldung.ZUGESTELLT if self.etwas_da or not self.blicke else griffmeldung.NICHT_GEFUNDEN
         return griffmeldung.ZUGESTELLT if self.erreichbar else griffmeldung.NICHT_ERREICHBAR
 
     def ort(self, scene):

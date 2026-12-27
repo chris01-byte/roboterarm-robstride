@@ -116,6 +116,50 @@ def fach(rng, scene, ort, halb):
     return aus
 
 
+def tuer(scene, ort, schrank, lang=0.60):
+    """Die offene Tür zu einem Fach aus fach(), im rechten Winkel an der Seite des Arms, vom Boden bis über das Fach.
+
+    lang: höchstens so breit, m. Ein breiteres Fach hat zwei Türen.
+    """
+    _, block, _, _ = _von_der_kante(scene, ort)
+    aussen, innen = (_quer(scene, b) + seite * b.size[1] / 2 for name, seite in (('seite_aussen', 1), ('seite_innen', -1))
+                     for b in schrank if b.name == name)
+    return block('tuer', (-min(lang, innen - aussen), 0.0), (aussen - 0.02, aussen), (-0.6, 0.6))
+
+
+def nebenan(scene, ort, art, frei):
+    """Eine Wand oder ein 10 cm vorstehender Kühlschrank neben der Fläche, frei m außen neben der Schulter."""
+    _, block, _, _ = _von_der_kante(scene, ort)
+    vorn = {'wand': -1.2, 'kuehlschrank': -0.10}[art]
+    return block(art, (vorn, 0.60), (-frei - 0.60, -frei), (scene.floor_z - scene.table_top_z, 1.0))
+
+
+def _quer(scene, ding):
+    """Wo die Mitte eines Körpers quer zur Kante liegt, m."""
+    yaw = next(b for b in scene.obstacles if b.name == 'tisch').yaw
+    return -math.sin(yaw) * ding.center[0] + math.cos(yaw) * ding.center[1]
+
+
+def platz(scene, dinge, ab=0.05, bis=1.0):
+    """Was der L2 des HomeMy davon sähe: So weit ist im Rahmen des Arms (außen, innen) Platz, m, höchstens bis.
+
+    Es zählt, was vor der Kante steht, und nur weiter vorn als ab: Neben der Schulter und dahinter sieht er nichts.
+    """
+    aussen, innen = -bis, bis
+    for b in dinge:
+        if not isinstance(b, tiefe.Box):
+            continue
+        c, s = math.cos(b.yaw), math.sin(b.yaw)
+        ecken = np.array([(x * b.size[0] / 2, y * b.size[1] / 2) for x, y in ((-1, -1), (-1, 1), (1, 1), (1, -1), (-1, -1))])
+        p = np.vstack([np.linspace(a, e, 50) for a, e in zip(ecken, ecken[1:])]) @ [[c, s], [-s, c]] + b.center[:2]
+        p = p[(p[:, 0] > ab) & (p[:, 0] < scene.table_front_x - 0.02)]
+        if len(p) and p[:, 1].mean() < 0:
+            aussen = max(aussen, float(p[:, 1].max()))
+        elif len(p):
+            innen = min(innen, float(p[:, 1].min()))
+    return aussen, innen
+
+
 def wuerfeln(rng, scene, ort, halb):
     """Nachbarn, Wände und Schränke um einen Gegenstand bei ort (x, y) mit dem Radius halb, als Körper aus tiefe.
 

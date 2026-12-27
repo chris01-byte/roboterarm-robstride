@@ -12,8 +12,10 @@ Der Roboter steht vor einer Fläche, der Arm hängt. Wie hoch und wie weit weg s
             Der Gegenstand ist hier auf 1,5 cm gemeldet, denn welcher von mehreren gemeint ist, klärt erst D4.
   fach      Schrankfächer und Regale, der Boden zwischen 0,55 und 1,05 m, 33 bis 80 cm breit, 26 bis 42 cm hoch, 28 bis 38 cm
             tief, darin bis zu drei andere Dinge (D2b). Auch davon weiß der Arm nichts, und der Roboter steht wie vor einem Tisch.
-  fehler    Der Roboter misst nichts, misst im Fahren, steht schief, oder die Höhe ist 3 cm falsch: Der Arm muss stehen
-            bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
+  neben     Neben dem Arm steht etwas vor der Kante, das der Roboter gemessen hat (D2c): an 24 Fächern die offene Tür, an 20
+            Flächen eine Wand oder ein Kühlschrank.
+  fehler    Der Roboter misst nichts, misst im Fahren, steht schief, sagt nicht, wie viel Platz neben ihm ist, oder die Höhe
+            ist 3 cm falsch: Der Arm muss stehen bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
 
 Der Gegenstand steht bis 9 cm neben der gemeldeten Stelle: die Kopfkamera liegt bis 7 cm daneben, der Rest ist unterwegs
 falsch gezählte Strecke. Je Ankunft wird aus Ruhe alles bis zum Wegfahren geplant und geprüft: umsehen und nachmessen, Höhe
@@ -110,12 +112,48 @@ def faecher(anzahl=40):
     return aus
 
 
+def neben(tueren=24, waende=16, enge=4):
+    """Fächer mit offener Tür auf der Seite des Arms, und Flächen, neben denen eine Wand oder ein Kühlschrank steht.
+
+    Der Roboter steht so, dass der Gegenstand 15 cm außen neben der Schulter liegt (contracts/flaeche.md, Regel 8). Neben der
+    Schulter sind dann mindestens 25 cm Platz. In den letzten Fällen sind es nur 11 bis 22, dort darf der Arm stehen bleiben.
+    """
+    aus = []
+    for a in faecher(tueren) + flaechen(waende + enge, zufall=28):
+        nr = len(aus) + 1
+        rng, gier, quer = np.random.default_rng(4000 + nr), math.radians(a['wahr'][1]), -0.15
+        a = a | {'nr': nr, 'genau': 0.015, 'neben': 'tuer'}
+        if 'fach' not in a:
+            eng = nr > tueren + waende
+            a |= {'neben': str(rng.choice(['wand', 'kuehlschrank'])), 'frei': float(rng.uniform(*((0.11, 0.22) if eng else (0.27, 0.45)))),
+                  'eng': eng}
+            winkel = float(rng.uniform(0, 2 * math.pi))
+            a['gemeldet'] = [s + 0.015 * f(winkel) for s, f in zip(a['steht'], (math.cos, math.sin))]
+            quer = max(quer, 0.10 - a['frei'])              # der Gegenstand steht mindestens 10 cm neben der Wand
+        weg = (quer - a['steht'][1]) / math.cos(gier)       # an der Kante entlang, sie ist überall gleich weit weg
+        for name in ('steht', 'gemeldet'):
+            a[name] = [round(s + weg * r, 4) for s, r in zip(a[name], (-math.sin(gier), math.cos(gier)))]
+        aus.append(a)
+    return aus
+
+
 def fremdes(a, wahr, art):
     """Die fremden Körper dieser Ankunft, immer dieselben. wahr: Szene mit der wahren Fläche."""
     from roboterarm_nachmessen import umgebung
+    if 'frei' in a:
+        return [umgebung.nebenan(wahr, a['steht'], a['neben'], a['frei'])]
     if 'fremd' not in a:
         return []
-    return (umgebung.fach if 'fach' in a else umgebung.wuerfeln)(np.random.default_rng(a['fremd']), wahr, a['steht'], halbmesser(wahr, art))
+    rng, stellen = np.random.default_rng(a['fremd']), umgebung.fach if 'fach' in a else umgebung.wuerfeln
+    dinge = stellen(rng, wahr, a['steht'], halbmesser(wahr, art))
+    return dinge + [umgebung.tuer(wahr, a['steht'], dinge)] if 'neben' in a else dinge
+
+
+def platz_gemessen(wahr, dinge, rng):
+    """Wie weit links und rechts neben sich der L2 des HomeMy Platz misst, im Rahmen des Roboters: 1,0 bis 1,6 cm zu wenig."""
+    from roboterarm_nachmessen import umgebung
+    aussen, innen = umgebung.platz(wahr, dinge)
+    return tuple(wahr.foot[1] + y for y in (innen - rng.uniform(0.010, 0.016), aussen + rng.uniform(0.010, 0.016)))
 
 
 def gerade_gestellt(a, art):
@@ -143,6 +181,9 @@ def fehler():
                                          ('misst 3 cm zu tief', (abstand, grad, hoehe - 0.03), 'cm höher'),
                                          ('misst 3 cm zu hoch', (abstand, grad, hoehe + 0.03), 'cm tiefer')):
             aus.append(vorlage | {'nr': len(aus) + 1, 'gemessen': gemessen, 'erwartet': erwartet, 'name': name})
+    for vorlage in flaechen()[:3]:
+        aus.append(vorlage | {'nr': len(aus) + 1, 'erwartet': 'wie viel Platz', 'name': 'sagt nichts über den Platz neben sich',
+                              'schweigt': True})
     return aus
 
 
@@ -152,13 +193,15 @@ def als_flaeche(werte, fehler=(0.0, 0.0, 0.0)):
 
 
 class Kantensensor:
-    """Meldet die Kante wie der L2 des HomeMy: fünfmal je Sekunde, mit dem Fehler der Ankunft und 1 mm Rauschen."""
+    """Meldet die Kante wie der L2 des HomeMy: fünfmal je Sekunde, mit dem Fehler der Ankunft und 1 mm Rauschen. Und den Platz
+    neben dem Roboter, None: Dazu schweigt er."""
 
     def __init__(self, node):
-        from geometry_msgs.msg import PoseWithCovarianceStamped
-        from roboterarm_planning.flaeche_lesen import RAHMEN, THEMA
-        self.typ, self.rahmen, self.node, self.werte = PoseWithCovarianceStamped, RAHMEN, node, None
+        from geometry_msgs.msg import Point32, PolygonStamped, PoseWithCovarianceStamped
+        from roboterarm_planning.flaeche_lesen import RAHMEN, THEMA, THEMA_PLATZ
+        self.typ, self.rahmen, self.node, self.werte, self.platz = PoseWithCovarianceStamped, RAHMEN, node, None, None
         self.pub, self.rng = node.create_publisher(PoseWithCovarianceStamped, THEMA, 5), np.random.default_rng(3)
+        self.vieleck, self.ecke, self.neben = PolygonStamped, Point32, node.create_publisher(PolygonStamped, THEMA_PLATZ, 5)
         self.gezaehlt = 0
         node.create_timer(0.2, self.senden)
 
@@ -176,6 +219,11 @@ class Kantensensor:
         for i, s in zip((0, 35, 14), L2_FEHLER):
             msg.pose.covariance[i] = s * s
         self.pub.publish(msg)
+        if self.platz is not None:
+            links, rechts = self.platz
+            m = self.vieleck(header=msg.header)
+            m.polygon.points = [self.ecke(x=x, y=y) for x, y in ((0.05, links), (p.x, links), (p.x, rechts), (0.05, rechts))]
+            self.neben.publish(m)
 
 
 class Zeuge:
@@ -214,8 +262,8 @@ def trocken(looker, planer, leser, ausgang, a, art, gier, rng):
     hoehe = wahr.objects[art]['hoehe']
     ding = szene.Cylinder('ding', (*steht, wahr.table_top_z + hoehe / 2), halbmesser(wahr, art), hoehe)
     fuss = {('arm_base_link', b.name) for b in (platte, ding, *fremd)}
-    if fremd:
-        aus['moeglich'] = moeglich(looker, wahr, fremd, art, steht, gier)
+    if fremd:                                       # neben einer Tür zu nah an der Schulter sieht er gar nicht erst hin
+        aus['moeglich'] = not a.get('eng') and moeglich(looker, wahr, fremd, art, steht, gier)
 
     def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=((0.0, 0.0),)):
         """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: So weit ist der Roboter
@@ -323,13 +371,13 @@ def moeglich(looker, wahr, fremd, art, steht, gier):
 def main():
     parser = argparse.ArgumentParser(description='Griff an gemessenen Flächen (D2, D3) in der Simulation')
     parser.add_argument('ergebnis', nargs='?', help='Datei für die Messwerte, JSON')
-    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fach', 'fehler'], default='tische')
+    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fach', 'neben', 'fehler'], default='tische')
     parser.add_argument('--nur', type=lambda t: [int(v) for v in t.split(',')], help='nur diese Ankünfte')
     parser.add_argument('--arten', type=lambda t: t.split(','), help='sonst je Ankunft einer von dreien, reihum')
     parser.add_argument('--wo', type=int, help='nur ausgeben, was für diese Ankunft in der Physik steht, für --fahren')
     parser.add_argument('--fahren', action='store_true', help='den Arm fahren und greifen lassen')
     args = parser.parse_args()
-    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fach': faecher, 'fehler': fehler}[args.reihe]()
+    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fach': faecher, 'neben': neben, 'fehler': fehler}[args.reihe]()
     if args.wo is not None:
         from roboterarm_nachmessen import umgebung
         a = next(a for a in alle if a['nr'] == args.wo)
@@ -390,13 +438,16 @@ def main():
             kopf = (f"{a['nr']:2d}. {art}, Fläche {a['tisch']:.2f} m, Schulter {a['kante'] * 100:.0f} cm davor, Gegenstand "
                     f"{a['tief'] * 100:.0f} cm dahinter, gemeldet {daneben * 100:.1f} cm daneben")
             sensor.werte = a['gemessen']
+            wahr = als_flaeche(a['wahr']).in_szene(ausgang, reserve=0.0)
+            dinge = umgebung.vorhanden() if args.fahren else fremdes(a, wahr, art)
+            sensor.platz = None if a.get('schweigt') else platz_gemessen(wahr, dinge, np.random.default_rng(a['nr']))
             if args.fahren:
                 print(kopf, flush=True)
                 # In der Physik steht die Fläche gerade. Gemeldet wird sie mit denselben Fehlern, nur ohne die Drehung.
                 sensor.werte = [a['kante'] + a['gemessen'][0] - a['wahr'][0], a['gemessen'][1] - a['wahr'][1], a['gemessen'][2]]
-                if 'fremd' in a:                                # rechnet einige Sekunden, danach muss die Uhr erst aufholen
+                if dinge:                                       # rechnet einige Sekunden, danach muss die Uhr erst aufholen
                     gerade = als_flaeche((a['kante'], 0.0, a['tisch'])).in_szene(ausgang, reserve=0.0)
-                    entry['moeglich'] = moeglich(looker, gerade, map(umgebung.koerper, umgebung.vorhanden()), art, a['steht'], gier)
+                    entry['moeglich'] = moeglich(looker, gerade, map(umgebung.koerper, dinge), art, a['steht'], gier)
                 looker.use(leser.messen(looker.spin_wall).in_szene(ausgang))
                 result = ein_griff(c, looker, planer, world, art, *a['steht'], gier, np.array(a['gemeldet']), entry, genau=a.get('genau'))
                 entry['bestanden'] = result is True and not entry['gruende'] and not entry['stoesse']

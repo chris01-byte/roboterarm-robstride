@@ -20,7 +20,12 @@ RESERVE = 0.010, 0.030          # m: Um so viel rückt die Kante für die Planun
 SEITLICH = 0.35                 # m neben der Schulter arbeitet der Arm, dort zählt auch der Fehler der Drehung
 TIEFE, BREITE = 0.80, 2.40      # m, so groß gilt die Fläche. Wo sie endet, misst niemand.
 KAMERA = 0.010                  # m, so weit darf die Handkamera die Fläche anders sehen als der Roboter
-
+# Was neben dem Roboter vor der Kante steht, eine offene Schranktür, eine Wand, ein Kühlschrank, ist für den Arm auf jeder Seite
+# eine senkrechte Wand vom Boden bis über ihn, von der Kante bis hinter ihn, so dick, dass keine Bahn dahinter herumführt.
+AUSSEN, INNEN = 'platz_aussen', 'platz_innen'
+WAND_HINTEN, WAND_DICK, WAND_HOCH = -0.60, 0.50, 1.00       # m hinter und über der Schulter
+PLATZ = 0.08                    # m neben der Schulter: So viel braucht schon der hängende Arm mit etwas Luft
+PLATZ_ANZAHL = 3                # so oft misst der Roboter, was neben ihm steht. Es zählt der engste Wert.
 
 RAHMEN = 'base_footprint'       # So heißt der Rahmen des Roboters, derselbe wie im Körpermodell
 
@@ -36,6 +41,7 @@ class Flaeche:
     drehung: float              # rad: Richtung in die Fläche hinein, 0 gerade voraus, positiv nach links
     hoehe: float                # m, Oberseite über dem Boden
     fehler: tuple = (0.004, math.radians(0.5), 0.001)       # Standardabweichung der drei Werte
+    platz: tuple = None         # m, y links und rechts vor der Kante: Bis dorthin ist neben dem Roboter Platz. None: überall
 
     @property
     def reserve(self):
@@ -57,8 +63,39 @@ class Flaeche:
         oben, reserve = self.hoehe + scene.floor_z, self.reserve if reserve is None else reserve
         mitte = hinein * (weg + (TIEFE - reserve) / 2)
         block = szene.Box('tisch', (*mitte, oben - self.hoehe / 2), (TIEFE + reserve, BREITE, self.hoehe), drehung)
-        return replace(scene, table_top_z=oben, table_front_x=weg / math.cos(drehung),
-                       obstacles=tuple(b for b in scene.obstacles if b.name != 'tisch') + (block,))
+        neu = replace(scene, table_top_z=oben, table_front_x=weg / math.cos(drehung),
+                      obstacles=tuple(b for b in scene.obstacles if b.name != 'tisch') + (block,))
+        if self.platz is None:
+            return mit_seiten(neu, None)
+        neben = [seite * (y - scene.foot[1]) for y in self.platz]               # von der Schulter aus, positiv: innen
+        return mit_seiten(neu, (min(neben), max(neben)))
+
+
+def mit_seiten(scene, platz):
+    """Die Szene mit Wänden neben dem Roboter. platz: y im Rahmen des Arms (außen, innen), m, None: keine Wände."""
+    ohne = tuple(b for b in scene.obstacles if b.name not in (AUSSEN, INNEN))
+    if platz is None:
+        return replace(scene, obstacles=ohne)
+    aussen, innen = platz
+    if not (aussen <= -PLATZ and innen >= PLATZ):
+        raise Unbrauchbar(f'Neben der Schulter sind nur {min(-aussen, innen) * 100:.0f} cm Platz, der Arm braucht mindestens '
+                          f'{PLATZ * 100:.0f}.')
+    tisch = next(b for b in scene.obstacles if b.name == 'tisch')
+    unten, waende = scene.floor_z, []
+    for name, y, dazu in ((AUSSEN, aussen, -1.0), (INNEN, innen, 1.0)):
+        vorn = scene.table_front_x - math.tan(tisch.yaw) * y                    # bis zur Kante, dahinter weiß die Karte mehr
+        waende.append(szene.Box(name, ((vorn + WAND_HINTEN) / 2, y + dazu * WAND_DICK / 2, (WAND_HOCH + unten) / 2),
+                                (vorn - WAND_HINTEN, WAND_DICK, WAND_HOCH - unten)))
+    return replace(scene, obstacles=ohne + tuple(waende))
+
+
+def seiten(scene):
+    """Kehrt mit_seiten um: (außen, innen) oder None."""
+    waende = {b.name: b for b in scene.obstacles}
+    if AUSSEN not in waende:
+        return None
+    a, i = waende[AUSSEN], waende[INNEN]
+    return a.center[1] + a.size[1] / 2, i.center[1] - i.size[1] / 2
 
 
 def zum_roboter(scene, punkt):
@@ -90,6 +127,19 @@ def aus_messungen(messungen):
         raise Unbrauchbar(f'Der Roboter steht {abs(math.degrees(drehung)):.0f} Grad schief vor der Fläche, erlaubt sind '
                           f'{math.degrees(SCHIEF):.0f}.')
     return Flaeche(abstand, drehung, hoehe, tuple(float(v) for v in np.median(fehler, axis=0)))
+
+
+def platz_aus(messungen):
+    """(links, rechts) für Flaeche.platz aus mehreren Messungen, jede die Ecken [(x, y)] des freien Platzes vor der Kante.
+
+    Schweigt der Roboter dazu, nimmt der Arm nicht an, dass Platz ist.
+    """
+    if len(messungen) < PLATZ_ANZAHL:
+        raise Unbrauchbar('Der Roboter sagt nicht, wie viel Platz neben ihm ist.')
+    y = np.array([p[1] for ecken in messungen for p in ecken], float)
+    if not np.isfinite(y).all() or any(not (min(p[1] for p in ecken) < 0.0 < max(p[1] for p in ecken)) for ecken in messungen):
+        raise Unbrauchbar('Der Roboter meldet neben sich keinen brauchbaren Platz.')
+    return float(y[y > 0].min()), float(y[y < 0].max())
 
 
 def kamera_stimmt(scene, gesehen_z):

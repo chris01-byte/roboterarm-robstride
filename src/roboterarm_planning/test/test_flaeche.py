@@ -146,3 +146,57 @@ def test_the_hand_camera_has_the_last_word(scene):
             flaeche.kamera_stimmt(neu, neu.table_top_z + daneben)
     with pytest.raises(Unbrauchbar):
         flaeche.kamera_stimmt(neu, math.nan)
+
+
+# ---- Platz neben dem Roboter: offene Schranktür, Wand, Kühlschrank ------------------------------------------------------
+
+@pytest.mark.parametrize('arm, seite', [('rechts', 1.0), ('links', -1.0)])
+def test_what_stands_beside_the_robot_becomes_a_wall_on_the_right_side(beide, arm, seite):
+    """Rechts ist nur 52 cm neben der Mitte frei, links 90. Für den linken Arm ist rechts innen."""
+    scene = beide(arm)
+    neu = Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.90, -0.52)).in_szene(scene)
+    fuss = scene.foot[1]
+    erwartet = sorted(seite * (y - fuss) for y in (0.90, -0.52))
+    assert flaeche.seiten(neu) == pytest.approx(erwartet)
+    waende = [b for b in neu.obstacles if b.name in (flaeche.AUSSEN, flaeche.INNEN)]
+    assert len(waende) == 2
+
+    def zu(x, y, z):
+        return any(b.contains([[x, y, z]])[0] for b in waende)
+    aussen, innen = erwartet
+    for z in (scene.floor_z + 0.02, 0.0, 0.8):                          # vom Boden bis über den Arm
+        for x in (-0.5, 0.0, neu.table_front_x - 0.01):                 # von hinter ihm bis zur Kante, nicht weiter
+            assert zu(x, aussen - 0.01, z) and zu(x, innen + 0.01, z) and not zu(x, aussen + 0.01, z) and not zu(x, innen - 0.01, z)
+        assert not zu(neu.table_front_x + 0.01, aussen - 0.01, z), 'dahinter weiß die Karte mehr'
+
+
+def test_at_a_slanted_edge_the_walls_still_reach_it(scene):
+    neu = Flaeche(0.40, math.radians(8), 0.75, GENAU, platz=(0.60, -0.60)).in_szene(scene)
+    tisch_ = tisch(neu)
+    for name, dazu in ((flaeche.AUSSEN, 1), (flaeche.INNEN, -1)):
+        wand = next(b for b in neu.obstacles if b.name == name)
+        ecke = wand.center[0] + wand.size[0] / 2, wand.center[1] + dazu * wand.size[1] / 2
+        assert _distance(np.array([[*ecke, neu.table_top_z - 0.01]]), tisch_)[0] < 1e-9, name
+
+
+def test_a_new_measurement_replaces_the_walls_and_none_takes_them_away(scene):
+    eng, weit = (Flaeche(0.35, 0.0, 0.75, GENAU, platz=p) for p in ((0.9, -0.45), (0.9, -0.60)))
+    namen = [b.name for b in weit.in_szene(eng.in_szene(scene)).obstacles]
+    assert namen.count(flaeche.AUSSEN) == namen.count(flaeche.INNEN) == 1
+    assert flaeche.seiten(weit.in_szene(eng.in_szene(scene)))[0] == pytest.approx(-0.60 - scene.foot[1])
+    assert flaeche.seiten(Flaeche(0.35, 0.0, 0.75, GENAU).in_szene(eng.in_szene(scene))) is None
+
+
+def test_without_room_for_the_hanging_arm_it_refuses(scene):
+    with pytest.raises(Unbrauchbar, match='nur 5 cm Platz'):
+        Flaeche(0.35, 0.0, 0.75, GENAU, platz=(0.9, scene.foot[1] - 0.05)).in_szene(scene)
+
+
+def test_of_several_measurements_the_narrowest_counts():
+    def ecken(links, rechts):
+        return [(0.0, links), (0.4, links), (0.4, rechts), (0.0, rechts)]
+    assert flaeche.platz_aus([ecken(0.9, -0.52), ecken(0.7, -0.6), ecken(0.8, -0.5)]) == (0.7, -0.5)
+    for messungen, grund in (([ecken(0.9, -0.5)] * 2, 'wie viel Platz'), ([], 'wie viel Platz'),
+                             ([ecken(0.9, 0.1)] * 3, 'keinen brauchbaren'), ([ecken(math.nan, -0.5)] * 3, 'keinen brauchbaren')):
+        with pytest.raises(Unbrauchbar, match=grund):
+            flaeche.platz_aus(messungen)

@@ -14,7 +14,7 @@ import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning import erreichbar, gewicht, griff, griffablauf, karte, szene
+from roboterarm_planning import erreichbar, flaeche, gewicht, griff, griffablauf, karte, szene
 from roboterarm_planning.planer import SAME_POINT
 from roboterarm_planning.pruefung import check_path, clearances, too_near
 
@@ -26,6 +26,7 @@ body_of = blick.body_of
 # So viel Luft lassen freie Fahrten zu Tisch, Körper und Gegenständen. Der Arm hängt am Greifpunkt bis 5,5 mm durch. Ohne
 # Abstand streifte er in MuJoCo auf 2 von 34 freien Fahrten die Tischplatte, mit 15 und 35 N (24.12.2026).
 ABSTAND = 0.010
+UMGEBUNG = 'tisch', flaeche.AUSSEN, flaeche.INNEN, karte.Karte.name     # Diese Körper ändern sich, wenn der Roboter fährt.
 MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem Tisch und Gegenstand, dann ohne
 # Nach dem Zurückfahren, siehe tragen(). rad, m: So weit dürfen Drehung und Höhe der Fläche anders sein als vorher. Und m:
 # So weit vor der Kante beginnt der Arm eine freie Fahrt, 1 cm mehr als MoveIts Hülle an den Fingern zu groß ist.
@@ -58,29 +59,30 @@ class Looker:
 
     def _scene_changed(self):
         self.skip = {('arm_base_link', b.name) for b in self.world.scene.obstacles}
-        self.tables = [b for b in self.world.scene.obstacles if b.name in ('tisch', karte.Karte.name)]
+        self.tables = [b for b in self.world.scene.obstacles if b.name in UMGEBUNG]
 
     def use(self, scene, moveit_map=None):
         """Plan and check with this scene from now on, for example with the measured surface (Flaeche.in_szene).
 
         moveit_map: MoveIt gets this map instead of the one in the scene, see umsehen.Wege.fuer_moveit.
         """
-        hatte_karte = any(b.name == karte.Karte.name for b in self.tables)
+        vorher = {b.name for b in self.tables}
         self.world.scene, self.moveit_map = scene, moveit_map
         self._scene_changed()
         self.planer.add([moveit_map if moveit_map is not None and b.name == karte.Karte.name else b
                          for b in self.tables])         # MoveIt replaces the body of that name
-        if hatte_karte and not any(b.name == karte.Karte.name for b in self.tables):
-            self.planer.remove([karte.Karte.name])
+        weg = sorted(vorher - {b.name for b in self.tables})
+        if weg:
+            self.planer.remove(weg)
 
     def umsehen(self, hint, kind, lift=None, hint_error=None):
         """Look around until a grasp of the object at hint (x, y) is planned over ground the camera has seen: umsehen.Fund.
 
         lift: how far the arm lifts the object at first, for example to weigh it, m. None: as far as it holds it afterwards.
         hint_error: how far off hint can be at most, m, if that is known, see messen.measure.
-        The planned steps are in found.plan (griffablauf.Outcome), from the way to the pre-grasp on, for run(). Nothing of
-        them is driven yet. The scene then holds the map of what the camera saw. The object itself is not part of it but stands there as body ziel. Without a grasp
-        found.grund says why, and found.meldung what to tell the person.
+        The planned steps are in found.plan (griffablauf.Outcome), from the way to the pre-grasp on, for run(). Nothing of them is
+        driven yet. The scene then holds the map of what the camera saw. The object itself is not part of it but stands
+        there as body ziel. Without a grasp found.grund says why, and found.meldung what to tell the person.
 
         The map holds as long as the robot stands still and nobody moves anything. For another grasp after a drive it starts
         anew: call use() and umsehen() again. Only tragen() takes it along, when the robot has driven straight back.
@@ -148,10 +150,11 @@ class Looker:
     def tragen(self, scene, attached, margin=ABSTAND):
         """Take the held object to „Tragen“, after the robot has driven straight back and stands still: (done, text).
 
-        scene: with the edge measured anew (Flaeche.in_szene), however far away it is now. What the camera saw has moved away
-        with it, so the arm still goes only where it saw free space. Without a map, or if the robot has turned or stands at
-        another surface, everything behind the edge is blocked. What still hangs over the surface comes straight back first, as
-        if the robot drove on. If not done, the arm keeps still in front of the edge or above. attached: as in check_path.
+        scene: with the edge measured anew (Flaeche.in_szene), however far away it is now. What the camera saw has moved away with
+        it, so the arm still goes only where it saw free space. Without a map, or if the robot has turned or stands at
+        another surface, everything behind the edge is blocked. What stands beside the robot (Flaeche.platz) is still there,
+        unless scene knows better. What still hangs over the surface comes straight back first, as if the robot drove on. If
+        not done, the arm keeps still in front of the edge or above. attached: as in check_path.
         """
         start, ding = self.planer.start(self.joints), attached[0][2]
         if not np.all(np.isfinite(start)):
@@ -159,6 +162,11 @@ class Looker:
         alt, vorher = next((b for b in self.tables if b.name == karte.Karte.name), None), self.world.scene
         tisch, jetzt = (next(b for b in s.obstacles if b.name == 'tisch') for s in (vorher, scene))
         weg = scene.table_front_x - vorher.table_front_x
+        if flaeche.seiten(scene) is None and flaeche.seiten(vorher) is not None:
+            # Was neben ihm stand, steht noch dort. Er fuhr gerade, nur etwas zur Seite. Neu messen kann er mit dem Arm davor nicht.
+            aussen, innen = flaeche.seiten(vorher)
+            scene = flaeche.mit_seiten(scene, (min(aussen + umsehen.WANDERT, -flaeche.PLATZ),
+                                               max(innen - umsehen.WANDERT, flaeche.PLATZ)))
         if alt is None or abs(jetzt.yaw - tisch.yaw) > GERADE[0] or abs(scene.table_top_z - vorher.table_top_z) > GERADE[1]:
             alt, weg = karte.Karte(scene), 0.0
         self._umsicht_bereit()
