@@ -329,8 +329,9 @@ def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
             looker.joints = np.array(weiter.end)
         eng([b.positions for b in looker.bahnen[ab:]], fremd, 'fremd_mm', gehalten=gehalten)
         z.ok(looker.umsicht.kommt_zurueck(fund.karte, looker.joints, haut, luft=0.0), 'der Roboter kann zurückfahren')
+        zurueck = max(WEGFAHREN) - a['wahr'][0]                     # so weit fährt er, weiter hält der Arm nicht still
         eng([[looker.joints, looker.joints]], fremd, 'fremd_mm', gehalten=gehalten,
-            weg=[(x, y) for x in np.arange(0.0, 0.41, 0.02) for y in (-WANDERT, WANDERT)])
+            weg=[(x, y) for x in np.append(np.arange(0.0, zurueck, 0.02), zurueck) for y in (-WANDERT, WANDERT)])
         still, am_griff, vorher = looker.joints, (looker.world.scene, looker.moveit_map), len(looker.bahnen)
         for weit in WEGFAHREN:
             looker.use(*am_griff)
