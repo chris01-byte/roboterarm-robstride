@@ -5,7 +5,7 @@ macht die Zellen frei, durch die die Kamera hindurchgesehen hat, und merkt sich,
 Arm nicht zu wissen, was da steht: Vase, Hängeschrank und die Wände eines Fachs sind dasselbe, nämlich nicht frei. Auch der
 Schatten hinter einem Gegenstand bleibt gesperrt, bis ein anderer Blick ihn zeigt.
 
-Die Karte beginnt 8 cm vor der Kante und dort 5 cm unter der Fläche: Geschlossene Türen und Schubladen stehen mit ihren
+Die Karte beginnt 9 cm vor der Kante und dort 5 cm unter der Fläche: Geschlossene Türen und Schubladen stehen mit ihren
 Griffen vor, manchmal auch ein Pfannenstiel. Darunter gilt der Streifen immer als belegt (flaeche.FRONT). Weiter vorn ist der
 Raum frei: Von dort kam der Roboter.
 """
@@ -21,8 +21,8 @@ ZELLE = 0.005
 TIEF, HOCH = 0.42, 0.50         # m hinter der Kante und über der Fläche: So groß ist der Raum, in dem der Arm arbeitet.
 SEITE = -0.60, 0.40             # m neben der Schulter, außen und zur Robotermitte
 # m vor der Kante und dort unter der Fläche: So weit reicht die Karte dem Arm entgegen. Ein Türblatt ist 2 cm dick, sein Griff steht
-# 3 bis 6 cm davor. Mit 10 cm käme der Arm an der Küchenzeile nicht mehr tief genug, dort taucht sein Ellbogen vor der Kante ein.
-VORN, UNTEN = 0.08, 0.05
+# 3 bis 6 cm davor. Was höchstens 9 cm vorsteht, meldet der L2 des HomeMy nicht (contracts/flaeche.md, Regel 4).
+VORN, UNTEN = 0.09, 0.05
 NIEDRIG = 0.03                  # m: Wo die Platte selbst zu sehen ist, steht darauf nichts. So weit darüber gilt das.
 PLATTE = 0.006                  # m, darunter gehört ein Punkt zur Fläche. Weiter weg mehr, siehe rauschen
 TREFFER, BEDECKT = 3, 0.10      # Bildpunkte in einer Zelle, und so viel ihrer Fläche müssen sie bedecken: Dann ist dort etwas.

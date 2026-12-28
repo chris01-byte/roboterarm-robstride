@@ -150,7 +150,7 @@ def fronten(rng, scene, ort, schrank=None):
     def front(name, y, z, griff):
         """Eine Front und ihr Griff, y und z: von, bis. griff: auf welcher Seite er sitzt, oben, unten, links oder rechts."""
         aus.append(block(name, (vorn, vorn + dick), y, z))
-        weit, stark, lang = rng.uniform(0.025, 0.060), rng.uniform(0.010, 0.014), rng.uniform(0.10, 0.30)
+        weit, stark, lang = rng.uniform(0.025, 0.066), rng.uniform(0.010, 0.014), rng.uniform(0.10, 0.30)
         rand, x = rng.uniform(0.03, 0.08), (vorn - weit, vorn - weit + stark)
         if griff in ('oben', 'unten'):
             hoch = z[1] - rand if griff == 'oben' else z[0] + rand

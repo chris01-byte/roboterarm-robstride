@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 25 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 74 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_karte.py`, `test/test_umsehen.py` | 75 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -43,7 +43,7 @@ Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung
 
 ## Umsehen
 
-Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand steht. Was sonst dort ist, sagt ihm niemand: Vasen, Flaschen, eine Wand, ein Hängeschrank. Deshalb gilt hinter der Kante und 8 cm davor **alles als gesperrt, bis die Handkamera dort freien Raum gesehen hat** ([`karte.py`](../roboterarm_planning/roboterarm_planning/karte.py)). Kein Hindernis ist ein Sonderfall, und an jeder Fläche läuft dasselbe:
+Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand steht. Was sonst dort ist, sagt ihm niemand: Vasen, Flaschen, eine Wand, ein Hängeschrank. Deshalb gilt hinter der Kante und 9 cm davor **alles als gesperrt, bis die Handkamera dort freien Raum gesehen hat** ([`karte.py`](../roboterarm_planning/roboterarm_planning/karte.py)). Kein Hindernis ist ein Sonderfall, und an jeder Fläche läuft dasselbe:
 
 1. **Überblick.** Beim ersten Blick bleibt der ganze Arm 9 cm vor der Kante, denn weiter kennt er noch nichts. Dabei prüft er auch, ob die Fläche so hoch liegt wie gemessen.
 2. **Messen.** Den Gegenstand vermisst er nur, wenn er ganz zu sehen ist, und so genau, dass der erwartete Fehler höchstens 3 mm beträgt (`messfehler`). Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit. Aus 42 cm und nur 17° abwärts lag sie bis 8 mm daneben, denn so flach ist die Oberseite im Bild nur noch ein schmaler Streifen (27.12.2026). Ist die Stelle auf 1,5 cm genau gemeldet, zählt ein Nachbar nicht, dessen Mitte weiter weg liegt.
@@ -55,7 +55,7 @@ Findet MoveIt zu einem Blick keinen Weg, nimmt er einen anderen. Gibt es keinen 
 
 Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
 
-**Die Karte** hat Zellen von 5 mm. Sie ist 1 m breit, 50 cm hoch und reicht von 8 cm vor der Kante bis 42 cm dahinter, vor der Kante auch 5 cm unter die Fläche. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
+**Die Karte** hat Zellen von 5 mm. Sie ist 1 m breit, 50 cm hoch und reicht von 9 cm vor der Kante bis 42 cm dahinter, vor der Kante auch 5 cm unter die Fläche. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
 
 | Fall | Regel | Warum |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 | Schatten hinter dem Gegenstand, bis 25 mm | zählt nicht | Er selbst verdeckt den Blick, und die Finger gehen neben ihm vorbei |
 | Kleine ungesehene Inseln mitten im Freien | frei | Was dort wäre, müsste schweben |
 | Hier müsste die Platte zu sehen sein, aber es kam kein Wert | sie ist hier zu Ende, auch weiter hinten | Dahinter liegt nur der ferne Boden. Ein Blick darüber hinweg zeigt nichts, der Arm sucht einen steileren |
-| Gleich hinter der Kante ist freier Raum | auch die 8 cm davor sind auf dieser Höhe frei | Türen, Schubladen und ihre Griffe stehen nur vor dem, was sie verschließen, nie vor einer Öffnung. Was übersteht, etwa ein Pfannenstiel, sieht er auch an der Kante: 2 cm darum herum bleibt gesperrt |
+| Gleich hinter der Kante ist freier Raum | auch die 9 cm davor sind auf dieser Höhe frei | Türen, Schubladen und ihre Griffe stehen nur vor dem, was sie verschließen, nie vor einer Öffnung. Was übersteht, etwa ein Pfannenstiel, sieht er auch an der Kante: 2 cm darum herum bleibt gesperrt |
 | Mehr als 5 cm unter der Fläche, bis 8 cm vor der Kante | immer belegt | Dort sitzen die Griffe der Schubladen, und so tief sieht er nicht nach |
 
 **Gesehen sein muss** der Raum, durch den der wirkliche Arm mit dem Gegenstand kommt, und 5 mm darum herum, nur genau über Eck nicht; zu Belegtem bleiben 10 mm. Die Finger, mit denen MoveIt rechnet, sind bis 12 mm größer. Wo nur sie in Ungesehenes ragen, bekommt MoveIt den Platz frei, und die eigene Prüfung wacht weiter mit der ganzen Karte. Vorher hielt dort eine einzige ungesehene Zelle den Arm am leeren Tisch auf (26.12.2026).
@@ -78,7 +78,7 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 **Was sie nicht kann:**
 
 - **Glas und Spiegelndes** sieht eine Stereokamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, gilt es als frei. Das muss A8 mit echten Gläsern klären; helfen kann die OAK, die sie im Farbbild erkennt.
-- **Weiter als 8 cm vor der Kante** sieht er nicht selbst nach. Wie viel Platz neben dem Roboter ist, sagt ihm der Roboter, siehe [Vertrag](../../contracts/flaeche.md).
+- **Weiter als 9 cm vor der Kante** sieht er nicht selbst nach. Wie viel Platz neben dem Roboter ist, sagt ihm der Roboter, siehe [Vertrag](../../contracts/flaeche.md).
 - **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
 - **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 

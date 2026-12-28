@@ -24,8 +24,9 @@ KAMERA = 0.010                  # m, so weit darf die Handkamera die Fläche and
 # Seite eine senkrechte Wand vom Boden bis über ihn, von der Kante bis hinter ihn, so dick, dass keine Bahn dahinter herumführt.
 WAENDE = AUSSEN, INNEN, HINTEN = 'platz_aussen', 'platz_innen', 'platz_hinten'
 # Unter der Kante stehen oft Türen und Schubladen mit Griffen vor. So tief sieht die Handkamera nicht nach (karte.UNTEN), also
-# gilt dort alles bis karte.VORN vor der Kante als belegt.
-FRONT = 'front'
+# gilt dort alles bis FRONT_VOR vor der Kante als belegt. Das ist 1 cm weniger, als die Karte darüber reicht: Diesen Zentimeter hält der
+# Arm ohnehin Luft. Mit 9 cm käme er an Platten um 0,92 m nur noch 16 statt 20 cm tief, dort taucht sein Ellbogen vor der Kante ein.
+FRONT, FRONT_VOR = 'front', karte.VORN - 0.010
 GEMESSEN = 'tisch', FRONT, *WAENDE                          # diese Körper sind bei jeder Messung ein wenig anders
 WAND_HINTEN, WAND_DICK, WAND_HOCH = -0.60, 0.50, 1.00       # m hinter und über der Schulter. Weiter reicht der Arm nicht
 PLATZ = 0.08                    # m neben der Schulter: So viel braucht schon der hängende Arm mit etwas Luft
@@ -71,7 +72,7 @@ class Flaeche:
         mitte = hinein * (weg + (TIEFE - reserve) / 2)
         block = szene.Box('tisch', (*mitte, oben - self.hoehe / 2), (TIEFE + reserve, BREITE, self.hoehe), drehung)
         hoch = self.hoehe - karte.UNTEN
-        sperre = szene.Box(FRONT, (*(hinein * (weg - karte.VORN / 2)), oben - self.hoehe + hoch / 2), (karte.VORN, BREITE, hoch), drehung)
+        sperre = szene.Box(FRONT, (*(hinein * (weg - FRONT_VOR / 2)), oben - self.hoehe + hoch / 2), (FRONT_VOR, BREITE, hoch), drehung)
         neu = replace(scene, table_top_z=oben, table_front_x=weg / math.cos(drehung),
                       obstacles=tuple(b for b in scene.obstacles if b.name not in ('tisch', FRONT)) + ((block, sperre) if front else (block,)))
         if self.platz is None:

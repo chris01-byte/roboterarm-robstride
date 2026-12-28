@@ -97,7 +97,7 @@ def test_two_maps_never_share_an_answer(welt):
 
 @pytest.mark.parametrize('hoehe', [0.55, 0.75, 0.94])
 def test_the_first_view_keeps_the_whole_arm_in_front_of_the_edge(welt, hoehe):
-    """Hinter der Kante und 8 cm davor kennt er noch nichts. Trotzdem zeigt ihm der erste Blick schon viel."""
+    """Hinter der Kante und 9 cm davor kennt er noch nichts. Trotzdem zeigt ihm der erste Blick schon viel."""
     scene, ort = vor(welt, hoehe)
     k = karte.Karte(scene)
     welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
@@ -678,7 +678,7 @@ def test_where_the_stock_has_no_look_he_finds_a_new_one(welt):
 
 @pytest.mark.parametrize('nr', [4, 9, 23])
 def test_between_closed_doors_he_looks_before_he_reaches_through(welt, nr):
-    """Neben, über und unter dem Fach stehen geschlossene Türen und Schubladen mit Griffen bis 8 cm vor der Kante."""
+    """Neben, über und unter dem Fach stehen geschlossene Türen und Schubladen mit Griffen bis 9 cm vor der Kante."""
     rng = np.random.default_rng(nr)
     scene, ort = vor(welt, (0.62, 0.80, 0.95)[nr % 3], 0.12)
     schrank = umgebung.fach(rng, scene, ort, DOSE[0])

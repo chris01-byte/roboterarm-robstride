@@ -7,6 +7,7 @@ import pytest
 
 from roboterarm_nachmessen import kuenstlich, tiefe, umgebung
 from roboterarm_planning import flaeche, karte, szene
+from roboterarm_planning.erreichbar import LUFT
 from roboterarm_planning.pruefung import check_path, clearances
 
 KANTE, HOEHE = 0.40, 0.75
@@ -51,9 +52,9 @@ def test_at_first_everything_is_blocked_but_where_the_robot_came_from(world):
     assert k.contains([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE + 0.9, 0.0, oben + 0.05], [KANTE + 0.1, 1.5, oben + 0.05],
                        [KANTE + 0.1, 0.0, oben + 0.7]]).all()          # auch neben, hinter und über der Karte
     # Vor der Kante können Türen, Schubladen und ihre Griffe stehen, auch neben und über der Karte und etwas unter der Fläche.
-    assert k.contains([[KANTE - 0.05, 0.0, oben + 0.05], [KANTE - 0.075, 0.0, oben - 0.045], [KANTE - 0.05, 1.5, oben + 0.05],
+    assert k.contains([[KANTE - 0.05, 0.0, oben + 0.05], [KANTE - 0.085, 0.0, oben - 0.045], [KANTE - 0.05, 1.5, oben + 0.05],
                        [KANTE - 0.05, 0.0, oben + 0.7]]).all()
-    assert not k.contains([[KANTE - 0.085, 0.0, oben + 0.05], [0.0, -0.4, oben - 0.2]]).any()      # von dort kam der Roboter
+    assert not k.contains([[KANTE - 0.095, 0.0, oben + 0.05], [0.0, -0.4, oben - 0.2]]).any()      # von dort kam der Roboter
     # In der Platte und tief unter der Kante gilt nicht die Karte, sondern die Fläche mit ihrer Front (flaeche.FRONT).
     assert not k.contains([[KANTE + 0.05, 0.0, oben - 0.02], [KANTE - 0.05, 0.0, oben - 0.06]]).any()
 
@@ -186,7 +187,7 @@ def test_in_front_of_an_opening_there_is_no_door(world):
     assert (k.zustand[:A, :, :O] == karte.UNBEKANNT).all()              # unter der Fläche sagt das Fach nichts
 
 
-@pytest.mark.parametrize('vorstand', [0.03, 0.08])
+@pytest.mark.parametrize('vorstand', [0.03, 0.09])
 def test_a_closed_door_and_its_handle_in_front_of_the_edge_stay_blocked(world, vorstand):
     """Unter dem Boden eine Schublade mit Griff, daneben eine geschlossene Tür: Beides steht vor der Kante."""
     scene = tisch(world)
@@ -203,6 +204,13 @@ def test_a_closed_door_and_its_handle_in_front_of_the_edge_stay_blocked(world, v
         assert (k.zustand.ravel()[umgebung.koerper(d).contains(k.mitten(), 0.003)] == karte.BELEGT).sum() > 20, d.name
     assert zustand(k, scene, -0.05, 0.0, 0.02) == karte.FREI            # vor dem Fach ist nichts
     assert zustand(k, scene, -0.05, 0.25, 0.10) == karte.FREI           # und vor der Tür hat er hingesehen
+
+
+def test_what_the_robot_leaves_out_the_arm_looks_at_itself():
+    """Der L2 des HomeMy meldet nichts, was höchstens so weit vor der Kante steht. Beginnt die Karte erst dahinter, sieht dort niemand
+    nach. Tiefer unter der Fläche gilt alles als belegt, dort zählt der Zentimeter Luft mit."""
+    assert karte.VORN >= umgebung.AN_DER_KANTE
+    assert flaeche.FRONT_VOR + LUFT >= umgebung.AN_DER_KANTE
 
 
 def test_the_measured_object_is_taken_out_and_its_neighbour_is_not(world):
@@ -314,7 +322,7 @@ def test_the_map_stays_at_the_surface_when_the_robot_drives_back(world, grad):
 def test_cells_of_a_volume(world):
     scene = tisch(world)
     k, oben = karte.Karte(scene), scene.table_top_z
-    nummern, drin = k.zellen([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE - 0.0775, 0.0, oben - 0.0475], [KANTE - 0.2, 0.0, oben],
+    nummern, drin = k.zellen([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE - 0.0875, 0.0, oben - 0.0475], [KANTE - 0.2, 0.0, oben],
                               [KANTE + 0.05, 0.0, oben - 0.1], [KANTE - 0.05, 0.0, oben - 0.06]])
     assert drin and len(nummern) == 2 and tuple(nummern[1][[0, 2]]) == (0, 0)       # die drei anderen gehen die Karte nichts an
     assert not k.zellen([[KANTE + 0.05, 0.0, oben + 0.8]])[1]           # über der Karte ist nichts mehr bekannt

@@ -16,7 +16,7 @@ Der Roboter steht vor einer Fläche, der Arm hängt. Wie hoch und wie weit weg s
             Flächen eine Wand oder ein Kühlschrank.
   fronten   Unter der Kante und daneben ist geschlossen (D2d): 40 Fächer zwischen Türen und Schubladen, neben jedem zweiten
             steht seine eigene Tür offen, und 20 Arbeitsplatten über Schubladen, über mancher Kante ragt ein Pfannenstiel. Die
-            Griffe stehen bis 8 cm vor. Auch davon sagt dem Arm niemand etwas.
+            Griffe stehen bis 9 cm vor. Auch davon sagt dem Arm niemand etwas.
   fehler    Der Roboter misst nichts, misst im Fahren, steht schief, sagt nicht, wie viel Platz neben ihm ist, oder die Höhe
             ist 3 cm falsch: Der Arm muss stehen bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
 
@@ -147,7 +147,7 @@ def neben(tueren=24, waende=16, enge=4, neben_schulter=0.20):
 
 
 def fronten(schraenke=40, platten=20):
-    """Fächer zwischen geschlossenen Türen und Arbeitsplatten über Schubladen, alle mit Griffen, die bis 8 cm vor die Kante ragen.
+    """Fächer zwischen geschlossenen Türen und Arbeitsplatten über Schubladen, alle mit Griffen, die bis 9 cm vor die Kante ragen.
 
     Davon sagt dem Arm niemand etwas (contracts/flaeche.md). Neben jedem zweiten Fach steht außen seine eigene Tür offen, über
     der Kante mancher Platte ragt ein Pfannenstiel heraus.
