@@ -29,6 +29,7 @@ DICHT = 0.6                     # so viele Nachbarn stehen gleich neben ihm, die
 TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: Dort stehen die übrigen.
 # Ein Fach, m: Breite, lichte Höhe, Tiefe. IM_FACH: was hineinpasst. PLATZ: so weit von einer Seitenwand steht der Gegenstand.
 FACH, IM_FACH, PLATZ = ((0.33, 0.80), (0.26, 0.42), (0.28, 0.38)), ('flasche', 'paket', 'tasse', 'vase'), 0.11
+AN_DER_KANTE = 0.09             # m vor der Kante: Was so nah davor ist, gehört für den L2 zum Schrank (contracts/flaeche.md)
 
 
 def als_text(dinge):
@@ -127,6 +128,59 @@ def tuer(scene, ort, schrank, lang=0.60):
     return block('tuer', (-min(lang, innen - aussen), 0.0), (aussen - 0.02, aussen), (-0.6, 0.6))
 
 
+def fronten(rng, scene, ort, schrank=None):
+    """Was unter und neben einer Fläche vor ihre Kante ragt: geschlossene Türen und Schubladen mit Griffen, als Körper aus tiefe.
+
+    schrank: das Fach aus fach(). Seine Nachbarn haben meist eine Tür, sie liegt vor den Brettern auf. Das eigene steht offen.
+    None: eine Arbeitsplatte. Dort liegen die Fronten bis 4 cm hinter der Kante, nur die Griffe können vorstehen.
+    """
+    _, block, (_, quer), _ = _von_der_kante(scene, ort)
+    if schrank is None:
+        breite = rng.uniform(0.40, 0.80)
+        aussen = quer - rng.uniform(0.1, breite - 0.1)
+        links, zurueck, oben, licht = aussen + breite, rng.uniform(0.0, 0.04), -rng.uniform(0.04, 0.06), None
+    else:
+        aussen, links = (_quer(scene, b) + seite * b.size[1] / 2 for name, seite in (('seite_aussen', 1), ('seite_innen', -1))
+                         for b in schrank if b.name == name)
+        decke, = (b for b in schrank if b.name == 'decke')
+        zurueck, oben, licht = 0.0, -rng.uniform(0.002, 0.010), decke.center[2] - decke.size[2] / 2 - scene.table_top_z
+    dick, aus = rng.uniform(0.016, 0.022), []
+    vorn, spalt = zurueck - 0.002 - dick, 0.002
+
+    def front(name, y, z, griff):
+        """Eine Front und ihr Griff, y und z: von, bis. griff: auf welcher Seite er sitzt, oben, unten, links oder rechts."""
+        aus.append(block(name, (vorn, vorn + dick), y, z))
+        weit, stark, lang = rng.uniform(0.025, 0.060), rng.uniform(0.010, 0.014), rng.uniform(0.10, 0.30)
+        rand, x = rng.uniform(0.03, 0.08), (vorn - weit, vorn - weit + stark)
+        if griff in ('oben', 'unten'):
+            hoch = z[1] - rand if griff == 'oben' else z[0] + rand
+            mitte = sum(y) / 2
+            aus.append(block('griff_' + name, x, (mitte - lang / 2, mitte + lang / 2), (hoch - stark, hoch)))
+        else:
+            seite = y[1] - rand if griff == 'links' else y[0] + rand
+            mitte = max(z[0] + lang / 2 + 0.03, min(0.10, z[1] - lang / 2 - 0.03))
+            aus.append(block('griff_' + name, x, (seite - stark, seite), (mitte - lang / 2, mitte + lang / 2)))
+    boden = scene.floor_z - scene.table_top_z + 0.10
+    if schrank is None or rng.random() < 0.8:
+        front('front_unten', (aussen + spalt, links - spalt), (max(boden, oben - rng.uniform(0.15, 0.70)), oben), 'oben')
+    for name, y, innen in (('aussen', (aussen - rng.uniform(0.30, 0.60), aussen - spalt), 'links'),
+                           ('innen', (links + spalt, links + rng.uniform(0.30, 0.60)), 'rechts')):
+        if rng.random() < 0.8:
+            z = (max(boden, -0.60), oben) if schrank is None else (max(boden, -rng.uniform(0.0, 0.60)), licht + rng.uniform(0.0, 0.4))
+            gegenueber = {'links': 'rechts', 'rechts': 'links'}[innen]
+            front('front_' + name, y, z, 'oben' if schrank is None else innen if rng.random() < 0.5 else gegenueber)
+    if licht is not None and rng.random() < 0.5:
+        front('front_oben', (aussen + spalt, links - spalt), (licht + rng.uniform(0.004, 0.015), licht + 0.45), 'unten')
+    return aus
+
+
+def pfannenstiel(rng, scene, ort, halb):
+    """Der Stiel einer Pfanne ragt 5 bis 9 cm über die Kante, 12 bis 25 cm neben dem Gegenstand."""
+    _, block, (_, quer), _ = _von_der_kante(scene, ort)
+    y, z = quer + float(rng.choice([-1, 1])) * (halb + rng.uniform(0.12, 0.25)), rng.uniform(0.03, 0.07)
+    return block('stiel', (-rng.uniform(0.05, 0.09), 0.12), (y - 0.012, y + 0.012), (z, z + 0.02))
+
+
 def nebenan(scene, ort, art, frei):
     """Eine Wand oder ein 10 cm vorstehender Kühlschrank neben der Fläche, frei m außen neben der Schulter."""
     _, block, _, _ = _von_der_kante(scene, ort)
@@ -144,7 +198,7 @@ def platz(scene, dinge, ab=0.05, weit=0.80):
     """Was der L2 des HomeMy davon sähe: So weit ist im Rahmen des Arms (außen, innen) Platz, m.
 
     Es zählt, was vor der Kante steht, und nur weiter vorn als ab: Neben der Schulter und dahinter sieht er nichts. Weiter als
-    weit neben die Mitte des Roboters misst er nicht.
+    weit neben die Mitte des Roboters misst er nicht. Geschlossene Türen und Griffe direkt an der Kante lässt er aus.
     """
     aussen, innen = abs(scene.foot[1]) - weit, abs(scene.foot[1]) + weit
     for b in dinge:
@@ -153,7 +207,7 @@ def platz(scene, dinge, ab=0.05, weit=0.80):
         c, s = math.cos(b.yaw), math.sin(b.yaw)
         ecken = np.array([(x * b.size[0] / 2, y * b.size[1] / 2) for x, y in ((-1, -1), (-1, 1), (1, 1), (1, -1), (-1, -1))])
         p = np.vstack([np.linspace(a, e, 50) for a, e in zip(ecken, ecken[1:])]) @ [[c, s], [-s, c]] + b.center[:2]
-        p = p[(p[:, 0] > ab) & (p[:, 0] < scene.table_front_x - 0.02)]
+        p = p[(p[:, 0] > ab) & (p[:, 0] < scene.table_front_x - AN_DER_KANTE)]
         if len(p) and p[:, 1].mean() < 0:
             aussen = max(aussen, float(p[:, 1].max()))
         elif len(p):
