@@ -114,8 +114,8 @@ class Check(Node):
                 nah = clearances(looker.world.geometry, looker.ohne_karte(), JOINTS, q, 0.03, skip=looker.skip, attached=gehalten,
                                  extra=self.fremdes + ([] if gehalten else [ding]))
                 if nah and min(nah.values()) < eng:
-                    (glied, ding), eng = min(nah.items(), key=lambda n: n[1])
-                    wo = f'{glied} vor {ding} bei „{schritt}“'
+                    (glied, was), eng = min(nah.items(), key=lambda n: n[1])
+                    wo = f'{glied} vor {was} bei „{schritt}“'
         anteil = np.mean([p[1] for p in proben]) if proben else 0.0
         print('         frei: ' + ', '.join(f'{text} {100 * np.mean(v):.0f} %' for text, v in teile.items()), flush=True)
         self.ok(eng >= LUFT_FREI and anteil > 0.0, 'frei gemeldet nur mit Luft rundherum',

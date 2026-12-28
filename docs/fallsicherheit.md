@@ -49,6 +49,8 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
 | **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
 
+Dass der ganze Rechner ausfällt, steht nicht in der Tabelle: Dann entscheidet die Stromplatine. Mit der heutigen Platine von HomeMy fällt der Arm nach 0,5 s. Die nächste (A5) lässt ihm den Strom, wenn er frei ist, sobald der Haltetest an RS00 und RS02 bestanden ist. In der Simulation war er bei sieben Griffen 56 bis 70 % der Zeit frei: beim Umsehen, auf den Wegen und wenn er mit dem Gegenstand still steht, bis der Roboter wegfährt. Nicht frei ist er beim Zustellen, Greifen, Anheben und Absetzen.
+
 „Stürzt ab“ hieß dabei zuerst: mit `kill -9` sofort beendet. Bei einem echten Fehler im Programm schreibt Linux erst dessen Speicher weg, und solange sind alle seine Leitungen noch offen. Am Antrieb des HomeMy drehten die Räder deshalb nach einem Absturz einen Moment weiter. Am Arm nachgeprüft am 26.12.2026 mit 2 s Hängen vor dem Ende (`ablauf_halten.py --abzug 2`), für Wächter, Treiber und Brücke, mit und ohne Board: Er hält genauso, 0,0°. Die Motoren halten von selbst und warten auf kein Zeichen.
 
 Dasselbe für den Greifer (`ablauf_greifen.py`, `test_steuerung.py`, `test_gedaechtnis.py`). Fallen gelassen hat er auch vorher nichts, die Spindel hält ohne Strom. Er ließ sich nur nicht mehr öffnen:
@@ -75,7 +77,7 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 
 ## Der Preis
 
-- **Der Arm lässt auch nicht los, wenn er irgendwo klemmt.** Er drückt dann höchstens mit seinen Momentgrenzen, am Greifer rund 20 bis 30 N. `arm/freigeben` mit false macht ihn sofort nachgiebig. Sonst hilft der Not-Halt, und dann fällt er.
+- **Der Arm lässt auch nicht los, wenn er irgendwo klemmt.** Er drückt dann höchstens mit seinen Momentgrenzen, am Greifer rund 20 bis 30 N. `arm/freigeben` mit false macht ihn sofort nachgiebig. Sonst hilft der Not-Halt, und dann fällt er. Ab 90 % der erlaubten Kraft eines Motors gilt der Arm nicht mehr als frei, und fällt dann auch noch der Rechner aus, trennt die Stromplatine.
 - **Nach dem Ende aller Programme hält er weiter.** Wer die Programme mit Strg+C beendet, während der Arm gehoben ist, hat einen Arm mit Kraft und ohne Steuerung. Deshalb vorher absenken: `arm/freigeben` mit false. Ist es passiert: neu starten, dann absenken.
 - **Absenken kennt den Tisch nicht.** Der Wächter führt J2, J4 und J6 gerade nach null. Liegt der Arm vorher auf, wird er weich und bleibt gebremst liegen. Der gewöhnliche Weg nach unten bleibt eine geplante Fahrt in die Ruhestellung.
 
@@ -106,7 +108,7 @@ Offen ist auch, ob ein Motor ohne Strom bremst, wenn er schnell gedreht wird. La
 Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu ändern ist, steht dort in `docs/decisions/2026-12-24-arm-never-falls.md`.
 
 1. **Sofort trennen nur im Notfall:** Not-Halt, Kurzschluss, gefährliche Spannung.
-2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an.** Der Arm hält von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten.
+2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an, solange der Arm frei ist.** Er hält dann von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten. Arbeitet der Arm gerade, muss der Strom weg: Beim Greifen drückte er sonst mit 20 bis 30 N weiter, und niemand könnte ihn anhalten. Ob er frei ist, meldet der Wächter laufend auf `arm/frei` ([Vertrag](../contracts/frei.md)).
 3. **Vor jedem geplanten Abschalten senkt der Roboter den Arm ab** und wartet auf die Antwort von `arm/freigeben` (bis zu 40 s, gewöhnlich 10 s). Mindestens 20 s einplanen: Aus den höchsten Stellungen dauert es in der Simulation 11,0 s.
 4. **Rechtzeitig vor leerem Akku** ebenso.
 5. **Die Spannung bricht unter Last nicht ein.** Sonst schalten sich Motoren mit dem Fehler „Unterspannung“ ab, und ihr Gelenk fällt. Am Labornetzteil gilt das auch für die Strombegrenzung: Greift sie, während der Arm oben ist, sinkt die Spannung.
