@@ -270,18 +270,18 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
         assert (k is mit_karte.karte) is gilt
         assert weg == pytest.approx(szene_neu.table_front_x - am_griff.table_front_x) if gilt else weg == 0.0
         if not gilt:
-            assert k.gesperrt().all() and np.allclose(k.ursprung, karte.Karte(szene_neu).ursprung)
+            assert k.gesperrt()[:, :, karte.OBEN:].all() and np.allclose(k.ursprung, karte.Karte(szene_neu).ursprung)
         assert mit_karte.world.scene.obstacles[-1] is eigene            # geprüft wird mit der eigenen
         assert gestellt[-1] is fuer_moveit and mit_karte.moveit_map is fuer_moveit
     mit_karte.beginn = [float('nan')] * 6                                # ohne Strom: eine klare Antwort, und niemand wird gefragt
     gefragt.clear()
     assert mit_karte.tragen(neu(0.32), gehalten) == (False, 'der Arm meldet keine Winkel') and gefragt == []
     mit_karte.beginn = [0.7] * 6
-    mit_karte.use(mit_karte.leer)                                       # nie umgesehen: alles hinter der Kante ist gesperrt
+    mit_karte.use(mit_karte.leer)                                       # nie umgesehen: hinter der Kante und dicht davor ist alles gesperrt
     gefragt.clear()
     mit_karte.bahnen, mit_karte.gefahren[:] = [bahn(NAH)] * 15, []
     assert not mit_karte.tragen(neu(0.32), gehalten)[0] and mit_karte.gefahren == []
-    assert gefragt[0][0].gesperrt().all() and gefragt[0][1] == 0.0
+    assert gefragt[0][0].gesperrt()[:, :, karte.OBEN:].all() and gefragt[0][1] == 0.0
 
 
 def test_nach_dem_wegfahren_steht_die_offene_tuer_noch_da(mit_karte):

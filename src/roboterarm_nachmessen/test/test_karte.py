@@ -10,6 +10,7 @@ from roboterarm_planning import flaeche, karte, szene
 from roboterarm_planning.pruefung import check_path, clearances
 
 KANTE, HOEHE = 0.40, 0.75
+A, O = karte.KANTE, karte.OBEN      # Nummern der ersten Zelle hinter der Kante und der untersten über der Fläche
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 
 
@@ -42,14 +43,19 @@ def zustand(k, scene, x, y, z):
     return int(k.zustand[tuple(nummer[0])])
 
 
-def test_at_first_everything_behind_the_edge_is_blocked(world):
+def test_at_first_everything_is_blocked_but_where_the_robot_came_from(world):
     scene = tisch(world)
     k = karte.Karte(scene)
     oben = scene.table_top_z
-    assert k.gesperrt().all()
+    assert k.gesperrt()[:, :, O:].all() and k.gesperrt()[:A].all()
     assert k.contains([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE + 0.9, 0.0, oben + 0.05], [KANTE + 0.1, 1.5, oben + 0.05],
                        [KANTE + 0.1, 0.0, oben + 0.7]]).all()          # auch neben, hinter und über der Karte
-    assert not k.contains([[KANTE - 0.05, 0.0, oben + 0.05], [0.0, -0.4, oben - 0.2]]).any()       # von dort kam der Roboter
+    # Vor der Kante können Türen, Schubladen und ihre Griffe stehen, auch neben und über der Karte und etwas unter der Fläche.
+    assert k.contains([[KANTE - 0.05, 0.0, oben + 0.05], [KANTE - 0.075, 0.0, oben - 0.045], [KANTE - 0.05, 1.5, oben + 0.05],
+                       [KANTE - 0.05, 0.0, oben + 0.7]]).all()
+    assert not k.contains([[KANTE - 0.085, 0.0, oben + 0.05], [0.0, -0.4, oben - 0.2]]).any()      # von dort kam der Roboter
+    # In der Platte und tief unter der Kante gilt nicht die Karte, sondern die Fläche mit ihrer Front (flaeche.FRONT).
+    assert not k.contains([[KANTE + 0.05, 0.0, oben - 0.02], [KANTE - 0.05, 0.0, oben - 0.06]]).any()
 
 
 def test_what_the_camera_saw_through_is_free(world):
@@ -132,26 +138,70 @@ def test_nothing_floats_but_what_is_attached_stays(world):
     scene = tisch(world)
     k = karte.Karte(scene)
     k.zustand[:] = karte.FREI
-    k.zustand[20:22, 50:52, 20:22] = karte.UNBEKANNT                    # schwebt: frei
-    k.zustand[20:22, 70:72, 0:12] = karte.UNBEKANNT                     # steht auf der Fläche
-    k.zustand[30:32, 50:52, 20:22] = karte.UNBEKANNT                    # hängt an etwas Belegtem
-    k.zustand[32, 51, 21] = karte.BELEGT
-    k.zustand[8:22, 20:34, 20:34] = karte.UNBEKANNT                     # schwebt, ist aber zu groß, um es zu glauben
-    k.zustand[0, 30:32, 20:22] = karte.UNBEKANNT                        # vorn grenzt es an den Roboter, nicht an etwas
+    stehen, schweben = [], []
+
+    def ungesehen(x, y, z, bleibt):
+        teil = tuple(slice(*v) for v in (x, y, z))
+        k.zustand[teil] = karte.UNBEKANNT
+        (stehen if bleibt else schweben).append(teil)
+    ungesehen((A + 20, A + 22), (50, 52), (O + 20, O + 22), False)
+    ungesehen((A + 20, A + 22), (70, 72), (O, O + 12), True)            # steht auf der Fläche
+    ungesehen((A + 30, A + 32), (50, 52), (O + 20, O + 22), True)       # hängt an etwas Belegtem
+    k.zustand[A + 32, 51, O + 21] = karte.BELEGT
+    ungesehen((A + 8, A + 22), (20, 34), (O + 20, O + 34), True)        # schwebt, ist aber zu groß, um es zu glauben
+    ungesehen((0, 1), (30, 32), (O + 20, O + 22), False)                # vorn grenzt es an den Roboter, nicht an etwas
+    ungesehen((A - 8, A - 6), (90, 92), (0, 4), True)                   # kommt von unten: ein Griff, eine Stuhllehne
+    ungesehen((A - 1, A), (100, 102), (O - 6, O - 4), True)             # sitzt an der Vorderseite der Platte
+    ungesehen((A - 8, A - 6), (110, 112), (O - 6, O - 4), False)
     k._inseln()
     sperre = k.gesperrt()
-    assert not sperre[20:22, 50:52, 20:22].any() and not sperre[0, 30:32, 20:22].any()
-    assert sperre[20:22, 70:72, 0:12].all() and sperre[30:32, 50:52, 20:22].all() and sperre[8:22, 20:34, 20:34].all()
+    assert all(sperre[teil].all() for teil in stehen) and not any(sperre[teil].any() for teil in schweben)
 
 
 def test_the_layer_on_the_edge_follows_the_one_behind_it(world):
+    """Die Kante stimmt nur auf 1 cm, und am Tisch vorbei sieht die Kamera auf den fernen Boden, also nichts."""
     k = karte.Karte(tisch(world))
-    k.zustand[1:, 40:80, 0:20] = karte.FREI
-    k.zustand[0, 60, 5] = karte.BELEGT
+    k.zustand[A + 1:, 40:80, O:O + 20] = karte.FREI
+    k.zustand[A, 60, O + 5] = karte.BELEGT
     k._inseln()
-    vorn = k.zustand[0]
+    vorn = k.zustand[A, :, O:]
     assert (vorn[40:80, 0:20] == karte.FREI).sum() == 40 * 20 - 1 and vorn[60, 5] == karte.BELEGT
     assert (vorn[:40] == karte.UNBEKANNT).all() and (vorn[:, 20:] == karte.UNBEKANNT).all()
+
+
+def test_in_front_of_an_opening_there_is_no_door(world):
+    """Der Streifen vor der Kante ist frei, wo gleich dahinter freier Raum zu sehen war. Sonst nur, wo jemand hinsah."""
+    k = karte.Karte(tisch(world))
+    k.zustand[A:, 40:80, O:O + 20] = karte.FREI
+    k.zustand[A - 6, 60, O + 10] = karte.BELEGT                         # eine Stange quer vor dem Fach
+    k.zustand[A - 3, 45, O] = karte.BELEGT                              # so niedrig ist es noch die Platte selbst
+    k._inseln()
+    davor = k.zustand[:A, :, O:]
+    nah = np.zeros(davor.shape, bool)
+    nah[A - 6 - 4:A - 6 + 5, 56:65, 6:15] = True                        # 2 cm rundherum kennt er vielleicht nur einen Teil
+    hier = np.zeros(davor.shape, bool)
+    hier[:, 40:80, :20] = True
+    assert (davor[hier & ~nah] == karte.FREI).sum() == (hier & ~nah).sum() - 1
+    assert (davor[nah] != karte.FREI).all() and (davor[~hier] == karte.UNBEKANNT).all()
+    assert (k.zustand[:A, :, :O] == karte.UNBEKANNT).all()              # unter der Fläche sagt das Fach nichts
+
+
+@pytest.mark.parametrize('vorstand', [0.03, 0.08])
+def test_a_closed_door_and_its_handle_in_front_of_the_edge_stay_blocked(world, vorstand):
+    """Unter dem Boden eine Schublade mit Griff, daneben eine geschlossene Tür: Beides steht vor der Kante."""
+    scene = tisch(world)
+    oben = scene.table_top_z
+    lade = tiefe.Box('lade', (KANTE - 0.011, 0.0, oben - 0.16), (0.022, 0.80, 0.30))
+    griff = tiefe.Box('griff', (KANTE - vorstand + 0.006, 0.0, oben - 0.03), (0.012, 0.16, 0.012))
+    tuer = tiefe.Box('tuer', (KANTE - 0.011, 0.25, oben + 0.20), (0.022, 0.30, 0.44))
+    dinge = [lade, griff, tuer]
+    k, _, _ = blick_auf(world, scene, dinge, (KANTE + 0.05, 0.0, 0.0), abstand=0.45, ab=40)
+    k, _, _ = blick_auf(world, scene, dinge, (KANTE - 0.04, 0.0, 0.0), abstand=0.30, ab=60, auf=k)
+    for d in dinge:
+        drin = umgebung.koerper(d).contains(k.mitten(), -0.002)
+        assert drin.sum() > 20 and k.gesperrt().ravel()[drin].all(), d.name
+    assert zustand(k, scene, -0.05, 0.0, 0.02) == karte.FREI            # vor dem Fach ist nichts
+    assert zustand(k, scene, -0.05, 0.25, 0.10) == karte.FREI           # und vor der Tür hat er hingesehen
 
 
 def test_the_measured_object_is_taken_out_and_its_neighbour_is_not(world):
@@ -173,16 +223,17 @@ def test_distance_and_thicker_map_agree(world):
     k = karte.Karte(scene)
     k.zustand[:] = karte.FREI
     rng = np.random.default_rng(4)
-    for i in rng.integers(0, k.form, (12, 3)):
+    for i in rng.integers((0, 0, O), k.form, (12, 3)):
         k.zustand[tuple(i)] = karte.BELEGT
     k._weg = None
-    punkte = k.mitten()[rng.integers(0, k.zustand.size, 400)]
+    punkte = k.mitten()[rng.permutation(np.flatnonzero(k._zustaendig(k.lokal(k.mitten()))))[:400]]
     gesperrt = k.mitten()[k.gesperrt().ravel()]
     genau = np.linalg.norm(punkte[:, None] - gesperrt[None], axis=2).min(axis=1)
     wirklich = k.distance(punkte)
     assert np.allclose(wirklich[genau > 1e-6], np.maximum(genau - karte.ZELLE / 2, 1e-6)[genau > 1e-6], atol=1e-5)
-    dick = k.dicker(0.02)
-    assert np.array_equal(dick.gesperrt(), k._entfernung() <= 0.02)
+    dick, platte = k.dicker(0.02), np.zeros(k.form, bool)
+    platte[A:, :, :O] = True                                            # darin ist die Karte nie zuständig
+    assert np.array_equal(dick.gesperrt(), (k._entfernung() <= 0.02) & ~platte)
     assert szene.grown(k, 0.02).name == 'luft_karte' and k.name == 'karte'
 
 
@@ -196,12 +247,13 @@ def test_boxes_cover_every_blocked_cell_and_no_free_one(world, grad):
     for b in quader[:-4]:                                               # die letzten vier sind die Sperre rundherum
         mitte, halb = k.lokal(b.center)[0], np.array(b.size) / 2
         assert b.yaw == pytest.approx(math.radians(grad))
-        von, bis = (np.round((mitte + s * halb) / karte.ZELLE, 6) for s in (-1, 1))
+        von, bis = (np.round((mitte + s * halb - k.ecke) / karte.ZELLE, 6) for s in (-1, 1))
         assert np.array_equal(von, np.round(von)) and np.array_equal(bis, np.round(bis))
         voll[tuple(slice(int(a), int(b)) for a, b in zip(von, bis))] += 1
     assert np.array_equal(voll > 0, k.gesperrt()) and voll.max() == 1   # jede Zelle genau einmal
-    aussen = [[KANTE + 0.8, 0.0, scene.table_top_z + 0.1], [KANTE + 0.2, -1.0, scene.table_top_z + 0.1]]
-    assert all(any(b.contains([p])[0] for b in quader) for p in aussen)
+    aussen = [[0.8, 0.0, 0.1], [0.2, -1.0, 0.1], [-0.05, 1.0, 0.1], [-0.05, 0.0, 0.7]]
+    c, s = math.cos(k.yaw), math.sin(k.yaw)
+    assert all(any(b.contains([[KANTE + c * x - s * y, s * x + c * y, scene.table_top_z + z]])[0] for b in quader) for x, y, z in aussen)
 
 
 def test_the_map_works_as_a_body_of_the_scene(world):
@@ -226,7 +278,7 @@ def test_the_map_stays_at_the_surface_when_the_robot_drives_back(world, grad):
     """Der Roboter fährt zurück: Alles rückt im Rahmen des Arms gleich weit weg, und der Rest ist weiter gesperrt."""
     scene = tisch(world, math.radians(grad))
     k = karte.Karte(scene)
-    k.zustand[10:40, 60:140, :50] = karte.FREI
+    k.zustand[10:A + 40, 60:140, :50] = karte.FREI
     k.mitten(), k.quader(), k.distance([[0.5, 0.0, 0.0]])              # was sie sich gemerkt hat, darf nicht mitkommen
     weg = np.array([0.31, 0.0, 0.0])
     neu = k.verschoben(weg[0])
@@ -242,10 +294,11 @@ def test_the_map_stays_at_the_surface_when_the_robot_drives_back(world, grad):
 def test_cells_of_a_volume(world):
     scene = tisch(world)
     k, oben = karte.Karte(scene), scene.table_top_z
-    nummern, drin = k.zellen([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE - 0.005, 0.0, oben + 0.05], [KANTE - 0.2, 0.0, oben],
-                              [KANTE + 0.05, 0.0, oben - 0.1]])
-    assert drin and len(nummern) == 2 and nummern[1][0] == 0            # knapp vor der Kante zählt zur vordersten Schicht
+    nummern, drin = k.zellen([[KANTE + 0.05, 0.0, oben + 0.05], [KANTE - 0.0775, 0.0, oben - 0.0475], [KANTE - 0.2, 0.0, oben],
+                              [KANTE + 0.05, 0.0, oben - 0.1], [KANTE - 0.05, 0.0, oben - 0.06]])
+    assert drin and len(nummern) == 2 and tuple(nummern[1][[0, 2]]) == (0, 0)       # die drei anderen gehen die Karte nichts an
     assert not k.zellen([[KANTE + 0.05, 0.0, oben + 0.8]])[1]           # über der Karte ist nichts mehr bekannt
+    assert not k.zellen([[KANTE - 0.05, 0.9, oben + 0.1]])[1]           # und neben ihr auch nicht
     alle = np.stack(np.meshgrid(*[np.arange(-5, 6)] * 3), axis=-1).reshape(-1, 3)
     luecke = np.linalg.norm(np.maximum(np.abs(alle) - 1, 0) * karte.ZELLE, axis=1)      # zwischen den Zellen, nicht den Mitten
     for luft, anzahl in ((0.005, 27), (0.010, None)):                   # bei 5 mm genau die 26 Nachbarn, auch die über Eck
@@ -267,7 +320,7 @@ def test_the_map_learns_where_the_table_ends(tief, zu_ende):
     wahr = [tiefe.Box('tisch', (vorn + tief / 2, *platte.center[1:]), (tief, *platte.size[1:]), 0.0),
             tiefe.Box('boden', (0.0, 0.0, scene.table_top_z - 0.80), (6.0, 6.0, 0.10), 0.0)]
     k = karte.Karte(scene)
-    assert not k.ohne_grund.any()
+    assert not k.ohne_grund().any()
     lage = np.eye(4)
     ab = math.radians(48)
     lage[:3, :3] = np.column_stack([[0, -1, 0], [-math.sin(ab), 0, -math.cos(ab)], [math.cos(ab), 0, -math.sin(ab)]])
@@ -277,6 +330,6 @@ def test_the_map_learns_where_the_table_ends(tief, zu_ende):
     def da(x):
         feld, drin = k.grundfeld([[vorn + x, -0.05, scene.table_top_z]])
         assert drin.all()
-        return bool(k.ohne_grund[tuple(feld[0])])
+        return bool(k.ohne_grund()[tuple(feld[0])])
     assert not da(0.30) and not da(0.55), 'dort liegt die Platte'
-    assert da(0.68) is zu_ende
+    assert da(0.68) is zu_ende and da(1.20) is zu_ende, 'was dahinter kommt, hat er noch nicht gesehen, aber es ist auch keine'

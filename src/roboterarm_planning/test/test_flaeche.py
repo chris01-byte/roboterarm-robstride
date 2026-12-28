@@ -70,9 +70,10 @@ def test_the_surface_lies_where_the_robot_measured_it(beide, arm, hub, grad):
     abstand, hoehe, w = 0.35, 0.91, math.radians(grad)
     neu = Flaeche(abstand, w, hoehe, GENAU).in_szene(alt)
     block, reserve = tisch(neu), flaeche.RESERVE[0]
+    front = next(b for b in neu.obstacles if b.name == flaeche.FRONT)
     entlang, hinein = np.array([-math.sin(w), math.cos(w), 0.0]), np.array([math.cos(w), math.sin(w), 0.0])
 
-    def liegt_drin(tief, seitlich, hoch):
+    def liegt_drin(tief, seitlich, hoch, block=block):
         punkt = np.array([abstand, 0.0, hoch]) + tief * hinein + seitlich * entlang         # im Rahmen des Roboters
         p = punkt - alt.foot
         return bool(block.contains([p * [1, -1 if alt.mirrored else 1, 1]])[0])
@@ -81,13 +82,18 @@ def test_the_surface_lies_where_the_robot_measured_it(beide, arm, hub, grad):
         assert not liegt_drin(-0.001 - reserve, seitlich, hoehe - 0.001)
         assert liegt_drin(0.2, seitlich, 0.05), 'darunter ist alles zu'
         assert not liegt_drin(0.2, seitlich, hoehe + 0.001)
+        # Unter der Kante können geschlossene Türen und Schubladen mit Griffen vorstehen. Was darüber ist, sagt die Karte.
+        assert liegt_drin(-0.079, seitlich, hoehe - 0.051, front) and liegt_drin(-0.05, seitlich, 0.02, front)
+        assert not liegt_drin(-0.081, seitlich, hoehe - 0.06, front) and not liegt_drin(-0.05, seitlich, hoehe - 0.049, front)
     assert neu.table_top_z == pytest.approx(hoehe - (1.057 - hub))
     x, y, z = flaeche.zum_roboter(neu, (neu.table_front_x, 0.0, neu.table_top_z))
     assert (np.array([x - abstand, y]) @ hinein[:2]) == pytest.approx(0.0, abs=1e-9), 'geradeaus vor der Schulter ist die Kante'
     assert z == pytest.approx(hoehe) and y == pytest.approx(neu.foot[1])
     links = flaeche.zum_roboter(neu, (0.0, 0.1, 0.0))[1] - neu.foot[1]
     assert links == pytest.approx(-0.1 if arm == 'links' else 0.1), 'der linke Arm rechnet spiegelbildlich, der Roboter nicht'
-    assert [b for b in neu.obstacles if b.name != 'tisch'] == [b for b in alt.obstacles if b.name != 'tisch']
+    assert [b for b in neu.obstacles if b.name not in ('tisch', flaeche.FRONT)] == [b for b in alt.obstacles if b.name != 'tisch']
+    assert [b.name for b in neu.obstacles] == [b.name for b in Flaeche(abstand, w, hoehe, GENAU).in_szene(neu).obstacles], 'nur einmal'
+    assert [b for b in neu.obstacles if b != front] == list(Flaeche(abstand, w, hoehe, GENAU).in_szene(alt, front=False).obstacles)
 
 
 def test_a_robot_that_stands_askew_brings_one_arm_closer(beide):

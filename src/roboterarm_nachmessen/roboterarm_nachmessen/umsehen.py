@@ -34,7 +34,7 @@ LUFT = 0.0125                   # m um den Arm in der Haltung, etwas mehr als se
 LUFT_UNGESEHEN = 0.005
 WANDERT = 0.010                 # m: So weit seitlich kommt der Roboter beim Zurückfahren höchstens ab, HomeMy rechnet mit 5 mm
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
-BLICKE = 8                      # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
+BLICKE = 10                     # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
 NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
 GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noch einmal, wenn es keinen anderen mehr gibt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
@@ -48,18 +48,23 @@ HEBEN = griffablauf.HOCH_HALTEN, 0.04
 RUECKT, SCHRAEG = 0.015, 0.015
 VERSUCHE = 40                   # so viele Haltungen werden höchstens genau geprüft
 VIELE = 2000                    # Zellen
+# Hat der Vorrat keinen freien Blick, verändert der Arm die besten versperrten: so viele, je so oft, so stark, so viele Runden.
+VORBILDER, WUERFE, STREUT, RUNDEN = 40, 150, np.radians(12.0), 6
 NAH = 0.15                      # m: Näher geht die Kamera nicht an ihn heran, sonst passt er nicht ins Bild
 # m, so weit darf seine Messung höchstens danebenliegen, und wie der Fehler wächst: mit dem Quadrat der Entfernung, und je
 # flacher der Blick, desto schmaler ist die Oberseite im Bild. Aus 42 cm und 17° abwärts gemessen lag eine Dose 8 mm daneben,
 # aus derselben Entfernung und 40° abwärts 2 mm (27.12.2026, künstliche Bilder).
 GENAU, JE_M2 = 0.003, 0.009
 UNGENAU = 0.006                 # m: Aus so einem Blick greift er nicht, er weiß danach aber, wo er besser hinsieht
+GENAUER = 0.9                   # Noch einmal messen lohnt nur mit höchstens so viel des bisherigen Fehlers. Sonst sieht er sich erst weiter um.
 RAND = 0.012, 0.004             # m um die Oberseite herum muss er ganz im Bild sein: beim Planen eines Blicks, beim Messen
 ANDERER = 0.010                 # m: Liegt seine Mitte so viel weiter weg, als die gemeldete Stelle ungenau ist, ist es ein Nachbar
 BLOCK = 10                      # Bildpunkte: So grob reicht es, um zu schätzen, was ein Blick zeigt.
 GEHOERT_DAZU = 0.012            # m um den Gegenstand: Was dort belegt oder ungesehen ist, ist er selbst
 UNSICHER = 0.5                  # so viel mehr muss ein Blick zeigen, wenn auf dem Weg dorthin noch nichts als frei bekannt ist
 JE_GLIED = 40                   # Punkte auf jedem Glied für die schnelle Vorauswahl
+# Neue Haltungen bleiben so weit vor den Gelenkgrenzen wie der Vorrat und sehen nie nach oben, dort sind nur Lampen.
+RAND_WINKEL, ABWAERTS = np.radians(4.0), 0.0
 
 
 _GROB = {}
@@ -89,33 +94,35 @@ def sieht_sich_selbst(world, q):
 def griffraum(karte, ort):
     """Zellen um eine gemeldete Stelle, die ein Griff dort brauchen kann: Maske wie karte.zustand."""
     x, y, _ = karte.lokal([[ort[0], ort[1], karte.ursprung[2]]])[0]
-    i, j, k = np.ogrid[tuple(slice(0, n) for n in karte.form)]
-    i, j, k = ((v + 0.5) * karten.ZELLE for v in (i, j, k))
-    return (i <= x + HINTER) & (j >= y - AUSSEN) & (j <= y + INNEN) & (k <= HOCH)
+    i, j, k = karte.achsen()
+    return (i <= x + HINTER) & (j >= y - AUSSEN) & (j <= y + INNEN) & (k >= 0) & (k <= HOCH)
 
 
 def leer_gesehen(karte, ort, radius):
     """Steht an der gemeldeten Stelle nichts? Dann ist dort, 2 bis 6 cm über der Fläche, fast alles frei gesehen."""
     mitte = karte.lokal([[ort[0], ort[1], karte.ursprung[2]]])[0]
-    i, j = np.ogrid[:karte.form[0], :karte.form[1]]
-    saeule = np.hypot((i + 0.5) * karten.ZELLE - mitte[0], (j + 0.5) * karten.ZELLE - mitte[1]) < radius
-    if not saeule.any():
-        return False
-    return float((karte.zustand[saeule][:, round(0.02 / karten.ZELLE):round(0.06 / karten.ZELLE)] == karten.FREI).mean()) > 0.97
+    i, j, k = karte.achsen()
+    saeule = np.broadcast_to((np.hypot(i - mitte[0], j - mitte[1]) < radius) & (k > 0.02) & (k < 0.06), karte.form)
+    return bool(saeule.any()) and float((karte.zustand[saeule] == karten.FREI).mean()) > 0.97
 
 
 class Bedarf:
     """Der Raum, den der Arm braucht (Maske), und was davon noch unbekannt ist."""
 
     def __init__(self, karte, maske):
-        self.karte = karte
+        self.karte, self.ohne_grund = karte, karte.ohne_grund()
         self.maske = offen = maske & (karte.zustand == karten.UNBEKANNT)
         self.offen = int(offen.sum())
         nummer = np.argwhere(offen)
         if len(nummer) > VIELE:                         # zum Schätzen reicht dann jede achte Zelle
             nummer = nummer[np.all(nummer % 2 == 0, axis=1)]
         self.zellen = karte.ort(nummer)
-        self.niedrig = (nummer[:, 2] + 0.5) * karten.ZELLE < karten.NIEDRIG
+        # Vor der Kante genügt es, wenn sie gleich dahinter frei ist (karte.vor_der_oeffnung).
+        davor = np.flatnonzero((nummer[:, 0] < karten.KANTE) & (nummer[:, 2] >= karten.OBEN))
+        kante = np.column_stack([np.full(len(davor), karten.KANTE + 1), nummer[davor, 1:]])
+        self.auch, self.stelle = np.vstack([self.zellen, karte.ort(kante)]), np.append(np.arange(len(nummer)), davor)
+        nummer = np.vstack([nummer, kante])
+        self.niedrig = (nummer[:, 0] >= karten.KANTE) & ((nummer[:, 2] - karten.OBEN + 0.5) * karten.ZELLE < karten.NIEDRIG)
         belegt = np.argwhere(karte.zustand == karten.BELEGT)
         self.belegt = karte.ort(belegt[belegt.sum(axis=1) % 4 == 0])    # jede vierte füllt die groben Blöcke auch
 
@@ -123,30 +130,29 @@ class Bedarf:
         """Geschätzter Anteil des Unbekannten, den ein Blick aus dieser Lage zeigt. greifer: sein festes Tiefenbild."""
         if not len(self.zellen):
             return 0.0
-        p = (self.zellen - lage[:3, 3]) @ lage[:3, :3]
+        p = (self.auch - lage[:3, 3]) @ lage[:3, :3]
         z, (u, v) = p[:, 2], _bildpunkt(kamera, p)
         im_bild = (z > kamera.min_range) & (u >= 0) & (u < kamera.width) & (v >= 0) & (v < kamera.height)
         if not im_bild.any():
             return 0.0
         dahinter = self._hintergrund(kamera, lage, greifer)[v[im_bild] // BLOCK, u[im_bild] // BLOCK]
         frei = (dahinter > 0) & (z[im_bild] + np.where(self.niedrig[im_bild], -0.02, 0.01) < dahinter)
-        return float(frei.sum()) / len(self.zellen)
+        zeigt = np.zeros(len(self.zellen), bool)
+        zeigt[self.stelle[im_bild][frei]] = True
+        return float(zeigt.mean())
 
     def _hintergrund(self, kamera, lage, greifer):
         """Was die Kamera von dort sähe, soweit bekannt, in groben Blöcken: Platte, schon Gesehenes und der Greifer (0)."""
         u, v = np.meshgrid((np.arange(kamera.width // BLOCK) + 0.5) * BLOCK, (np.arange(kamera.height // BLOCK) + 0.5) * BLOCK)
         strahl = np.stack([(u - kamera.cx) / kamera.fx, (v - kamera.cy) / kamera.fy, np.ones_like(u)], axis=-1) @ lage[:3, :3].T
         with np.errstate(divide='ignore', invalid='ignore'):
-            platte = (self.karte.ursprung[2] - lage[2, 3]) / strahl[..., 2]
-        platte = np.where(platte > 0, platte, np.inf)
+            platte, boden = ((z - lage[2, 3]) / strahl[..., 2] for z in (self.karte.ursprung[2], self.karte.boden))
+        platte, boden = (np.where(weit > 0, weit, np.inf) for weit in (platte, boden))
         auf = lage[:3, 3] + np.where(np.isfinite(platte), platte, 0.0)[..., None] * strahl
-        hinter_der_kante = self.karte.lokal(auf.reshape(-1, 3))[:, 0].reshape(platte.shape) > 0
-        tiefe = np.where(hinter_der_kante, platte, np.inf)
+        daneben = self.karte.lokal(auf.reshape(-1, 3))[:, 0] <= 0       # vor der Kante geht der Blick an der Platte vorbei
         feld, drin = self.karte.grundfeld(auf.reshape(-1, 3))
-        zu_ende = np.zeros(len(feld), bool)
-        zu_ende[drin] = self.karte.ohne_grund[tuple(feld[drin].T)]
-        tiefe[zu_ende.reshape(platte.shape)] = np.inf                   # ein früherer Blick fand dort keine Platte
-        tiefe = np.minimum(tiefe, _davor(kamera, lage, self.belegt))
+        daneben[drin] |= self.ohne_grund[tuple(feld[drin].T)]           # ein früherer Blick fand dort keine
+        tiefe = np.minimum(np.where(daneben.reshape(platte.shape), boden, platte), _davor(kamera, lage, self.belegt))
         # Die Karte zählt eine Zelle nur, wenn auch ringsum nichts davor liegt und nirgends ein Wert fehlt, etwa neben der
         # Kante, wo nur noch der ferne Boden zu sehen wäre. Fehlende Werte und der Greifer sind deshalb wie etwas ganz Nahes.
         tiefe = np.where(tiefe <= kamera.max_range, tiefe, 0.0)
@@ -209,9 +215,9 @@ def verdeckt(karte, orte, punkte_, egal):
     aus = np.zeros((len(orte), len(punkte_)), bool)
     for teil in np.linspace(0.0, 1.0, 40):
         p = karte.lokal((orte[:, None] + teil * (punkte_ - orte[:, None])).reshape(-1, 3))
-        zelle = np.floor(p / karten.ZELLE).astype(int)
+        zelle = karte.nummern(p)
         drin = np.all((zelle >= 0) & (zelle < karte.form), axis=1)
-        zu = ~drin & (p[:, 0] > 0)                              # rund um die Karte ist hinter der Kante nichts bekannt
+        zu = ~drin & (p[:, 0] > -karten.VORN)                   # rund um die Karte ist nichts bekannt
         zu[drin] = sperrt[tuple(zelle[drin].T)]
         aus |= zu.reshape(aus.shape)
     return aus
@@ -228,7 +234,7 @@ class Umsicht:
         self.grob = {int(link[-1]): duenner(p, 0.003) for link, p in umriss(world.geometry, innen=0.005).items()
                      if link != 'arm_base_link'}
         self._am_koerper = {}                           # Nummer der Haltung -> hält sie Abstand zum Roboter selbst?
-        self._frei_in = None, 0, None                   # Karte, Bilder darin, und welche Haltungen dort grob frei sind
+        self._eng_in = None, 0, None                    # Karte, Bilder darin, und siehe _eng für jede Haltung
         self.q = np.radians(np.loadtxt(kuenstlich.share('roboterarm_nachmessen') / 'config' / 'blicke.txt'))
         self.punkte = punkte(arm, self.q)
         # Der Körper des Roboters steht fest, was an ihn stößt, fällt gleich weg.
@@ -238,6 +244,23 @@ class Umsicht:
             frei &= ~b.contains(flach).reshape(self.punkte.shape[:2]).any(axis=1)
         self.q, self.punkte = self.q[frei], self.punkte[frei]
         self.lagen = arm.links(self.q)[-1] @ arm.camera_nominal
+        self.vorrat = len(self.q)                       # was danach kommt, hat er für einen einzelnen Gegenstand gesucht
+
+    def vergessen(self):
+        """Nur noch der feste Vorrat."""
+        self.q, self.punkte, self.lagen = (v[:self.vorrat] for v in (self.q, self.punkte, self.lagen))
+        self._am_koerper = {n: ok for n, ok in self._am_koerper.items() if n < self.vorrat}
+        self._eng_in = None, 0, None
+
+    def _eng(self, karte, punkte_):
+        """Je Haltung, wie viele ihrer Punkte der Fläche, der Karte oder dem, was neben dem Roboter steht, zu nahe kommen."""
+        alle = punkte_.reshape(-1, 3)
+        p = karte.lokal(alle)
+        zu_nah = (p[:, 0] > 0) & (p[:, 2] < 0) | (karte.distance(alle) < LUFT)
+        for b in self.world.scene.obstacles:
+            if b.name in (flaeche.FRONT, *flaeche.WAENDE):
+                zu_nah |= b.contains(alle, LUFT)
+        return zu_nah.reshape(punkte_.shape[:2]).sum(axis=1)
 
     @staticmethod
     def _koerper(scene):
@@ -255,53 +278,96 @@ class Umsicht:
         """
         return self.koerper == self._koerper(scene)
 
-    def naechster(self, karte, maske, nah=None, ohne=(), von=None, anzahl=3):
+    def naechster(self, karte, maske, nah=None, ohne=(), von=None, anzahl=3, genau=UNGENAU, fein=False):
         """Die besten Haltungen, um das Unbekannte in der Maske zu sehen: [(gesehener Anteil davon, Nummer)], beste zuerst.
 
         Zeigen zwei ähnlich viel, geht die vor, die von den Winkeln von aus näher liegt (JE_RAD). Die Winkel zur Nummer
         stehen in self.q. ohne: Nummern, die schon dran waren. nah: Hülle des Gegenstands, wenn die Kamera ihn dabei aus der
-        Nähe ganz im Bild haben soll, um ihn zu messen.
+        Nähe ganz im Bild haben soll, um ihn auf genau (m) zu messen. fein: nicht aus dem Vorrat, sondern neue suchen.
         """
-        world, bedarf = self.world, Bedarf(karte, maske)
+        bedarf = Bedarf(karte, maske)
         if not bedarf.offen and nah is None:
             return []
-        if self._frei_in[0] is not karte or self._frei_in[1] != karte.bilder:
-            alle = self.punkte.reshape(-1, 3)
-            p = karte.lokal(alle)
-            zu_nah = (p[:, 0] > 0) & (p[:, 2] < 0) | (karte.distance(alle) < LUFT)
-            for b in world.scene.obstacles:
-                if b.name in flaeche.WAENDE:
-                    zu_nah |= b.contains(alle, LUFT)
-            self._frei_in = karte, karte.bilder, ~zu_nah.reshape(self.punkte.shape[:2]).any(axis=1)
-        frei = self._frei_in[2].copy()
-        frei[list(ohne)] = False
-        greifer = world.gripper_depth()
+        if self._eng_in[0] is not karte or self._eng_in[1] != karte.bilder:
+            self._eng_in = karte, karte.bilder, self._eng(karte, self.punkte)
+        eng = self._eng_in[2]
+        nummern = np.setdiff1d(np.flatnonzero(eng > 0 if fein else eng == 0), list(ohne))
+        nummern = nummern[self._im_bild(bedarf, self.lagen[nummern], nah, genau)]
+        if fein:
+            nummern = self._gesucht(karte, bedarf, nummern, nah, genau)
+        return self._beste(karte, bedarf, nummern, nah, von, anzahl)
+
+    def _im_bild(self, bedarf, lagen, nah, genau):
+        """Welche Kameralagen kommen in Frage, wenn dort nichts im Weg ist?"""
+        kamera, greifer, passt = self.world.camera, self.world.gripper_depth(), np.ones(len(lagen), bool)
         if len(bedarf.zellen) and nah is None:          # was gesucht wird, soll wenigstens in der Mitte im Bild sein
-            mitte = np.einsum('nji,nj->ni', self.lagen[:, :3, :3], bedarf.zellen.mean(axis=0) - self.lagen[:, :3, 3])
-            u, v = _bildpunkt(world.camera, mitte)
-            frei &= (mitte[:, 2] > 0.0) & (u >= 0) & (u < world.camera.width) & (v >= 0) & (v < world.camera.height)
+            mitte = np.einsum('nji,nj->ni', lagen[:, :3, :3], bedarf.zellen.mean(axis=0) - lagen[:, :3, 3])
+            u, v = _bildpunkt(kamera, mitte)
+            passt = (mitte[:, 2] > 0.0) & (u >= 0) & (u < kamera.width) & (v >= 0) & (v < kamera.height)
         if nah is not None:
-            fehler = messfehler(nah, self.lagen[:, :3, 3])
-            frei &= (np.linalg.norm(self.lagen[:, :3, 3] - nah.center, axis=1) >= NAH) & (fehler <= UNGENAU)
-            frei[frei] = [ganz_zu_sehen(world.camera, self.lagen[i], greifer, nah, RAND[0]) for i in np.flatnonzero(frei)]
+            passt = ((np.linalg.norm(lagen[:, :3, 3] - nah.center, axis=1) >= NAH)
+                     & (messfehler(nah, lagen[:, :3, 3]) <= genau))
+            passt[passt] = [ganz_zu_sehen(kamera, lage, greifer, nah, RAND[0]) for lage in lagen[passt]]
             # Auch nichts, was schon bekannt ist, darf davor stehen. Er selbst zählt nicht.
             andere = bedarf.belegt[~nah.contains(bedarf.belegt, 0.010)]
-            frei[frei] = [ganz_zu_sehen(world.camera, self.lagen[i], _davor(world.camera, self.lagen[i], andere), nah, 0.0)
-                          for i in np.flatnonzero(frei)]
-        weg = np.zeros(len(self.q)) if von is None else JE_RAD * np.abs(self.q - von).max(axis=1)
-        blicke = [(bedarf.zeigt(world.camera, self.lagen[i], greifer), i) for i in np.flatnonzero(frei)]
+            passt[passt] = [ganz_zu_sehen(kamera, lage, _davor(kamera, lage, andere), nah, 0.0) for lage in lagen[passt]]
+        return passt
+
+    def _beste(self, karte, bedarf, nummern, nah, von, anzahl):
+        """Die besten dieser Haltungen, die auch der genauen Prüfung standhalten: [(gesehener Anteil, Nummer)]."""
+        if not len(nummern):
+            return []
+        kamera, greifer, orte = self.world.camera, self.world.gripper_depth(), self.lagen[nummern][:, :3, 3]
+        zeigt = np.array([bedarf.zeigt(kamera, self.lagen[n], greifer) for n in nummern])
+        weg = np.zeros(len(nummern)) if von is None else JE_RAD * np.abs(self.q[nummern] - von).max(axis=1)
         if nah is not None:                             # 1 mm genauer wiegt so viel wie 0,3 mehr zu sehen
-            weg = weg + 300.0 * fehler
-        if karte.bilder and frei.any():
-            weg[frei] += self._unsicher(karte, self.lagen[frei][:, :3, 3], bedarf, nah)
-        blicke = sorted((b for b in blicke if b[0] >= WENIG or nah is not None), key=lambda b: weg[b[1]] - b[0])
+            weg = weg + 300.0 * messfehler(nah, orte)
+        if karte.bilder:
+            weg = weg + self._unsicher(karte, orte, bedarf, nah)
         gut = []
-        for zeigt, i in blicke[:VERSUCHE]:
+        for i in [i for i in np.argsort(weg - zeigt, kind='stable') if zeigt[i] >= WENIG or nah is not None][:VERSUCHE]:
             if len(gut) == anzahl:
                 break
-            if self.frei(i):
-                gut.append((zeigt, i))
+            if self.frei(nummern[i]):
+                gut.append((float(zeigt[i]), nummern[i]))
         return gut
+
+    def _gesucht(self, karte, bedarf, nummern, nah, genau):
+        """Neue freie Haltungen, aus den besten versperrten leicht verändert. Gibt ihre Nummern zurück, sie kommen zum Vorrat dazu.
+
+        Der Vorrat ist grob: In einem schmalen Fach neben einer Tür oder dicht vor dem Ungesehenen passt manchmal keine
+        Haltung daraus, obwohl es eine gäbe.
+        """
+        eng, arm, rng = self._eng_in[2], self.world.arm, np.random.default_rng(karte.bilder)
+        kamera, greifer, neu = self.world.camera, self.world.gripper_depth(), []
+        nummern = nummern[np.argsort(eng[nummern], kind='stable')[:5 * VORBILDER]]
+        q, stoert = self.q[nummern], eng[nummern]
+        for _ in range(RUNDEN):
+            if nah is None and len(q):                  # am wenigsten versperrt und trotzdem etwas zu sehen
+                zeigt = np.array([bedarf.zeigt(kamera, lage, greifer) for lage in arm.links(q)[-1] @ arm.camera_nominal])
+                q = q[zeigt >= WENIG]
+            if not len(q) or sum(map(len, neu)) >= VORBILDER:
+                break
+            q = np.repeat(q[:VORBILDER], WUERFE, axis=0)
+            q = np.clip(q + rng.normal(0.0, STREUT, q.shape), arm.lower + RAND_WINKEL, arm.upper - RAND_WINKEL)
+            lagen = arm.links(q)[-1] @ arm.camera_nominal
+            q = q[self._im_bild(bedarf, lagen, nah, genau) & (lagen[:, 2, 2] < -math.sin(ABWAERTS))]
+            huelle = punkte(arm, q)
+            stoert = self._eng(karte, huelle)
+            beste = np.argsort(stoert, kind='stable')[:15 * VORBILDER]      # am Roboter selbst geprüft wird nur, was sonst passt
+            q, huelle, stoert = q[beste], huelle[beste], stoert[beste]
+            for b in self.koerper:
+                stoert = stoert + b.contains(huelle.reshape(-1, 3)).reshape(huelle.shape[:2]).sum(axis=1)
+            frei = q[stoert == 0]
+            if len(frei):
+                neu.append(frei[~sieht_sich_selbst(self.world, frei)][:5 * VORBILDER])
+            q = q[np.argsort(stoert, kind='stable')[:5 * VORBILDER]]        # um die freien herum gibt es oft noch bessere
+        neu = np.vstack([np.zeros((0, 6)), *neu])
+        nummern = np.arange(len(self.q), len(self.q) + len(neu))
+        self.q, self.punkte = np.vstack([self.q, neu]), np.vstack([self.punkte, punkte(arm, neu)])
+        self.lagen = arm.links(self.q)[-1] @ arm.camera_nominal
+        self._eng_in = *self._eng_in[:2], np.append(eng, np.zeros(len(neu), int))
+        return nummern
 
     @staticmethod
     def _unsicher(karte, orte, bedarf, nah):
@@ -330,13 +396,13 @@ class Umsicht:
         return np.vstack(teile)
 
     def ueber_der_kante(self, karte, q, ding=None):
-        """So weit ragt der Arm in q über die Kante, m. Negativ: So weit bleibt er davor."""
-        return float(karte.lokal(self._oberflaeche(q, ding))[:, 0].max())
+        """So weit ragt der Arm in q in die Karte, sie beginnt etwas vor der Kante (karte.VORN), m. Negativ: So weit bleibt er davor."""
+        return float(karte.lokal(self._oberflaeche(q, ding))[:, 0].max()) + karten.VORN
 
     def rueckweg(self, karte, q, ding=None, huelle=False):
         """Punkte, durch die der Arm kommt, wenn er in q stillhält und der Roboter gerade zurückfährt, bis er frei ist."""
         alle = self._oberflaeche(q, ding, huelle)
-        tief = max(float(karte.lokal(alle)[:, 0].max()), 0.0)
+        tief = max(float(karte.lokal(alle)[:, 0].max()) + karten.VORN, 0.0)
         return np.vstack([alle - [d, 0.0, 0.0] for d in np.arange(0.0, tief + karten.ZELLE, karten.ZELLE)])
 
     def kommt_zurueck(self, karte, q, ding=None, luft=erreichbar.LUFT):
@@ -523,23 +589,37 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     3. Einen Griff suchen, als wäre alles Ungesehene frei, und dort nachsehen, wo der Arm für ihn hindurch müsste.
     Fertig ist er, wenn auf diesem Weg nichts mehr unbekannt ist und MoveIt ihn plant.
     """
+    umsicht.vergessen()
     world, karte, oben, von = umsicht.world, karten.Karte(scene), scene.table_top_z, None
-    out, masken, schon, wege, fehler = Fund(karte=karte), [griffraum(karte, ort)], set(), None, np.inf
+    out, masken, schon, wege, fehler = Fund(karte=karte), [], set(), None, np.inf
     genau, abgelehnt, stelle = False, Counter(), np.asarray(ort, float)[:2]     # wie oft MoveIt welchen Griff ablehnte
     vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
     verweigert, geduld = set(), False                   # Blicke, zu denen MoveIt keinen Weg fand
 
     def suchen(ganz):
-        """Die besten Blicke, die noch nicht dran waren, und welche Zellen sie zeigen sollen, None beim Messen aus der Nähe."""
-        if out.blicke and not genau:
-            nah = umsicht.naechster(karte, masken[0], ganz, schon, von)
-            if nah:
-                return nah, None
-        for maske in masken:
-            blicke = umsicht.naechster(karte, maske, None, schon, von)
-            if blicke:
-                return blicke, maske & (karte.zustand == karten.UNBEKANNT)
+        """Die besten Blicke, die noch nicht dran waren, und welche Zellen sie zeigen sollen, None beim Messen aus der Nähe.
+
+        Messen geht vor, wenn es gleich genau genug wird. Sonst sieht er sich erst weiter um: Kennt er mehr freien Raum, kommt er
+        näher heran. Neue Haltungen sucht er nur, wenn der Vorrat nichts hergibt, das dauert länger.
+        """
+        besser = GENAUER * fehler
+        if not out.blicke or genau:
+            plan = [(None, False), (None, True)]
+        elif out.messung is None:
+            plan = [(UNGENAU, False), (None, False), (UNGENAU, True), (None, True)]
+        elif masken:
+            plan = [(GENAU, False), (None, False), (GENAU, True), (None, True), (besser, False), (besser, True)]
+        else:                                           # der Weg ist bekannt, nur der Gegenstand nicht genau genug gemessen
+            plan = [(GENAU, False), (GENAU, True), (besser, False), (besser, True), (None, False)]
+        rundum = [griffraum(karte, stelle if out.messung is None else out.messung.center)]
+        for genug, fein in plan:
+            for maske in (masken or rundum) if genug is None else rundum:
+                blicke = umsicht.naechster(karte, maske, None if genug is None else ganz, schon, von,
+                                           genau=min(genug or UNGENAU, UNGENAU), fein=fein)
+                if blicke:
+                    return blicke, maske & (karte.zustand == karten.UNBEKANNT) if genug is None else None
         return [], None
+
     for _ in range(BLICKE):
         world.scene = replace(scene, obstacles=scene.obstacles + (karte,))
         ganz = out.ziel or szene.Cylinder('ungefaehr', (*stelle, oben + UNGEFAEHR[1] / 2), *UNGEFAEHR)
@@ -590,7 +670,6 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             out.grund = 'der Gegenstand ist nicht ganz zu sehen' if messung.ok else messung.reason
             if not out.etwas_da and leer_gesehen(karte, stelle, world.cfg['messen']['suchradius']):
                 break
-            masken = [griffraum(karte, stelle)]
             continue
         # Nach einem neuen Blick kennt der Arm mehr freien Raum. Was MoveIt einmal ablehnte, geht jetzt vielleicht.
         frei, wege.ohne = karte.ohne(out.ziel), {n for n, oft in abgelehnt.items() if oft > 1}
@@ -609,7 +688,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             abgelehnt.update(n for _, n, *_ in bekannt)
             wege.ohne.update(abgelehnt)
             out.wahl, out.karte, out.fuer_moveit = [], karte, None
-        masken = [w[-1] for w in wahl if w[0]] or [griffraum(karte, out.messung.center)]
+        masken = [w[-1] for w in wahl] if wahl and wahl[0][0] else []       # leer: Der Weg zum besten Griff ist schon bekannt
         out.erreichbar = bool(wahl) or wege.erreichbar
         if wahl:
             out.unbekannt.append(wahl[0][0])

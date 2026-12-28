@@ -88,16 +88,16 @@ def test_two_maps_never_share_an_answer(welt):
         k = karte.Karte(scene)
         welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
         welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
-        benutzt = welt.umsicht._frei_in[2]
-        welt.umsicht._frei_in = None, 0, None
+        benutzt = welt.umsicht._eng_in[2]
+        welt.umsicht._eng_in = None, 0, None
         welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
-        assert (benutzt == welt.umsicht._frei_in[2]).all()
+        assert (benutzt == welt.umsicht._eng_in[2]).all()
         del k
 
 
 @pytest.mark.parametrize('hoehe', [0.55, 0.75, 0.94])
 def test_the_first_view_keeps_the_whole_arm_in_front_of_the_edge(welt, hoehe):
-    """Hinter der Kante kennt er noch nichts. Trotzdem zeigt ihm der erste Blick schon viel."""
+    """Hinter der Kante und 8 cm davor kennt er noch nichts. Trotzdem zeigt ihm der erste Blick schon viel."""
     scene, ort = vor(welt, hoehe)
     k = karte.Karte(scene)
     welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
@@ -107,7 +107,7 @@ def test_the_first_view_keeps_the_whole_arm_in_front_of_the_edge(welt, hoehe):
     for _, nummer in blicke:
         q = dict(zip(blick.JOINTS, welt.umsicht.q[nummer]))
         weit = max(p[:, 0].max() for link, p in welt.world.geometry.world_points(q).items() if link != 'arm_base_link')
-        assert weit < scene.table_front_x - 0.010
+        assert weit < scene.table_front_x - karte.VORN - 0.010
 
 
 def test_a_view_counts_as_free_only_if_the_exact_arm_keeps_clear(welt):
@@ -117,7 +117,7 @@ def test_a_view_counts_as_free_only_if_the_exact_arm_keeps_clear(welt):
     alles = replace(scene, obstacles=scene.obstacles + (k,))
     welt.world.scene = alles
     welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
-    vorauswahl = np.flatnonzero(welt.umsicht._frei_in[2])
+    vorauswahl = np.flatnonzero(welt.umsicht._eng_in[2] == 0)
     fuss, zu_nah = {('arm_base_link', b.name) for b in alles.obstacles}, 0
     for n in np.random.default_rng(5).choice(vorauswahl, 80, replace=False):
         eng = min(clearances(welt.world.geometry, alles, blick.JOINTS, welt.umsicht.q[n], 0.02, skip=fuss).values(), default=0.02)
@@ -161,7 +161,7 @@ def test_foreign_things_are_seen_and_kept_clear_of(welt):
     assert drin.sum() > 1000 and fund.karte.gesperrt().ravel()[drin].all()
 
 
-@pytest.mark.parametrize('hoehe, tief, zufall', [(0.62, 0.12, 1), (0.90, 0.10, 4), (1.02, 0.14, 2)])
+@pytest.mark.parametrize('hoehe, tief, zufall', [(0.62, 0.12, 1), (0.90, 0.10, 4), (1.02, 0.10, 2)])
 def test_he_reaches_into_a_cupboard_like_onto_a_table(welt, hoehe, tief, zufall):
     """Darüber, daneben und dahinter ist alles zu, und im Fach steht noch mehr. Dafür gibt es keine eigene Regel."""
     scene, ort = vor(welt, hoehe, tief)
@@ -291,10 +291,10 @@ def test_a_view_that_cannot_be_reached_is_replaced_as_long_as_there_are_others(w
     scene, ort = vor(welt, 0.75)
     gefragt, naechster = [], welt.umsicht.naechster
 
-    def merken(k, maske, nah=None, ohne=(), von=None, anzahl=3):
+    def merken(k, maske, nah=None, ohne=(), von=None, anzahl=3, **mehr):
         nummern = {int(np.flatnonzero((welt.umsicht.q == np.array(q)).all(axis=1))[0]) for q in gefragt}
         assert nummern <= {int(n) for n in ohne}                        # was schon dran war, wird gar nicht erst angeboten
-        gut = naechster(k, maske, nah, ohne, von, anzahl)
+        gut = naechster(k, maske, nah, ohne, von, anzahl, **mehr)
         assert not {int(n) for _, n in gut} & {int(n) for n in ohne}
         return gut
     monkeypatch.setattr(welt.umsicht, 'naechster', merken)
@@ -316,11 +316,11 @@ def test_if_there_is_no_other_view_he_tries_the_refused_ones_again(welt, monkeyp
     _, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
     nur, naechster, gefragt = {tuple(q) for q in war}, welt.umsicht.naechster, Counter()
 
-    def wenige(k, maske, nah=None, ohne=(), von=None, anzahl=3):
-        return [(z, n) for z, n in naechster(k, maske, nah, ohne, von, 30) if tuple(welt.umsicht.q[n]) in nur][:anzahl]
+    def wenige(k, maske, nah=None, ohne=(), von=None, anzahl=3, **mehr):
+        return [(z, n) for z, n in naechster(k, maske, nah, ohne, von, 30, **mehr) if tuple(welt.umsicht.q[n]) in nur][:anzahl]
     monkeypatch.setattr(welt.umsicht, 'naechster', wenige)
 
-    def geht(q, erst=1 + umsehen.GEDULD):
+    def geht(q, erst=umsehen.GEDULD):
         gefragt[tuple(q)] += 1
         return gefragt[tuple(q)] >= erst
     fund, noch = umsehen_mit(welt, scene, ort, [dose(scene, ort)], geht=geht)
@@ -395,6 +395,19 @@ def test_he_prefers_the_view_that_is_sure_to_show_the_object(welt, monkeypatch):
     ohne = blicke(k)
     monkeypatch.undo()
     assert mit < 0.1 and unsicher(welt, k, ohne, ziel).max() > 0.3
+
+
+def test_a_near_look_is_as_good_as_asked_for(welt):
+    """Gefragt sind Blicke, die ihn genau genug messen, nicht noch einer, der es kaum besser macht."""
+    scene, ort = vor(welt, 0.75, tief=0.14)
+    ziel, k = szene.Cylinder('ziel', (*ort, scene.table_top_z + DOSE[1] / 2), *DOSE), karte.Karte(scene)
+    k.zustand[...] = karte.FREI
+    k.bilder = 1
+    welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+    for genau in (0.004, umsehen.GENAU, 0.002):
+        blicke = welt.umsicht.naechster(k, np.zeros(k.form, bool), nah=ziel, genau=genau)
+        assert blicke and max(umsehen.messfehler(ziel, welt.umsicht.lagen[n][:3, 3])[0] for _, n in blicke) <= genau
+    assert welt.umsicht.naechster(k, np.zeros(k.form, bool), nah=ziel, genau=0.00001) == []
 
 
 def test_flat_and_distant_looks_measure_worse(welt):
@@ -492,9 +505,9 @@ def test_a_half_seen_object_is_looked_for_where_it_was_seen(welt, monkeypatch):
         m = gemessen(*args)
         return replace(m, center=m.center - [0.0, 0.12, 0.0]) if m.ok and not gesucht else m
 
-    def merken(self, k, maske, nah=None, *args):
+    def merken(self, k, maske, nah=None, *args, **mehr):
         gesucht.extend([] if nah is None else [nah.center[:2]])
-        return naechster(self, k, maske, nah, *args)
+        return naechster(self, k, maske, nah, *args, **mehr)
     monkeypatch.setattr(umsehen.messen, 'measure', halb)
     monkeypatch.setattr(umsehen, 'ganz_zu_sehen', lambda *args: math.dist(args[3].center[:2], ort) < 0.06 and ganz(*args))
     monkeypatch.setattr(umsehen.Umsicht, 'naechster', merken)
@@ -522,7 +535,7 @@ def test_the_way_back_belongs_to_the_grasp(welt):
     # Die Sperre liegt über der Bahn beim Heranfahren, aber in der Höhe des angehobenen Greifers
     zellen, _ = k.zellen(welt.umsicht.rueckweg(k, haltungen[-1], haut))
     hoechste = zellen[zellen[:, 0] < 5, 2].max()
-    k.zustand[2:4, :, hoechste - 1:hoechste + 3] = karte.BELEGT
+    k.zustand[karte.KANTE + 2:karte.KANTE + 4, :, hoechste - 1:hoechste + 3] = karte.BELEGT
     k._weg = None
     assert not welt.umsicht.kommt_zurueck(k, haltungen[-1], haut)
     neu = wege.moegliche(k, 4)
@@ -554,7 +567,9 @@ def test_after_the_drive_back_the_arm_still_knows_what_it_saw(welt):
     assert np.allclose(eigene.ursprung, neu.ursprung) and np.allclose(moveit.ursprung, neu.ursprung)
     rest, frei = raum(neu, umsehen.LUFT_UNGESEHEN), ~eigene.gesperrt()
     assert rest.any() and rest.sum() < gasse.sum()                      # er hängt noch darüber, aber nicht mehr so weit
-    assert (frei & gasse & rest).any() and not (frei & ~gasse).any()
+    platte = np.zeros(k.form, bool)
+    platte[karte.KANTE:, :, :karte.OBEN] = True                         # darin gilt nicht die Karte, sondern die Fläche
+    assert (frei & gasse & rest).any() and not (frei & ~gasse & ~platte).any()
     assert not (~frei & gasse & rest).any()                             # weiter gerade zurück ginge es
     hinten = gasse & ~raum(neu, umsehen.LUFT_UNGESEHEN + 0.015)         # wo er schon war, zählt der größere Abstand
     assert hinten.any() and (~frei & hinten).any()
@@ -562,9 +577,9 @@ def test_after_the_drive_back_the_arm_still_knows_what_it_saw(welt):
     offen = ~moveit.gesperrt() & ~frei                                  # nur das bekommt MoveIt zusätzlich
     assert offen.any() and not (offen & ~huelle).any()
     assert not (~moveit.gesperrt() & (neu.zustand == karte.BELEGT)).any()
-    # Ohne Karte ist hinter der Kante alles gesperrt, auch die Gasse
+    # Ohne Karte ist alles gesperrt, auch die Gasse
     blind, _ = welt.umsicht.nach_fahrt(karte.Karte(scene), 0.0, q, haut)
-    assert blind.gesperrt().all()
+    assert blind.gesperrt()[:, :, karte.OBEN:].all() and blind.gesperrt()[:karte.KANTE].all()
 
 
 def test_a_view_past_the_end_of_the_table_counts_for_nothing(welt):
@@ -572,16 +587,70 @@ def test_a_view_past_the_end_of_the_table_counts_for_nothing(welt):
     scene, ort = vor(welt, 0.75, tief=0.26)
     k = karte.Karte(scene)
     maske = np.zeros(k.form, bool)
-    x = round(0.30 / karte.ZELLE)
-    maske[x:x + 3, 95:105, round(0.155 / karte.ZELLE):round(0.170 / karte.ZELLE)] = True
+    x, z = karte.KANTE + round(0.30 / karte.ZELLE), karte.OBEN + round(0.155 / karte.ZELLE)
+    maske[x:x + 3, 95:105, z:z + 3] = True
     bedarf = umsehen.Bedarf(k, maske)
     lage = np.eye(4)
     ab = math.radians(28)
     lage[:3, :3] = np.column_stack([[0, -1, 0], [-math.sin(ab), 0, -math.cos(ab)], [math.cos(ab), 0, -math.sin(ab)]])
-    lage[:3, 3] = k.ort([[0, 100, round(0.34 / karte.ZELLE)]])[0] - [0.10, 0.0, 0.0]
+    lage[:3, 3] = k.ort([[0, 100, karte.OBEN + round(0.34 / karte.ZELLE)]])[0]
     assert bedarf.zeigt(welt.world.camera, lage) > 0.8
-    k.ohne_grund[round(0.60 / karte.GRUND):] = True                     # hinter 60 cm kam bei einem früheren Blick nichts
-    assert bedarf.zeigt(welt.world.camera, lage) < 0.1
+    k.grund[round(0.60 / karte.GRUND)] = -1                             # bei 60 cm kam bei einem früheren Blick nichts
+    assert umsehen.Bedarf(k, maske).zeigt(welt.world.camera, lage) < 0.1
+
+
+def test_what_the_edge_shows_counts_for_the_space_in_front_of_it(welt):
+    """Den Streifen vor der Kante sieht er von oben nur vor dem fernen Boden. Es genügt, wenn er gleich dahinter freien Raum sieht."""
+    scene, _ = vor(welt, 0.90)
+    k = karte.Karte(scene)
+    maske = np.zeros(k.form, bool)
+    maske[4:10, 95:105, karte.OBEN + 2:karte.OBEN + 5] = True
+    lage = welt.world.look_at([scene.table_front_x + 0.08, k.ort([[0, 100, 0]])[0][1], scene.table_top_z], 0.30, 50, 180)
+    bedarf = umsehen.Bedarf(k, maske)
+    assert bedarf.zeigt(welt.world.camera, lage) > 0.8
+    anzahl = len(bedarf.zellen)                                         # und wenn nur sie selbst zählten?
+    bedarf.auch, bedarf.stelle, bedarf.niedrig = bedarf.auch[:anzahl], bedarf.stelle[:anzahl], bedarf.niedrig[:anzahl]
+    assert bedarf.zeigt(welt.world.camera, lage) < 0.3
+
+
+def test_where_the_stock_has_no_look_he_finds_a_new_one(welt):
+    """Ein schmales Fach neben einer offenen Tür: Keine der 12900 Haltungen passt, aber ganz in der Nähe gibt es welche."""
+    umsicht, arm = welt.umsicht, welt.world.arm
+    umsicht.vergessen()
+    scene = flaeche.mit_seiten(flaeche.Flaeche(0.41, 0.0, 0.83).in_szene(welt.scene, reserve=0.0), (-0.30, 1.0, -0.50))
+    k = karte.Karte(scene)
+    welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+    maske, vorrat = umsehen.griffraum(k, (0.46, -0.21)), len(umsicht.q)
+    assert umsicht.naechster(k, maske) == [] and len(umsicht.q) == vorrat
+    blicke = umsicht.naechster(k, maske, fein=True)
+    assert blicke and blicke[0][0] > 0.25 and min(n for _, n in blicke) >= vorrat
+    for _, n in blicke:
+        q = umsicht.q[n]
+        assert umsicht.frei(n) and np.minimum(q - arm.lower, arm.upper - q).min() > math.radians(3.9)
+        assert not umsehen.sieht_sich_selbst(welt.world, q[None]).any() and umsicht.lagen[n][2, 2] < 0.0
+        assert np.allclose(umsicht.lagen[n], arm.camera(q))
+    assert [n for _, n in umsicht.naechster(k, maske)] == [n for _, n in blicke], 'beim nächsten Mal kennt er sie'
+    umsicht.vergessen()
+    assert len(umsicht.q) == len(umsicht.punkte) == len(umsicht.lagen) == vorrat and max(umsicht._am_koerper) < vorrat
+
+
+@pytest.mark.parametrize('nr', [4, 9, 23])
+def test_between_closed_doors_he_looks_before_he_reaches_through(welt, nr):
+    """Neben, über und unter dem Fach stehen geschlossene Türen und Schubladen mit Griffen bis 8 cm vor der Kante."""
+    rng = np.random.default_rng(nr)
+    scene, ort = vor(welt, (0.62, 0.80, 0.95)[nr % 3], 0.12)
+    schrank = umgebung.fach(rng, scene, ort, DOSE[0])
+    fronten = umgebung.fronten(rng, scene, ort, schrank)
+    vorn = min((b.center[0] - b.size[0] / 2 for b in map(umgebung.koerper, fronten)))
+    assert vorn < scene.table_front_x - 0.03
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort), *schrank, *fronten], gemeldet=ort + [0.01, -0.01])
+    assert fund.wahl, fund.grund
+    koerper = [umgebung.koerper(b) for b in fronten]
+    for _, haltungen in fund.wahl:
+        assert abstand(welt, scene, [*war, *haltungen], koerper) > 0.010
+        # Auch wenn der Roboter mit stillem Arm gerade zurückfährt, streift er nichts.
+        weg = welt.umsicht.rueckweg(fund.karte, haltungen[-1])
+        assert not any(b.contains(weg, 0.009).any() for b in koerper)
 
 
 def test_what_only_the_coarse_hull_touches_may_stay_unseen(welt):

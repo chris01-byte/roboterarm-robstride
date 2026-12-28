@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import szene
+from . import karte, szene
 
 HOEHE = 0.40, 1.20              # m über dem Boden, alles andere ist ein Messfehler
 NAHE = 0.22, 0.80               # m von der Schulter bis zur Kante. Näher hat der Arm vor der Fläche keinen Platz.
@@ -23,7 +23,10 @@ KAMERA = 0.010                  # m, so weit darf die Handkamera die Fläche and
 # Was neben dem Roboter vor der Kante steht, eine offene Schranktür, eine Wand, ein Kühlschrank, ist für den Arm auf jeder
 # Seite eine senkrechte Wand vom Boden bis über ihn, von der Kante bis hinter ihn, so dick, dass keine Bahn dahinter herumführt.
 WAENDE = AUSSEN, INNEN, HINTEN = 'platz_aussen', 'platz_innen', 'platz_hinten'
-GEMESSEN = 'tisch', *WAENDE                                 # diese Körper sind bei jeder Messung ein wenig anders
+# Unter der Kante stehen oft Türen und Schubladen mit Griffen vor. So tief sieht die Handkamera nicht nach (karte.UNTEN), also
+# gilt dort alles bis karte.VORN vor der Kante als belegt.
+FRONT = 'front'
+GEMESSEN = 'tisch', FRONT, *WAENDE                          # diese Körper sind bei jeder Messung ein wenig anders
 WAND_HINTEN, WAND_DICK, WAND_HOCH = -0.60, 0.50, 1.00       # m hinter und über der Schulter. Weiter reicht der Arm nicht
 PLATZ = 0.08                    # m neben der Schulter: So viel braucht schon der hängende Arm mit etwas Luft
 PLATZ_ANZAHL = 3                # so oft misst der Roboter, was neben ihm steht. Es zählt der engste Wert.
@@ -54,8 +57,9 @@ class Flaeche:
             raise Unbrauchbar(f'Der Roboter hat die Kante nur auf {noetig * 100:.0f} cm genau gemessen, das reicht nicht.')
         return max(RESERVE[0], noetig)
 
-    def in_szene(self, scene, reserve=None):
-        """Dieselbe Szene mit dieser Fläche. Der Name bleibt „tisch“, was auch immer es ist. reserve: sonst die eigene."""
+    def in_szene(self, scene, reserve=None, front=True):
+        """Dieselbe Szene mit dieser Fläche. Der Name bleibt „tisch“, was auch immer es ist. reserve: sonst die eigene.
+        front=False: ohne die Sperre unter der Kante, für Prüfungen, die wissen, was dort wirklich steht."""
         seite = -1.0 if scene.mirrored else 1.0             # der linke Arm rechnet spiegelbildlich
         drehung = seite * self.drehung
         hinein = np.array([math.cos(drehung), math.sin(drehung)])
@@ -66,8 +70,10 @@ class Flaeche:
         oben, reserve = self.hoehe + scene.floor_z, self.reserve if reserve is None else reserve
         mitte = hinein * (weg + (TIEFE - reserve) / 2)
         block = szene.Box('tisch', (*mitte, oben - self.hoehe / 2), (TIEFE + reserve, BREITE, self.hoehe), drehung)
+        hoch = self.hoehe - karte.UNTEN
+        sperre = szene.Box(FRONT, (*(hinein * (weg - karte.VORN / 2)), oben - self.hoehe + hoch / 2), (karte.VORN, BREITE, hoch), drehung)
         neu = replace(scene, table_top_z=oben, table_front_x=weg / math.cos(drehung),
-                      obstacles=tuple(b for b in scene.obstacles if b.name != 'tisch') + (block,))
+                      obstacles=tuple(b for b in scene.obstacles if b.name not in ('tisch', FRONT)) + ((block, sperre) if front else (block,)))
         if self.platz is None:
             return mit_seiten(neu, None)
         *neben, hinten = self.platz

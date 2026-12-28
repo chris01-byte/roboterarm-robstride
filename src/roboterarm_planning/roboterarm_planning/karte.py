@@ -1,11 +1,13 @@
 """Karte der Umgebung über einer Fläche: Was die Handkamera frei gesehen hat, ist frei. Alles andere gilt als belegt.
 
-Ohne ROS. Der Raum hinter der Vorderkante ist in Zellen von 5 mm geteilt. Am Anfang sind alle gesperrt. Jedes Tiefenbild
+Ohne ROS. Der Raum über der Fläche ist in Zellen von 5 mm geteilt. Am Anfang sind alle gesperrt. Jedes Tiefenbild
 macht die Zellen frei, durch die die Kamera hindurchgesehen hat, und merkt sich, wo sie etwas getroffen hat. So braucht der
 Arm nicht zu wissen, was da steht: Vase, Hängeschrank und die Wände eines Fachs sind dasselbe, nämlich nicht frei. Auch der
 Schatten hinter einem Gegenstand bleibt gesperrt, bis ein anderer Blick ihn zeigt.
 
-Vor der Kante gilt der Raum als frei: Von dort kam der Roboter.
+Die Karte beginnt 8 cm vor der Kante und dort 5 cm unter der Fläche: Geschlossene Türen und Schubladen stehen mit ihren
+Griffen vor, manchmal auch ein Pfannenstiel. Darunter gilt der Streifen immer als belegt (flaeche.FRONT). Weiter vorn ist der
+Raum frei: Von dort kam der Roboter.
 """
 import math
 
@@ -18,6 +20,9 @@ from .szene import Box
 ZELLE = 0.005
 TIEF, HOCH = 0.42, 0.50         # m hinter der Kante und über der Fläche: So groß ist der Raum, in dem der Arm arbeitet.
 SEITE = -0.60, 0.40             # m neben der Schulter, außen und zur Robotermitte
+# m vor der Kante und dort unter der Fläche: So weit reicht die Karte dem Arm entgegen. Ein Türblatt ist 2 cm dick, sein Griff steht
+# 3 bis 6 cm davor. Mit 10 cm käme der Arm an der Küchenzeile nicht mehr tief genug, dort taucht sein Ellbogen vor der Kante ein.
+VORN, UNTEN = 0.08, 0.05
 NIEDRIG = 0.03                  # m: Wo die Platte selbst zu sehen ist, steht darauf nichts. So weit darüber gilt das.
 PLATTE = 0.006                  # m, darunter gehört ein Punkt zur Fläche. Weiter weg mehr, siehe rauschen
 TREFFER, BEDECKT = 3, 0.10      # Bildpunkte in einer Zelle, und so viel ihrer Fläche müssen sie bedecken: Dann ist dort etwas.
@@ -32,9 +37,12 @@ GEHOERT_DAZU, SCHATTEN = 0.010, 0.025       # m um einen vermessenen Gegenstand,
 INSEL = 1e-4                    # m³, 100 Zellen von 1 cm: Bis zu dieser Größe gilt „nichts schwebt“, siehe _inseln
 GRUND, GRUND_SEITE = 0.05, -0.60    # m, so grob merkt sich die Karte, wo die Platte zu Ende ist, und ab wo, neben der Karte
 GRUND_FORM = 30, 44             # Felder: 1,5 m hinter der Kante, 2,2 m breit
-VOR = 0.01                      # m vor der Kante: Was so nah davor ist, zählt zur vordersten Schicht
+VOR = 0.01                      # m: So genau stimmt die gemessene Kante meistens,
+VOR_HOECHSTENS = 0.02           # und so genau immer. Was so nah davor auf der Höhe der Fläche liegt, ist noch die Platte
+UMFELD = 0.02                   # m, siehe vor_der_oeffnung
 AUSSEN = 1.5                    # m, so weit reicht die Sperre um die Karte herum
 UNBEKANNT, FREI, BELEGT = 0, 1, 2
+KANTE, OBEN = round(VORN / ZELLE), round(UNTEN / ZELLE)     # Nummern der ersten Zelle hinter der Kante und der untersten über der Fläche
 
 
 class Karte:
@@ -51,11 +59,14 @@ class Karte:
         # Ab der gemessenen Kante, nicht ab der geplanten: Dazwischen liegt nur Luft, hinter der die Kamera nichts sieht.
         vorn = scene.table_front_x * c                                              # Lot von der Schulter auf die Kante
         self.ursprung = self.dreh @ np.array([vorn, SEITE[0], 0.0]) + [0.0, 0.0, scene.table_top_z]
-        self.form = tuple(round(v / ZELLE) for v in (TIEF, SEITE[1] - SEITE[0], HOCH))
+        self.ecke = np.array([-VORN, 0.0, -UNTEN])                                  # Dort beginnt Zelle 0, 0, 0, siehe lokal
+        self.form = tuple(round(v / ZELLE) for v in (VORN + TIEF, SEITE[1] - SEITE[0], UNTEN + HOCH))
         self.zustand = np.zeros(self.form, np.uint8)
+        self.zustand[KANTE:, :, :OBEN] = FREI                       # in der Platte: Darum kümmert sich der Tisch in der Szene
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
         self.bilder = 0
-        self.ohne_grund = np.zeros(GRUND_FORM, bool)                # hier müsste die Platte zu sehen sein, aber da war nichts
+        self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
+        self.boden = tisch.center[2] - tisch.size[2] / 2            # m, Höhe des Bodens, auf dem der Roboter steht
         self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
 
     # ---- Bilder eintragen --------------------------------------------------------------------------------------------
@@ -68,10 +79,19 @@ class Karte:
 
     def ort(self, nummer):
         """Mitte der Zellen mit diesen Nummern (n, 3) im Rahmen des Arms."""
-        return (np.reshape(nummer, (-1, 3)) + 0.5) * ZELLE @ self.dreh.T + self.ursprung
+        return ((np.reshape(nummer, (-1, 3)) + 0.5) * ZELLE + self.ecke) @ self.dreh.T + self.ursprung
 
     def lokal(self, punkte):
+        """x hinter der Kante, y ab der äußeren Seite der Karte, z über der Fläche, m."""
         return (np.atleast_2d(punkte) - self.ursprung) @ self.dreh
+
+    def nummern(self, p):
+        """In welcher Zelle liegen diese Punkte aus lokal? Auch außerhalb der Karte."""
+        return np.floor((p - self.ecke) / ZELLE).astype(int)
+
+    def achsen(self):
+        """Mitte der Zellen je Richtung wie in lokal, zum Rechnen mit ganzen Masken."""
+        return [(np.ogrid[tuple(slice(0, n) for n in self.form)][k] + 0.5) * ZELLE + self.ecke[k] for k in range(3)]
 
     def sehen(self, kamera, lage, tiefe, bilder=1, eigenes=None):
         """Ein Tiefenbild eintragen. lage: optischer Rahmen im Rahmen des Arms (4x4), z in Blickrichtung.
@@ -94,10 +114,10 @@ class Karte:
         frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, voll, bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
-        unten = round(NIEDRIG / ZELLE)
+        unten = slice(OBEN, OBEN + round(NIEDRIG / ZELLE))
         daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)), iterations=round(0.01 / ZELLE))
-        frei[:, :, :unten] |= (platte & ~daneben)[:, :, None]
-        entfernung[:, :, :unten] = np.minimum(entfernung[:, :, :unten], platte_weit[:, :, None])
+        frei[:, :, unten] |= (platte & ~daneben)[:, :, None]
+        entfernung[:, :, unten] = np.minimum(entfernung[:, :, unten], platte_weit[:, :, None])
         naeher = entfernung < SCHARF * self.abstand
         # Das Rauschen aus der Ferne legt Treffer bis 1 cm vor eine Fläche. Aus der Nähe zählt nur, was dort zu sehen ist.
         self.zustand[(self.zustand == BELEGT) & zu_sehen & ~treffer & naeher] = UNBEKANNT
@@ -107,6 +127,7 @@ class Karte:
         dazu = gesehen & ~besser & (neu == BELEGT)                  # im Zweifel belegt
         self.zustand[besser | dazu] = neu[besser | dazu]
         self.abstand[besser] = entfernung[besser]
+        self.zustand[KANTE:, :, :OBEN] = FREI
         self.bilder += 1
         self._inseln()
 
@@ -118,22 +139,40 @@ class Karte:
     def _inseln(self):
         """Ungesehenes, das ringsum an freien Raum grenzt, ist frei: Was dort wäre, müsste schweben.
 
-        Es bleibt gesperrt, wenn es an die Fläche, an etwas Belegtes oder an den Rand der Karte stößt, außer nach vorn, wo
-        der Roboter steht.
+        Es bleibt gesperrt, wenn es an die Fläche, an ihre Vorderseite, an etwas Belegtes oder an den Rand der Karte stößt,
+        außer nach vorn, wo der Roboter steht.
 
-        Die vorderste Schicht liegt auf der gemessenen Kante, und die stimmt nur auf 1 cm. Dort sieht die Kamera manchmal schon
-        am Tisch vorbei auf den fernen Boden. Frei ist sie, wo es die Schicht dahinter ist: Durch sie hindurch sah die Kamera.
+        Die Schicht auf der gemessenen Kante ist ein Sonderfall, denn die Kante stimmt nur auf 1 cm. Dort sieht die Kamera manchmal
+        schon am Tisch vorbei auf den fernen Boden. Frei ist sie, wo es die Schicht dahinter ist: Durch sie hindurch sah die Kamera.
         """
-        for i in range(round(VOR / ZELLE) - 1, -1, -1):
-            self.zustand[i][(self.zustand[i] == UNBEKANNT) & (self.zustand[i + 1] == FREI)] = FREI
+        for i in range(KANTE + round(VOR / ZELLE) - 1, KANTE - 1, -1):
+            self.zustand[i, :, OBEN:][(self.zustand[i, :, OBEN:] == UNBEKANNT) & (self.zustand[i + 1, :, OBEN:] == FREI)] = FREI
         teile, anzahl = ndimage.label(self.zustand != FREI, np.ones((3, 3, 3)))
         groesse = np.bincount(teile.ravel(), minlength=anzahl + 1)
         fest = groesse * ZELLE ** 3 > INSEL
         fest[np.unique(teile[self.zustand == BELEGT])] = True
-        for rand in (teile[-1], teile[:, 0], teile[:, -1], teile[:, :, 0], teile[:, :, -1]):
+        for rand in (teile[-1], teile[:, 0], teile[:, -1], teile[KANTE:, :, OBEN], teile[KANTE - 1, :, :OBEN], teile[:KANTE, :, 0],
+                     teile[:, :, -1]):
             fest[np.unique(rand)] = True
         self.zustand[~fest[teile]] = FREI
+        self.vor_der_oeffnung()
         self._weg = self._quader = None
+
+    def vor_der_oeffnung(self):
+        """Wo an der Kante freier Raum zu sehen war, ist auch der Streifen davor frei, auch wenn ihn die Kamera nicht im Bild hatte.
+
+        Sie ist dort so nah, dass sie von ihm nur einen schmalen Ausschnitt sieht, und dicht über der Fläche geht ihr Blick unter
+        der Platte hindurch ins Leere. Türen, Schubladen und ihre Griffe stehen aber nur vor dem, was sie verschließen, nie vor
+        einer Öffnung. Und was auf der Fläche liegt und übersteht, war auch an der Kante zu sehen. Gesperrt bleibt der Streifen,
+        wo im Umkreis von UMFELD etwas über der Fläche steht: Davon kennt der Arm vielleicht nur einen Teil.
+        """
+        davor, um = self.zustand[:KANTE, :, OBEN:], round(UMFELD / ZELLE)
+        offen = (self.zustand[KANTE:KANTE + 2, :, OBEN:] == FREI).all(axis=0) & (davor == UNBEKANNT)
+        etwas = self.zustand[:KANTE + um, :, OBEN:] == BELEGT
+        etwas[:, :, 0] = False                                      # so niedrig ist es noch die Kante der Platte selbst
+        if etwas.any():
+            offen &= ~ndimage.binary_dilation(etwas, np.ones((3, 3, 3)), iterations=um)[:KANTE]
+        davor[offen] = FREI
 
     def _grund(self, kamera, lage, tiefe, voll):
         """Merkt sich, wo der Blick auf die Platte treffen müsste, aber kein Wert kam: Dort ist sie zu Ende.
@@ -146,11 +185,16 @@ class Karte:
         da = (weit > 0) & (weit < 0.95 * kamera.max_range)
         feld, drin = self.grundfeld(lage[:3, 3] + weit[da][:, None] * strahl[da])
         leer = (voll[5::10, 5::10][da] <= 0) & (tiefe[5::10, 5::10][da] <= 0)          # die eigenen Finger zählen nicht
-        self.ohne_grund[tuple(feld[drin & leer].T)] = True
-        self.ohne_grund[tuple(feld[drin & ~leer].T)] = False
+        self.grund[tuple(feld[drin & leer].T)] = -1
+        self.grund[tuple(feld[drin & ~leer].T)] = 1
+
+    def ohne_grund(self):
+        """Felder, auf denen keine Platte mehr liegt: Hinter einem, auf dem sie fehlte, kommt sie nicht wieder."""
+        zuletzt = np.maximum.accumulate(np.where(self.grund != 0, np.arange(GRUND_FORM[0])[:, None], 0), axis=0)
+        return np.take_along_axis(self.grund, zuletzt, axis=0) < 0
 
     def grundfeld(self, punkte):
-        """Felder von ohne_grund unter diesen Punkten, (n, 2), und ob sie darin liegen."""
+        """Felder von grund unter diesen Punkten, (n, 2), und ob sie darin liegen."""
         feld = np.floor((self.lokal(punkte)[:, :2] - [0.0, GRUND_SEITE]) / GRUND).astype(int)
         return feld, np.all((feld >= 0) & (feld < GRUND_FORM), axis=1)
 
@@ -161,14 +205,15 @@ class Karte:
         """
         p = self.lokal(punkte)
         grenze = np.maximum(PLATTE, 3.0 * streuung)
-        zelle = np.floor(p / ZELLE).astype(int)
+        davor = (p[:, 0] < 0.0) & ((p[:, 0] < -VOR_HOECHSTENS) | (p[:, 2] < -grenze))
+        zelle = self.nummern(p)
         nx, ny, nz = self.form
         neben = (zelle[:, 0] >= 0) & (zelle[:, 0] < nx) & (zelle[:, 1] >= 0) & (zelle[:, 1] < ny)
-        drin = neben & (p[:, 2] > grenze) & (zelle[:, 2] < nz)
+        drin = neben & (davor | (p[:, 2] > grenze)) & (zelle[:, 2] >= 0) & (zelle[:, 2] < nz)
         nummer = np.ravel_multi_index(zelle[drin].T, self.form)
         zahl, bedeckt = (np.bincount(nummer, weights=w, minlength=nx * ny * nz) for w in (None, anteil[drin]))
         # Aus der Ferne ist ein Brett nicht von der Platte zu unterscheiden. Dann sagt das Bild über das Flache nichts.
-        auf = neben & (np.abs(p[:, 2]) <= PLATTE) & (grenze <= PLATTE)
+        auf = neben & (p[:, 0] >= 0) & (np.abs(p[:, 2]) <= PLATTE) & (grenze <= PLATTE)
         saeule = zelle[auf, 0] * ny + zelle[auf, 1]
         platte = np.bincount(saeule, minlength=nx * ny)
         weit = np.bincount(saeule, weights=entfernung[auf], minlength=nx * ny) / np.maximum(platte, 1)
@@ -209,6 +254,7 @@ class Karte:
         neu = object.__new__(Karte)
         neu.__dict__.update(self.__dict__)
         neu.zustand = np.where(gesperrt, np.where(self.zustand == FREI, BELEGT, self.zustand), FREI).astype(np.uint8)
+        neu.zustand[KANTE:, :, :OBEN] = FREI
         neu.abstand, neu._weg, neu._quader = self.abstand.copy(), None, None
         return neu
 
@@ -221,14 +267,17 @@ class Karte:
     def zellen(self, punkte):
         """Nummern der Zellen, in denen diese Punkte liegen, (n, 3), und ob keiner außerhalb der Karte im Gesperrten liegt.
 
-        Punkte vor der Kante und unter der Fläche zählen nicht, bis auf 1 cm vor ihr: Der gehört zur vordersten Schicht.
+        Wofür die Karte nicht zuständig ist, zählt nicht: weiter vorn, in der Platte und tief unter der Kante.
         """
         p = self.lokal(punkte)
-        hier = p[(p[:, 0] > -VOR) & (p[:, 2] >= 0)]
-        nummer = np.floor(hier / ZELLE).astype(int)
-        nummer[:, 0] = np.maximum(nummer[:, 0], 0)
+        nummer = self.nummern(p[self._zustaendig(p)])
         drin = np.all((nummer >= 0) & (nummer < self.form), axis=1)
         return nummer[drin], bool(drin.all())
+
+    @staticmethod
+    def _zustaendig(p):
+        """Für welche Punkte aus lokal gilt die Karte? Auch neben und über ihr, dort ist alles gesperrt."""
+        return (p[:, 0] > -VORN) & (p[:, 2] >= np.where(p[:, 0] >= 0.0, 0.0, -UNTEN))
 
     def raum(self, nummern, luft, ueber_eck=True):
         """Maske wie zustand: diese Zellen und alle, die ihnen näher als luft kommen.
@@ -277,17 +326,17 @@ class Karte:
         return self._weg
 
     def distance(self, punkte):
-        """Abstand von Punkten zum nächsten Gesperrten, m, 0 darin. Rund um die Karte ist hinter der Kante alles gesperrt."""
+        """Abstand von Punkten zum nächsten Gesperrten, m, 0 darin. Neben und über der Karte ist alles gesperrt."""
         p = self.lokal(punkte)
-        zelle = np.floor(p / ZELLE).astype(int)
-        drin = np.all((zelle >= 0) & (zelle < self.form), axis=1)
-        weg = np.maximum(-p[:, 0], 0.0)                             # vor der Kante: so weit bis zu ihr
-        weg[p[:, 2] < 0] = AUSSEN                                   # unter der Fläche ist die Fläche selbst zuständig
+        zelle, hier, davor = self.nummern(p), self._zustaendig(p), -VORN - p[:, 0]
+        drin = hier & np.all((zelle >= 0) & (zelle < self.form), axis=1)
+        weg = np.where(hier, 0.0, np.where(davor >= 0.0, davor, AUSSEN))    # vor ihr so weit bis zu ihr, unter ihr gilt die Fläche
+        weg[p[:, 2] < -UNTEN] = AUSSEN
         weg[drin] = self._entfernung()[tuple(zelle[drin].T)]
-        nah = ~drin & (p[:, 0] < 0) & (p[:, 0] > -0.10) & (p[:, 2] >= 0)
+        nah = (davor >= 0.0) & (davor < 0.10) & (p[:, 2] >= -UNTEN)
         if nah.any():                                               # knapp davor zählt, was gleich dahinter gesperrt ist
             q = np.clip(zelle[nah], 0, np.array(self.form) - 1)
-            weg[nah] = np.hypot(p[nah, 0], self._entfernung()[tuple(q.T)])
+            weg[nah] = np.hypot(davor[nah], self._entfernung()[tuple(q.T)])
         return weg
 
     def contains(self, punkte, margin=0.0):
@@ -295,7 +344,7 @@ class Karte:
 
     def bounds(self):
         """Achsparalleler Hüllquader mit der Sperre rundherum."""
-        lo, hi = np.array([0.0, SEITE[0] - AUSSEN, 0.0]), np.array([TIEF + AUSSEN, SEITE[1] + AUSSEN, HOCH + AUSSEN])
+        lo, hi = np.array([-VORN, SEITE[0] - AUSSEN, -UNTEN]), np.array([TIEF + AUSSEN, SEITE[1] + AUSSEN, HOCH + AUSSEN])
         ecken = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
         ecken = (ecken - [0.0, SEITE[0], 0.0]) @ self.dreh.T + self.ursprung
         return ecken.min(0), ecken.max(0)
@@ -304,11 +353,11 @@ class Karte:
         """Das Gesperrte als möglichst wenige Quader für MoveIt und die Sperre rundherum. Einige tausend plant es in 1 s."""
         if self._quader is not None:
             return self._quader
-        teile = [(lo * ZELLE, hi * ZELLE) for lo, hi in zip(*zusammenfassen(self.gesperrt()))]
-        x, y, z = (v * ZELLE for v in self.form)
-        a = AUSSEN
-        teile += [(np.array(lo), np.array(hi)) for lo, hi in (((x, -a, 0), (x + a, y + a, z + a)), ((0, -a, 0), (x, 0, z + a)),
-                                                              ((0, y, 0), (x, y + a, z + a)), ((0, 0, z), (x, y, z + a)))]
+        teile = [(lo * ZELLE + self.ecke, hi * ZELLE + self.ecke) for lo, hi in zip(*zusammenfassen(self.gesperrt()))]
+        y, a, v, u = SEITE[1] - SEITE[0], AUSSEN, -VORN, -UNTEN
+        teile += [(np.array(lo), np.array(hi)) for lo, hi in (
+            ((TIEF, -a, 0), (TIEF + a, y + a, HOCH + a)), ((v, -a, u), (TIEF, 0, HOCH + a)), ((v, y, u), (TIEF, y + a, HOCH + a)),
+            ((v, 0, HOCH), (TIEF, y, HOCH + a)))]
         self._quader = [Box(f'karte_{i}', tuple(self.dreh @ ((lo + hi) / 2) + self.ursprung), tuple(hi - lo), self.yaw)
                         for i, (lo, hi) in enumerate(teile)]
         return self._quader
