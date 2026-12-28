@@ -49,7 +49,8 @@ RUECKT, SCHRAEG = 0.015, 0.015
 VERSUCHE = 40                   # so viele Haltungen werden höchstens genau geprüft
 VIELE = 2000                    # Zellen
 # Hat der Vorrat keinen freien Blick, verändert der Arm die besten versperrten: so viele, je so oft, so stark, so viele Runden.
-VORBILDER, WUERFE, STREUT, RUNDEN = 40, 150, np.radians(12.0), 6
+# GENUG freie sind genug, die besten davon nimmt er.
+VORBILDER, WUERFE, STREUT, RUNDEN, GENUG = 40, 150, np.radians(12.0), 8, 20
 NAH = 0.15                      # m: Näher geht die Kamera nicht an ihn heran, sonst passt er nicht ins Bild
 # m, so weit darf seine Messung höchstens danebenliegen, und wie der Fehler wächst: mit dem Quadrat der Entfernung, und je
 # flacher der Blick, desto schmaler ist die Oberseite im Bild. Aus 42 cm und 17° abwärts gemessen lag eine Dose 8 mm daneben,
@@ -70,15 +71,14 @@ RAND_WINKEL, ABWAERTS = np.radians(4.0), 0.0
 _GROB = {}
 
 
-def punkte(arm, q, glieder=(1, 2, 3, 4, 5, 6)):
-    """Wenige Punkte auf der Hülle des Arms für viele Haltungen, (n, Punkte, 3)."""
-    if not _GROB:
+def punkte(arm, q, glieder=(1, 2, 3, 4, 5, 6), je=JE_GLIED):
+    """Wenige Punkte auf der Hülle des Arms für viele Haltungen, (n, Punkte, 3). je: höchstens so viele auf jedem Glied."""
+    if je not in _GROB:
         geometrie, rng = kuenstlich.World().geometry, np.random.default_rng(1)
-        for link, alle in umriss(geometrie).items():
-            if link != 'arm_base_link':
-                _GROB[int(link[-1])] = alle[rng.choice(len(alle), min(JE_GLIED, len(alle)), replace=False)]
+        _GROB[je] = {int(link[-1]): alle[rng.choice(len(alle), min(je, len(alle)), replace=False)]
+                     for link, alle in umriss(geometrie).items() if link != 'arm_base_link'}
     lagen = arm.links(q)
-    return np.concatenate([np.einsum('nij,pj->npi', lagen[i - 1][:, :3, :3], _GROB[i]) + lagen[i - 1][:, None, :3, 3]
+    return np.concatenate([np.einsum('nij,pj->npi', lagen[i - 1][:, :3, :3], _GROB[je][i]) + lagen[i - 1][:, None, :3, 3]
                            for i in glieder], axis=1)
 
 
@@ -338,30 +338,32 @@ class Umsicht:
         Der Vorrat ist grob: In einem schmalen Fach neben einer Tür oder dicht vor dem Ungesehenen passt manchmal keine
         Haltung daraus, obwohl es eine gäbe.
         """
-        eng, arm, rng = self._eng_in[2], self.world.arm, np.random.default_rng(karte.bilder)
+        # Lehnt MoveIt sie ab, kommen beim nächsten Mal andere heraus: Der Vorrat ist dann schon größer.
+        eng, arm, rng = self._eng_in[2], self.world.arm, np.random.default_rng([karte.bilder, len(self.q)])
         kamera, greifer, neu = self.world.camera, self.world.gripper_depth(), []
-        nummern = nummern[np.argsort(eng[nummern], kind='stable')[:5 * VORBILDER]]
-        q, stoert = self.q[nummern], eng[nummern]
+        q = self.q[nummern[np.argsort(eng[nummern], kind='stable')[:5 * VORBILDER]]]
         for _ in range(RUNDEN):
             if nah is None and len(q):                  # am wenigsten versperrt und trotzdem etwas zu sehen
                 zeigt = np.array([bedarf.zeigt(kamera, lage, greifer) for lage in arm.links(q)[-1] @ arm.camera_nominal])
                 q = q[zeigt >= WENIG]
-            if not len(q) or sum(map(len, neu)) >= VORBILDER:
+            if not len(q) or sum(map(len, neu)) >= GENUG:
                 break
             q = np.repeat(q[:VORBILDER], WUERFE, axis=0)
             q = np.clip(q + rng.normal(0.0, STREUT, q.shape), arm.lower + RAND_WINKEL, arm.upper - RAND_WINKEL)
             lagen = arm.links(q)[-1] @ arm.camera_nominal
             q = q[self._im_bild(bedarf, lagen, nah, genau) & (lagen[:, 2, 2] < -math.sin(ABWAERTS))]
-            huelle = punkte(arm, q)
-            stoert = self._eng(karte, huelle)
-            beste = np.argsort(stoert, kind='stable')[:15 * VORBILDER]      # am Roboter selbst geprüft wird nur, was sonst passt
-            q, huelle, stoert = q[beste], huelle[beste], stoert[beste]
-            for b in self.koerper:
-                stoert = stoert + b.contains(huelle.reshape(-1, 3)).reshape(huelle.shape[:2]).sum(axis=1)
+            # Erst mit wenigen Punkten, dann mit vielen: Die wenigen übersehen, was nur eine Ecke streift.
+            for je, wieviele in ((JE_GLIED, 15 * VORBILDER), (10 * JE_GLIED, 5 * VORBILDER)):
+                huelle = punkte(arm, q, je=je)
+                stoert = self._eng(karte, huelle)
+                beste = np.argsort(stoert, kind='stable')[:wieviele]
+                q, huelle, stoert = q[beste], huelle[beste], stoert[beste]
+                for b in self.koerper:
+                    stoert = stoert + b.contains(huelle.reshape(-1, 3)).reshape(huelle.shape[:2]).sum(axis=1)
+                q, stoert = q[np.argsort(stoert, kind='stable')], np.sort(stoert, kind='stable')
             frei = q[stoert == 0]
             if len(frei):
-                neu.append(frei[~sieht_sich_selbst(self.world, frei)][:5 * VORBILDER])
-            q = q[np.argsort(stoert, kind='stable')[:5 * VORBILDER]]        # um die freien herum gibt es oft noch bessere
+                neu.append(frei[~sieht_sich_selbst(self.world, frei)])
         neu = np.vstack([np.zeros((0, 6)), *neu])
         nummern = np.arange(len(self.q), len(self.q) + len(neu))
         self.q, self.punkte = np.vstack([self.q, neu]), np.vstack([self.punkte, punkte(arm, neu)])

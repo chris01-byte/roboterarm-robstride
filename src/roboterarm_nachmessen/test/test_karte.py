@@ -237,6 +237,25 @@ def test_distance_and_thicker_map_agree(world):
     assert szene.grown(k, 0.02).name == 'luft_karte' and k.name == 'karte'
 
 
+def test_the_thicker_map_reaches_out_in_front(world):
+    """Vorn ist die Karte zu Ende, das Gesperrte darin aber nicht dünner. Ohne das fuhr MoveIt bis dicht an sie heran."""
+    scene = tisch(world)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    k.zustand[0:3, 100, O + 20] = karte.BELEGT
+    k.zustand[6:9, 150, O + 20] = karte.BELEGT                          # weiter hinten: Davor ist genug Platz in der Karte
+    k._quader = None
+    y, y2 = (k.ort([[0, n, 0]])[0][1] for n in (100, 150))
+    z, vorn = scene.table_top_z + 0.1025, KANTE - karte.VORN
+
+    def davor(m, quer, weit):
+        return any(b.contains([[vorn - weit, quer, z]])[0] for b in m.quader())
+    assert not davor(k, y, 0.001) and davor(k.dicker(0.010), y, 0.009) and not davor(k.dicker(0.010), y, 0.011)
+    assert not davor(k.dicker(0.010), y2, 0.001)
+    drueber = scene.table_top_z + karte.HOCH + 0.05                     # auch die Sperre rund um die Karte
+    assert [any(b.contains([[vorn - 0.009, y, drueber]])[0] for b in m.quader()) for m in (k, k.dicker(0.010))] == [False, True]
+
+
 @pytest.mark.parametrize('grad', [0, 6])
 def test_boxes_cover_every_blocked_cell_and_no_free_one(world, grad):
     scene = tisch(world, math.radians(grad))

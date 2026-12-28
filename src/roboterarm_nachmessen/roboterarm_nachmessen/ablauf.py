@@ -183,7 +183,8 @@ class Looker:
             if zurueck.ok and self.enough_room('Zurückziehen', zurueck, margin, attached):
                 self.near(zurueck, attached=attached, margin=margin)            # is it free on the way, too?
                 self.run(zurueck, attached=attached)
-        return self.drive(griffablauf.TRAGEN, attached=attached, margin=margin)
+        # Everything blocked has grown by WANDERT already, so of what nobody saw it is enough to keep out.
+        return self.drive(griffablauf.TRAGEN, attached=attached, margin=margin, seen_only=True)
 
     def ohne_karte(self):
         """The present scene without a map."""
@@ -229,28 +230,29 @@ class Looker:
         """Joint angles of the first reachable, free camera pose looking at target."""
         return blick.find_view(self.world, target, looks, extra, start=self.joints)
 
-    def drive(self, q, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT)):
+    def drive(self, q, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT), seen_only=False):
         """Plan to joint angles q from the controller's set point, check, drive.
 
         The path keeps margin from table, robot body and objects, see plan(). margin=0: contact is all that counts, as
-        it was before. Without power the arm reports no angles (NaN). MoveIt 2.12 can crash on these, so it is not asked.
+        it was before. seen_only: see plan(). Without power the arm reports no angles (NaN). MoveIt 2.12 can crash on these, so it is not asked.
         """
         start = self.planer.start(self.joints)
         if not np.all(np.isfinite(start)):
             return False, 'der Arm meldet keine Winkel'
-        result, near = self.plan(q, start, extra, skip, attached, margin, tries)
+        result, near = self.plan(q, start, extra, skip, attached, margin, tries, seen_only)
         if near is not None:
             return False, f'keine Bahn mit {margin * 1000:.0f} mm Abstand, {near[0]} käme bis auf ' \
                           f'{near[2] * 1000:.0f} mm an {near[1]}'
         return self.run(result, extra, skip, attached)
 
-    def plan(self, q, start, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT)):
+    def plan(self, q, start, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT), seen_only=False):
         """(path, None) if it keeps margin, else (path, where it is too near). No path at all: (failed result, None).
 
         OMPL shortens its paths until they graze what is in the way: half of them came too near. So MoveIt first plans
         with table and objects grown by margin. That fails where the start or the goal is nearer by itself. Then it
         plans without, and the first path counts that comes no nearer than its start and goal.
         tries: how often it plans in each way. Without any path each try takes up to 15 s.
+        seen_only: margin only to what somebody saw or measured. Of unseen space the arm just keeps out, see air().
         """
         if margin <= 0:
             return self.planer.joints(list(q), start=start)[0], None
@@ -260,6 +262,8 @@ class Looker:
             result, _ = self.planer.joints(list(q), start=start, extra=grown if n < tries[0] else (),
                                            pilz=n in (0, tries[0]))         # ein zweites Mal käme dieselbe Bahn heraus
             near = self.near(result, extra, skip, attached, margin) if result.ok else None
+            if near is not None and seen_only and result.clear and all(result.clear):
+                near = None
             if result.ok and near is None:
                 return result, None
             if best is None or result.ok:

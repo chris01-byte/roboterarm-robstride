@@ -90,6 +90,16 @@ def test_neben_ungesehenem_ist_der_arm_frei_neben_gesehenem_erst_mit_einem_zenti
     assert looker.air([0.1] * 6, nah, ('Dose',)) == frei
 
 
+def test_mit_dickerer_karte_genuegt_es_aus_ungesehenem_draussen_zu_bleiben(looker):
+    """Nach dem Wegfahren ist alles Gesperrte schon 1 cm dicker. Was jemand gesehen hat, bekommt trotzdem seinen Zentimeter."""
+    strecke, alle = [[0.2] * 6, [0.3] * 6, [0.5] * 6], ablauf.MIT_LUFT + ablauf.OHNE_LUFT
+    looker.eng = {1: 0.004}
+    for ungesehen, nur_gesehenes, geht in ((True, True, True), (True, False, False), (False, True, False)):
+        looker.air = lambda q, near, attached=(), ungesehen=ungesehen: ungesehen or not near
+        looker.bahnen, looker.gefahren[:] = [bahn(strecke) for _ in range(alle)], []
+        assert looker.drive([0.5] * 6, seen_only=nur_gesehenes)[0] is geht and len(looker.gefahren) == geht
+
+
 def test_wo_der_arm_still_steht_ist_er_nur_mit_luft_frei(looker):
     gesagt = []
     looker.planer.announce = lambda punkte=(): gesagt.append(punkte) or True

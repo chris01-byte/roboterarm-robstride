@@ -68,6 +68,7 @@ class Karte:
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
         self.boden = tisch.center[2] - tisch.size[2] / 2            # m, Höhe des Bodens, auf dem der Roboter steht
         self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
+        self.vor = 0.0                                              # m, so weit ragt Gesperrtes nach vorn aus ihr heraus, siehe dicker
 
     # ---- Bilder eintragen --------------------------------------------------------------------------------------------
 
@@ -314,8 +315,13 @@ class Karte:
         return neu
 
     def dicker(self, um):
-        """Alles Gesperrte nach jeder Seite um so viel größer, für Fahrten mit Abstand."""
-        return self.kopie(self.gesperrt() | (self._entfernung() <= um))
+        """Alles Gesperrte nach jeder Seite um so viel größer, für Fahrten mit Abstand.
+
+        Nach vorn auch über ihren Rand hinaus, sonst plante MoveIt bis dicht an die Karte heran. Das steht nur in quader.
+        """
+        neu = self.kopie(self.gesperrt() | (self._entfernung() <= um))
+        neu.vor = self.vor + um
+        return neu
 
     def _entfernung(self):
         """Je Zelle der Abstand zur nächsten gesperrten, m, 0 in einer gesperrten."""
@@ -353,8 +359,9 @@ class Karte:
         """Das Gesperrte als möglichst wenige Quader für MoveIt und die Sperre rundherum. Einige tausend plant es in 1 s."""
         if self._quader is not None:
             return self._quader
-        teile = [(lo * ZELLE + self.ecke, hi * ZELLE + self.ecke) for lo, hi in zip(*zusammenfassen(self.gesperrt()))]
-        y, a, v, u = SEITE[1] - SEITE[0], AUSSEN, -VORN, -UNTEN
+        teile = [(lo * ZELLE + self.ecke - [self.vor * (lo[0] == 0), 0.0, 0.0], hi * ZELLE + self.ecke)
+                 for lo, hi in zip(*zusammenfassen(self.gesperrt()))]
+        y, a, v, u = SEITE[1] - SEITE[0], AUSSEN, -VORN - self.vor, -UNTEN
         teile += [(np.array(lo), np.array(hi)) for lo, hi in (
             ((TIEF, -a, 0), (TIEF + a, y + a, HOCH + a)), ((v, -a, u), (TIEF, 0, HOCH + a)), ((v, y, u), (TIEF, y + a, HOCH + a)),
             ((v, 0, HOCH), (TIEF, y, HOCH + a)))]
