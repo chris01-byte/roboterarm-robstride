@@ -60,6 +60,13 @@ def test_limits_are_conservative():
     assert cart['max_trans_vel'] <= 0.1
 
 
+def test_the_power_board_hears_in_time_that_the_arm_is_at_work():
+    """Bis zu 0,2 s hält sie ihn noch für frei (contracts/frei.md). Zustellen darf er in der Zeit höchstens die halbe Luft."""
+    from roboterarm_planning.erreichbar import LUFT
+    weit = load('pilz_cartesian_limits.yaml')['cartesian_limits']['max_trans_acc'] * 0.2 ** 2 / 2
+    assert 0 < weit <= LUFT / 2
+
+
 def test_pilz_rejects_colliding_paths_and_ompl_is_the_fallback():
     pilz = load('pilz_industrial_motion_planner_planning.yaml')
     assert 'default_planning_response_adapters/ValidateSolution' in pilz['response_adapters']

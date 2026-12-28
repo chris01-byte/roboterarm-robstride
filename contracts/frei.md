@@ -30,6 +30,7 @@ Der Wächter vergleicht hundertmal in der Sekunde die Sollwerte mit dem Weg. Wei
 
 1. **Vor jeder Fahrt sagt es den Weg an.** Frei ist er dort, wo der Arm 1 cm Luft zu allem hat, was er kennt, samt dem, was er trägt. Was niemand gesehen hat, darf er nicht berühren.
 2. **Beim Zustellen, Greifen, Anheben und Absetzen arbeitet der Arm,** dann ist der Weg leer. Bewegen darf es ihn erst, wenn `arm/frei` falsch ist.
+   Die Stromplatine des HomeMY weiß davon nach höchstens 0,2 s. So lange kommt der Arm auf geraden Wegen höchstens 4 mm weit (`max_trans_acc` 0,20 m/s²), weniger als sein Zentimeter Luft. Wer ihn schneller zustellen lässt oder weniger Luft verlangt, rechnet das neu oder wartet 0,2 s.
 3. **Angesagt werden die Sollwerte,** also wohin die Motoren zeigen. Der Arm selbst hängt mit Last etwas darunter.
 4. Wer nichts ansagt, dessen Arm ist nicht frei. Das ist nie gefährlich, der Arm verliert nur im Fall der Fälle den Strom.
 

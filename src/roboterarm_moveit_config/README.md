@@ -14,7 +14,7 @@ Die MoveIt-Einstellung für den Arm: Planungsgruppe, feste Haltungen, Planer und
 | `config/ompl_planning.yaml` | Ausweg: OMPL mit RRTConnect. Die Zeitplanung rundet Ecken höchstens 0,01 rad ab. |
 | `config/moveit_controllers.yaml` | Bahnen gehen an `arm_controller`. |
 | `launch/move_group.launch.py` | Startet die Planung. |
-| `test/test_config.py` | 7 Prüfungen, ohne ROS. |
+| `test/test_config.py` | 9 Prüfungen, ohne ROS. |
 
 ## Planer
 
