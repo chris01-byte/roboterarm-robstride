@@ -542,6 +542,27 @@ def test_the_way_back_belongs_to_the_grasp(welt):
     assert all(g.lift[2] - g.position[2] < 0.05 for _, _, g, _, _ in neu if g.pitch_deg == alle[0][2].pitch_deg)
 
 
+def test_the_way_out_ends_in_front_of_the_doors_not_at_the_edge(welt):
+    """Vor der Kante stehen Griffe. Beim Zurückfahren zählt der Weg, bis der Arm auch daran vorbei ist."""
+    scene, ort = vor(welt, 0.75, tief=0.14)
+    k = karte.Karte(scene)
+    pruefer, g = erreichbar.Pruefer(welt.world), umsehen.griffe(
+        messen.Measurement(True, '', np.array([*ort, scene.table_top_z]), 0.115, 0.065, 0.065, 0.0, scene.table_top_z), 'dose', scene.table_top_z)
+    q = next(haltungen[-1] for _, haltungen, grund in pruefer.strecken(g) if not grund)
+    beginn = scene.table_front_x - karte.VORN                           # dort beginnt der Streifen
+    vorn = welt.umsicht._oberflaeche(q)[:, 0].max()
+    assert welt.umsicht.ueber_der_kante(k, q) == pytest.approx(vorn - beginn) and vorn > beginn + 0.15
+    weg = welt.umsicht.rueckweg(k, q).reshape(-1, len(welt.umsicht._oberflaeche(q)), 3)
+    assert weg[-1][:, 0].max() < beginn and weg[-3][:, 0].max() > beginn, 'so weit und nicht viel weiter'
+    k.zustand[:] = karte.FREI
+    assert welt.umsicht.kommt_zurueck(k, q)
+    mitte = k.lokal(weg[-20][weg[-20][:, 0].argmax()])[0]               # ein Griff genau dort, wo er zuletzt durch den Streifen kommt
+    zelle = k.nummern(np.array([[-0.04, mitte[1], mitte[2]]]))[0]
+    k.zustand[tuple(zelle)] = karte.BELEGT
+    k._weg = None
+    assert not welt.umsicht.kommt_zurueck(k, q)
+
+
 def test_after_the_drive_back_the_arm_still_knows_what_it_saw(welt):
     """Der Roboter ist zurückgefahren, der Gegenstand hängt noch über der Fläche. Die Gasse, durch die er kam, bleibt frei, alles
     andere wird um 1 cm dicker. MoveIts Hülle darf in Ungesehenes ragen, aber in nichts, was dort wirklich steht."""
@@ -613,25 +634,46 @@ def test_what_the_edge_shows_counts_for_the_space_in_front_of_it(welt):
     assert bedarf.zeigt(welt.world.camera, lage) < 0.3
 
 
-def test_where_the_stock_has_no_look_he_finds_a_new_one(welt):
-    """Ein schmales Fach neben einer offenen Tür: Keine der 12900 Haltungen passt, aber ganz in der Nähe gibt es welche."""
-    umsicht, arm = welt.umsicht, welt.world.arm
-    umsicht.vergessen()
+def schmal(welt):
+    """Ein Fach neben einer offenen Tür, 30 cm Platz: seine Karte und die Zellen, die der erste Blick zeigen soll."""
+    welt.umsicht.vergessen()
     scene = flaeche.mit_seiten(flaeche.Flaeche(0.41, 0.0, 0.83).in_szene(welt.scene, reserve=0.0), (-0.30, 1.0, -0.50))
     k = karte.Karte(scene)
     welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
-    maske, vorrat = umsehen.griffraum(k, (0.46, -0.21)), len(umsicht.q)
+    return k, umsehen.griffraum(k, (0.46, -0.21))
+
+
+def test_a_new_look_never_shows_the_arm_itself(welt, monkeypatch):
+    """Sonst hielte er sich selbst für ein Hindernis. Im Vorrat ist das schon aussortiert, bei neuen Haltungen noch nicht."""
+    k, maske = schmal(welt)
+    vorrat = len(welt.umsicht.q)
+    welt.umsicht.naechster(k, maske, fein=True)
+    grenze = np.median(welt.umsicht.q[vorrat:, 5])
+    k, maske = schmal(welt)
+    monkeypatch.setattr(umsehen, 'sieht_sich_selbst', lambda world, q: q[:, 5] > grenze)
+    welt.umsicht.naechster(k, maske, fein=True)
+    assert len(welt.umsicht.q) > vorrat and welt.umsicht.q[vorrat:, 5].max() <= grenze
+
+
+def test_where_the_stock_has_no_look_he_finds_a_new_one(welt):
+    """Ein schmales Fach neben einer offenen Tür: Keine der 12900 Haltungen passt, aber ganz in der Nähe gibt es welche."""
+    umsicht, arm = welt.umsicht, welt.world.arm
+    k, maske = schmal(welt)
+    vorrat = len(umsicht.q)
     assert umsicht.naechster(k, maske) == [] and len(umsicht.q) == vorrat
     blicke = umsicht.naechster(k, maske, fein=True)
     assert blicke and blicke[0][0] > 0.25 and min(n for _, n in blicke) >= vorrat
+    neu = umsicht.q[vorrat:]
+    assert np.minimum(neu - arm.lower, arm.upper - neu).min() > math.radians(3.9)
+    assert not umsehen.sieht_sich_selbst(welt.world, neu).any() and umsicht.lagen[vorrat:, 2, 2].max() < 0.0
     for _, n in blicke:
-        q = umsicht.q[n]
-        assert umsicht.frei(n) and np.minimum(q - arm.lower, arm.upper - q).min() > math.radians(3.9)
-        assert not umsehen.sieht_sich_selbst(welt.world, q[None]).any() and umsicht.lagen[n][2, 2] < 0.0
-        assert np.allclose(umsicht.lagen[n], arm.camera(q))
+        assert umsicht.frei(n) and np.allclose(umsicht.lagen[n], arm.camera(umsicht.q[n]))
     assert [n for _, n in umsicht.naechster(k, maske)] == [n for _, n in blicke], 'beim nächsten Mal kennt er sie'
+    bekannt = {tuple(q) for q in umsicht.q}                             # Lehnt MoveIt sie ab, müssen andere her
+    andere = umsicht.naechster(k, maske, ohne=range(vorrat, len(umsicht.q)), fein=True)
+    assert andere and not {tuple(umsicht.q[n]) for _, n in andere} & bekannt
     umsicht.vergessen()
-    assert len(umsicht.q) == len(umsicht.punkte) == len(umsicht.lagen) == vorrat and max(umsicht._am_koerper) < vorrat
+    assert len(umsicht.q) == len(umsicht.punkte) == len(umsicht.lagen) == vorrat and max(umsicht._am_koerper, default=0) < vorrat
 
 
 @pytest.mark.parametrize('nr', [4, 9, 23])

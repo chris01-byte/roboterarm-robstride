@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 25 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 61 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_karte.py`, `test/test_umsehen.py` | 74 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -53,7 +53,7 @@ Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand s
 
 Findet MoveIt zu einem Blick keinen Weg, nimmt er einen anderen. Gibt es keinen anderen mehr, versucht er jeden abgelehnten noch bis zu dreimal: Neben einer offenen Tür klappt es oft erst dann.
 
-Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
+Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)).
 
 **Die Karte** hat Zellen von 5 mm. Sie ist 1 m breit, 50 cm hoch und reicht von 8 cm vor der Kante bis 42 cm dahinter, vor der Kante auch 5 cm unter die Fläche. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
 
@@ -84,7 +84,7 @@ Nach höchstens acht Blicken ist Schluss, oder wenn kein Blick mehr etwas Neues 
 
 Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Er zieht Blicke vor, auf deren Weg dorthin schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
 
-Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal keine Haltung daraus. Dann verändert der Arm die besten versperrten zufällig ein wenig, bis sie frei sind (`Umsicht._gesucht`, einige Sekunden). Seit er das kann, gelingen auch die 14 von 294 Griffen, für die ihm mit der Karte vor der Kante zuerst ein Blick fehlte, bis auf wenige (27.12.2026).
+Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal keine Haltung daraus. Dann verändert der Arm die besten versperrten zufällig ein wenig, bis sie frei sind, und prüft sie so genau wie alle anderen (`Umsicht._gesucht`, etwa 4 s). Am Tisch kommt er damit mit 26 statt 34 cm Platz neben der Schulter aus (28.12.2026). Lehnt MoveIt sie ab, sucht er neue.
 
 ## Wie der Arm fährt
 

@@ -260,8 +260,9 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
         gefragt.append((k, weg, tuple(q), ding))
         return eigene, fuer_moveit
     mit_karte.umsicht = SimpleNamespace(nach_fahrt=nach_fahrt, passt=lambda scene: True, ueber_der_kante=lambda *a: -0.10)
-    am_griff, gestellt = mit_karte.world.scene, []
+    am_griff, gestellt, gefahren_mit, drive = mit_karte.world.scene, [], [], mit_karte.drive
     mit_karte.planer.add = gestellt.extend
+    mit_karte.drive = lambda *a, seen_only=False, **k: gefahren_mit.append(seen_only) or drive(*a, seen_only=seen_only, **k)
 
     def neu(weiter, drehung=0.0, hoeher=0.0):
         schulter = mit_karte.leer.table_front_x + weiter
@@ -271,7 +272,7 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
                                           (0.32, 0.0, 0.05, False)):
         mit_karte.use(am_griff)
         mit_karte.beginn = [0.7] * 6
-        gefragt.clear(), gestellt.clear(), mit_karte.gefahren.clear()
+        gefragt.clear(), gestellt.clear(), mit_karte.gefahren.clear(), gefahren_mit.clear()
         mit_karte.bahnen = [bahn(FREI)]
         szene_neu = neu(weiter, drehung, hoeher)
         assert mit_karte.tragen(szene_neu, gehalten)[0] and len(mit_karte.gefahren) == 1
@@ -282,6 +283,7 @@ def test_nach_dem_wegfahren_kommt_die_karte_mit(mit_karte):
         if not gilt:
             assert k.gesperrt()[:, :, karte.OBEN:].all() and np.allclose(k.ursprung, karte.Karte(szene_neu).ursprung)
         assert mit_karte.world.scene.obstacles[-1] is eigene            # geprüft wird mit der eigenen
+        assert gefahren_mit == [True], 'die Karte ist schon dicker, neben Ungesehenem genügt es, draußen zu bleiben'
         assert gestellt[-1] is fuer_moveit and mit_karte.moveit_map is fuer_moveit
     mit_karte.beginn = [float('nan')] * 6                                # ohne Strom: eine klare Antwort, und niemand wird gefragt
     gefragt.clear()

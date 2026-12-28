@@ -200,6 +200,7 @@ def test_a_closed_door_and_its_handle_in_front_of_the_edge_stay_blocked(world, v
     for d in dinge:
         drin = umgebung.koerper(d).contains(k.mitten(), -0.002)
         assert drin.sum() > 20 and k.gesperrt().ravel()[drin].all(), d.name
+        assert (k.zustand.ravel()[umgebung.koerper(d).contains(k.mitten(), 0.003)] == karte.BELEGT).sum() > 20, d.name
     assert zustand(k, scene, -0.05, 0.0, 0.02) == karte.FREI            # vor dem Fach ist nichts
     assert zustand(k, scene, -0.05, 0.25, 0.10) == karte.FREI           # und vor der Tür hat er hingesehen
 

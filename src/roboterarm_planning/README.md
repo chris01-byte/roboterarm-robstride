@@ -163,48 +163,56 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 
 ### Neben einer offenen Tür
 
-Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Schranktür, eine Wand oder ein vorstehender Kühlschrank, sagt ihm der Roboter, wie weit Platz ist (`flaeche/platz`, [Vertrag](../../contracts/flaeche.md)), und er plant mit einer senkrechten Wand an dieser Stelle. Gerechnet am 27.12.2026 an 24 Fächern mit offener Tür und 20 Flächen neben Wand oder Kühlschrank, der Gegenstand 20 cm außen neben der Schulter, mit dem ganzen Ablauf samt MoveIt:
+Der Arm schwenkt vor der Kante bis 45 cm nach außen. Steht dort eine offene Schranktür, eine Wand oder ein vorstehender Kühlschrank, sagt ihm der Roboter, wie weit Platz ist (`flaeche/platz`, [Vertrag](../../contracts/flaeche.md)), und er plant mit einer senkrechten Wand an dieser Stelle. Gerechnet am 28.12.2026 an 24 Fächern mit offener Tür und 20 Flächen neben Wand oder Kühlschrank, der Gegenstand 20 cm außen neben der Schulter, mit dem ganzen Ablauf samt MoveIt:
 
 | Der Roboter hat hinter die Schulter gesehen | Platz außen neben der Schulter | gelungen, von den Griffen, die es dort gibt |
 | --- | --- | --- |
-| 0,5 m, wie es der Vertrag verlangt | ab 35 cm | 18 von 18 |
-| | 30 bis 35 cm | 4 von 4 |
-| | 25 bis 30 cm | 0 von 1 |
+| 0,5 m, wie es der Vertrag verlangt | ab 35 cm | 17 von 18 |
+| | 30 bis 35 cm | 3 von 4 |
+| | 25 bis 30 cm | 1 von 1 |
 | nur 0,21 bis 0,26 m, nach zu kurzer Anfahrt | alle | 3 von 5; in 12 weiteren Fällen gibt es keinen, meist weil der Ellbogen beim Wegfahren durch ungesehenen Raum käme |
 
-Unter 25 cm blieb er in allen 4 Fällen stehen. Neben offenen Türen gelangen mit genug Sicht nach hinten alle 15. Keine Bahn kam näher als 10 mm an Tür, Wand oder Kühlschrank. Auch in den Raum, in den niemand gesehen hat, kam er nie. Drei der engsten Griffe, zwei neben einer Tür und einer neben einem Kühlschrank, mit 31 bis 34 cm Platz, ist er in MuJoCo mit echtem Kontakt gefahren, ohne anzustoßen. Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben, und der Ellbogen ragt nach außen. Eine Haltung ohne diesen Platz gibt es dafür nicht, auch nicht in einem Vorrat mit 5500 zusätzlichen schmalen Haltungen (ausprobiert, brachte keinen Griff mehr). So viel Platz außen neben der Schulter braucht er, je nachdem, wie weit die Schulter vor der Kante steht:
+Unter 25 cm gab es in allen 4 Fällen keinen Griff. Am Tag davor, noch ohne den Streifen vor der Kante, waren es 25 statt 24 Griffe. Keine Bahn kam näher als 20 mm an Tür, Wand oder Kühlschrank, in früheren Durchgängen 10 mm. Auch in den Raum, in den niemand gesehen hat, kam er nie. Drei der engsten Griffe ist er in MuJoCo mit echtem Kontakt gefahren, ohne anzustoßen. Einmal fand er neben einer Tür mit 31 cm Platz den Griff, nach dem Wegfahren aber keinen Weg nach „Tragen“. Dann hält er still und sagt es.
+
+Zu eng wird es beim ersten Blick: Dabei muss der ganze Arm vor der Kante bleiben, und der Ellbogen ragt nach außen. So viel Platz außen neben der Schulter braucht er, je nachdem, wie weit die Schulter vor der Kante steht:
 
 | Höhe der Fläche | 28 cm davor | 33 cm | 38 cm | 43 cm |
 | --- | --- | --- | --- | --- |
-| 0,60 m | 25 cm | 22 cm | 13 cm | 8 cm |
-| 0,70 m | 33 cm | 33 cm | 23 cm | 19 cm |
-| 0,75 m | 33 cm | 33 cm | 25 cm | 26 cm |
-| 0,80 m | 34 cm | 33 cm | 31 cm | 27 cm |
-| 0,90 m | 34 cm | 34 cm | 32 cm | 29 cm |
-| 1,00 m | 35 cm | 34 cm | 32 cm | 30 cm |
+| 0,60 m | 18 cm | 16 cm | 14 cm | 10 cm |
+| 0,70 m | 24 cm | 22 cm | 22 cm | 10 cm |
+| 0,75 m | 26 cm | 24 cm | 24 cm | 10 cm |
+| 0,80 m | 28 cm | 30 cm | 28 cm | 20 cm |
+| 0,90 m | 32 cm | 32 cm | 32 cm | 22 cm |
+| 1,00 m | 32 cm | 32 cm | 30 cm | 22 cm |
 
 Steht der Roboter 10 cm weiter weg, reicht also oft eine schmalere Gasse, dafür kommt der Arm weniger tief. `standplatz.bester` berücksichtigt das noch nicht.
 
+### Vor geschlossenen Türen
+
+Geschlossene Nachbartüren und Schubladen liegen vor den Brettern eines Schranks auf, und ihre Griffe stehen noch weiter vor, zusammen bis 8 cm. Davon sagt dem Arm niemand etwas. Er hält den Raum bis 8 cm vor der Kante für belegt, bis er ihn gesehen hat ([so geht es](../roboterarm_nachmessen/README.md#umsehen)), und 5 cm unter der Kante immer (D2d). Ohne das hätte er in 10 von 20 solchen Fällen eine Tür oder einen Griff berührt. Mit 10 statt 8 cm käme er an der Küchenzeile nicht mehr tief genug: Dort taucht der Ellbogen vor der Kante ein. Drei Griffe ist er mit echtem Kontakt gefahren, darunter den engsten, ohne anzustoßen: zwei neben der eigenen offenen Tür des Fachs, einen neben einem Pfannenstiel.
+
 ### Ergebnis
 
-Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 27.12.2026, jeweils aus der hängenden Ruhe bis „Tragen“ nach dem Wegfahren, einmal 0,68 und einmal 0,60 m vor der Kante, mit den Messfehlern des L2 und 5 mm Abweichung zur Seite:
+Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 28.12.2026, 252 Fälle, jeweils aus der hängenden Ruhe bis „Tragen“ nach dem Wegfahren, einmal 0,68 und einmal 0,60 m vor der Kante, mit den Messfehlern des L2 und 5 mm Abweichung zur Seite. „Gelungen“ zählt von den Griffen, die es dort gibt:
 
-| Reihe | gelungen | kleinster Abstand zur wahren Fläche |
-| --- | --- | --- |
-| Tische aus der Fahrsimulation, 0,72 bis 0,78 m | 40 von 40 | 19 mm |
-| gewürfelt, 0,55 bis 0,79 m | 40 von 40 | 22 mm |
-| gewürfelt, 0,79 bis 0,94 m, etwa Küchenzeilen | 19 von 20 | 21 mm |
-| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 34 bis 35 von 38 Griffen, die es dort gibt; in 12 weiteren Umgebungen gibt es keinen | 20 mm, zu Fremdem 11 mm |
-| Schrankfächer und Regale, der Boden 0,55 bis 1,05 m hoch, 33 bis 80 cm breit, innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge (D2b, 27.12.2026) | 38 von 38 Griffen, die es dort gibt; in 2 weiteren Fächern gibt es keinen | 17 mm, zu Wänden, Böden und Dingen 7 mm |
-| neben einer offenen Schranktür, einer Wand oder einem Kühlschrank (D2c, 27.12.2026) | 25 von 28 Griffen, die es dort gibt; in 16 weiteren Fällen gibt es keinen, weil es zu eng ist oder der Roboter zu wenig gesehen hat ([Zahlen](#neben-einer-offenen-tür)) | 18 mm, zu Fremdem 15 mm, in früheren Durchgängen 10 mm |
-| absichtlich falsche Messungen an drei Flächen, oder der Roboter sagt nichts über den Platz neben sich | 18 von 18-mal blieb der Arm stehen und nannte den Grund | 24 mm |
+| Reihe | gelungen | zur wahren Fläche | zu Fremdem |
+| --- | --- | --- | --- |
+| Tische aus der Fahrsimulation, 0,72 bis 0,78 m, jeder vierte | 10 von 10 | 29 mm | |
+| gewürfelt, 0,55 bis 0,94 m, vom Couchtisch bis zur Küchenzeile, jeder zweite | 29 von 30 | 23 mm | |
+| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 34 von 37, in 13 weiteren gibt es keinen | 23 mm | 15 mm |
+| Schrankfächer und Regale, der Boden 0,55 bis 1,05 m hoch, 33 bis 80 cm breit, innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge (D2b) | 38 von 39 | 29 mm | 15 mm |
+| neben einer offenen Schranktür, einer Wand oder einem Kühlschrank (D2c) | 24 von 28, in 16 weiteren gibt es keinen ([Zahlen](#neben-einer-offenen-tür)) | 16 mm | 20 mm |
+| zwischen geschlossenen Türen und über Schubladen mit Griffen (D2d) | 57 von 59 | 18 mm | 13 mm |
+| absichtlich falsche Messungen an drei Flächen, oder der Roboter sagt nichts über den Platz neben sich | 18 von 18-mal blieb der Arm stehen und nannte den Grund | | |
 
-Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,2 mm dort, wo der Roboter sie gemessen hatte. Meist reichten ein oder zwei Blicke, höchstens sechs. Der eine Griff fehlt an einer 0,94 m hohen, frei stehenden Platte: Hinter ihr ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Drei Griffe an Flächen von 0,91 und 0,92 m ist der Arm mit Kontaktphysik auch gefahren, mit Dose, Becher und Schachtel, ohne anzustoßen, dazu sieben zwischen fremden Dingen und drei aus Schrankfächern mit dem Boden in 0,56, 0,80 und 1,04 m Höhe (27.12.2026).
+Ohne MoveIt gerechnet gelangen 40 von 40 Tischen und 59 von 60 gewürfelten Flächen.
 
-Die freien Wege würfelt MoveIt jedes Mal neu, deshalb schwankt der kleinste Abstand: In fünf Durchgängen der vollgestellten Flächen waren es 17, 14, 11, 15 und 13 mm. Gegriffen hat der Arm viermal dieselben 35, zuletzt 34: An einer 0,94 m hohen Fläche fehlt bei jedem Griff etwa 1 mm Platz, dort gelingt es nicht immer.
+Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,5 mm dort, wo der Roboter sie gemessen hatte. Meist reichten zwei Blicke, im Mittel 2,3 (vorher 2,0: Den Streifen vor der Kante muss er mit ansehen). Am häufigsten fehlt ein Griff an hohen, frei stehenden Platten: Hinter ihnen ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Mit Kontaktphysik gefahren ist er bisher 19, mit Dose, Becher und Schachtel, ohne anzustoßen: drei an Flächen von 0,91 und 0,92 m, sieben zwischen fremden Dingen und je drei aus Schrankfächern, neben Tür oder Kühlschrank und vor geschlossenen Türen.
+
+Die freien Wege würfelt MoveIt jedes Mal neu, deshalb schwankt der kleinste Abstand: In sechs Durchgängen der vollgestellten Flächen waren es 17, 14, 11, 15, 13 und 15 mm.
 
 Bei den vollgestellten Flächen und den Schrankfächern weiß der Arm nichts von den fremden Dingen und Wänden, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
 
-Nach dem Wegfahren ging es auch, wenn der Roboter zu nah stehen blieb: In 14 ausgesuchten Umgebungen kam der Arm auch 0,56 und 0,52 m vor der Kante noch nach „Tragen“, obwohl der Gegenstand dort bis 8 cm über der Fläche hing.
+Nach dem Wegfahren auf 0,60 m hängt der Gegenstand manchmal noch über dem Streifen vor der Kante. In 1 von 195 Griffen fand der Arm von dort keinen Weg nach „Tragen“, auf 0,68 m ging es. Bevor er den Streifen kannte, ging es in 14 ausgesuchten Umgebungen auch 0,56 und 0,52 m davor (26.12.2026); so nah reicht der Platz jetzt nicht mehr sicher.
 
 Die Werte gelten für das Armmodell, nicht für den echten Arm.

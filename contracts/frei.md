@@ -43,6 +43,6 @@ Der Wächter vergleicht hundertmal in der Sekunde die Sollwerte mit dem Weg. Wei
 
 ## Was die Meldung nicht weiß
 
-- **Ein Hindernis, das niemand kennt.** Dazu gehören Glas und eine geschlossene Tür neben dem Fach ([`flaeche.md`](flaeche.md)). Stößt der Arm dagegen, endet „frei“ erst, wenn ein Motor mit 90 % drückt. Bei J2 ist das schon nach 0,3° so weit, bei J1 nach 1°, bei den anderen nach 2 bis 3°.
+- **Ein Hindernis, das niemand kennt.** Dazu gehört Glas. Stößt der Arm dagegen, endet „frei“ erst, wenn ein Motor mit 90 % drückt. Bei J2 ist das schon nach 0,3° so weit, bei J1 nach 1°, bei den anderen nach 2 bis 3°.
 - **Jemand, der sich gegen den stehenden Arm lehnt.** Auch das fällt erst ab 90 % auf. Fällt genau dann der Rechner aus, hält der Arm dagegen.
 - **Bewegt sich der Roboter gegen ein Hindernis,** während der Arm frei steht, weiß der Arm es nicht. Dafür sind Navigation und Bewegungssperre da.
