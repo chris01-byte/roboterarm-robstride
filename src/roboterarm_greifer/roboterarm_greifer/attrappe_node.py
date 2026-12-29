@@ -6,6 +6,7 @@ Tisch. Der echte Treiber öffnet den Pfad `geraet` wie einen USB-Adapter.
   sim/joint_states            liest: wahre Gelenkwinkel der Motor-Attrappe, für die Lage des Greifers
   sim/gegenstaende_setzen     liest: neue Gegenstände, JSON-Liste aus [Art, Name, x, y, Drehung], auf Wunsch dahinter
                               die Unterkante (null: auf dem Tisch) und die Masse in kg
+  sim/umgebung                liest: so viel weiter weg und höher als am Anfang steht die Fläche jetzt, JSON-Liste aus zwei Zahlen in m
   sim/gegenstaende            schreibt: wo die Gegenstände wirklich sind, [Art, Name, x, y, Drehung, Unterkante]
   sim/nutzlast                schreibt: Masse des gehaltenen Gegenstands für die Motor-Attrappe
   sim/greifer                 schreibt: Wahrheit für Prüfungen, JSON
@@ -45,6 +46,7 @@ class GreiferAttrappeNode(Node):
         self.mechanik(config(self.get_parameter('config_file').value), self.get_parameter('geraet').value)
         self.create_subscription(JointState, 'sim/joint_states', self.on_truth, 10)
         self.create_subscription(String, 'sim/gegenstaende_setzen', self.on_place, LATCHED)
+        self.create_subscription(String, 'sim/umgebung', self.on_umgebung, LATCHED)
         self.objects = self.create_publisher(String, 'sim/gegenstaende', LATCHED)
         if self.NUTZLAST_MELDEN:
             self.payload = self.create_publisher(Float64, 'sim/nutzlast', 10)
@@ -78,6 +80,10 @@ class GreiferAttrappeNode(Node):
     def on_place(self, msg):
         with self.fake.lock:
             self.welt.place([tuple(p) for p in json.loads(msg.data)])
+
+    def on_umgebung(self, msg):
+        with self.fake.lock:
+            self.welt.umgebung_setzen(*(float(v) for v in json.loads(msg.data)))
 
     def on_lose(self, request, response):
         with self.fake.lock:

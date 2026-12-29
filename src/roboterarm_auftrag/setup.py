@@ -17,5 +17,5 @@ setup(
     description='Der Arm nimmt Aufträge an: holen, abstellen, Haltung einnehmen.',
     license='Nicht festgelegt',
     tests_require=['pytest'],
-    entry_points={'console_scripts': ['attrappe = roboterarm_auftrag.attrappe:main']},
+    entry_points={'console_scripts': ['arm = roboterarm_auftrag.arm:main', 'attrappe = roboterarm_auftrag.attrappe:main']},
 )

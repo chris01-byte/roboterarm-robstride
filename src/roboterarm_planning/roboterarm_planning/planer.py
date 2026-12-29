@@ -20,7 +20,7 @@ from moveit_msgs.action import ExecuteTrajectory, MoveGroup
 from moveit_msgs.msg import (AllowedCollisionEntry, AttachedCollisionObject, BoundingVolume, CollisionObject,
                              Constraints, JointConstraint, MoveItErrorCodes, OrientationConstraint,
                              PlanningScene, PlanningSceneComponents, PositionConstraint, RobotState, RobotTrajectory)
-from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionFK, GetPositionIK
+from moveit_msgs.srv import ApplyPlanningScene, GetPlanningScene, GetPositionFK, GetPositionIK, GetStateValidity
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -29,7 +29,7 @@ from shape_msgs.msg import SolidPrimitive
 from std_msgs.msg import Bool, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
-from . import szene
+from . import aufrecht, szene
 
 GROUP = 'arm'
 FRAME = 'arm_base_link'
@@ -48,8 +48,14 @@ SAG = 0.06                  # rad, weiter hängt kein Gelenk neben seinem Sollwe
 TRIM_SPEED = 0.1            # rad/s, höchstens so schnell verschiebt trim den Sollwert
 PEAK = 1.875                # so viel schneller als im Mittel ist eine ruckfreie Bewegung aus der Ruhe in ihrer Mitte
 FREIER_WEG, ARM_FREI = 'arm/freier_weg', 'arm/frei'     # an den Wächter und von ihm, contracts/frei.md
-OMPL = 'ompl'
+OMPL, UPRIGHT = 'ompl', 'aufrecht'
+# Bricht jemand ab, bremst der Arm auf seinem Weg in dieser Zeit bis zum Stand. Bis der Regler davon hört, fährt er noch so lange weiter.
+BRAKE, LATENCY = 0.5, 0.02
 ERRORS = {v: k for k, v in vars(MoveItErrorCodes).items() if k.isupper() and isinstance(v, int)}
+
+
+class Abgebrochen(RuntimeError):
+    """Jemand hat den Auftrag zurückgenommen (Planer.abbruch). Der Arm steht auf seinem geprüften Weg und hält, was er hat."""
 
 
 def error_name(code):
@@ -136,6 +142,48 @@ def lead_in(path, ahead, limits, fade=True):
     return out
 
 
+def _along(path, t):
+    """Set points of a path at these times, s: (positions, velocities), each (n, 6)."""
+    times = np.array([_seconds(p) for p in path.points])
+    q = np.array([p.positions for p in path.points], float)
+    v = np.array([p.velocities if len(p.velocities) else np.zeros(q.shape[1]) for p in path.points], float)
+    t = np.clip(np.atleast_1d(t), times[0], times[-1])
+    if len(times) < 2:
+        return np.repeat(q, len(t), axis=0), np.zeros((len(t), q.shape[1]))
+    i = np.clip(np.searchsorted(times, t, side='right') - 1, 0, len(times) - 2)
+    long = np.maximum(times[i + 1] - times[i], 1e-9)[:, None]
+    x, a, b, va, vb = ((t - times[i])[:, None]) / long, q[i], q[i + 1], v[i] * long, v[i + 1] * long
+    where = a + x * va + x ** 2 * (3 * (b - a) - 2 * va - vb) + x ** 3 * (2 * (a - b) + va + vb)       # as the controller fills it in
+    return where, (va + 2 * x * (3 * (b - a) - 2 * va - vb) + 3 * x ** 2 * (2 * (a - b) + va + vb)) / long
+
+
+def where_on(path, q, about, near=SAME_POINT):
+    """At which time does the path pass q, s? about: when it should, in case it comes by twice. None: nowhere near."""
+    times = np.arange(0.0, _seconds(path.points[-1]) + 0.01, 0.01)
+    beside = np.abs(_along(path, times)[0] - q).max(axis=1)
+    best = int(np.argmin(beside + 0.02 * np.abs(times - about)))
+    return float(times[best]) if beside[best] <= near else None
+
+
+def braked(path, start, seconds=BRAKE):
+    """What comes after start (s) on this path, ever slower, until the arm stands on it after seconds."""
+    t = np.linspace(0.0, seconds, 11)
+    q, v = _along(path, start + t - t ** 2 / (2 * seconds))
+    v = v * (1.0 - t / seconds)[:, None]
+    return JointTrajectory(joint_names=path.joint_names, points=[JointTrajectoryPoint(
+        positions=[float(w) for w in a], velocities=[float(w) for w in b], time_from_start=Duration(seconds=float(s)).to_msg())
+        for a, b, s in zip(q, v, t)])
+
+
+def planned(q):
+    """Result for a path that did not come from MoveIt (aufrecht.Wegsuche), (n, 6). Every joint as fast as MoveIt would let it."""
+    times, speed, acceleration = aufrecht.fahrplan(q)
+    path = JointTrajectory(joint_names=JOINTS, points=[JointTrajectoryPoint(
+        positions=[float(w) for w in a], velocities=[float(w) for w in b], accelerations=[float(w) for w in c],
+        time_from_start=Duration(seconds=float(s)).to_msg()) for a, b, c, s in zip(q, speed, acceleration, times)])
+    return Result(MoveItErrorCodes.SUCCESS, RobotTrajectory(joint_trajectory=path), pipeline=UPRIGHT)
+
+
 class Result:
     def __init__(self, code, trajectory=None, seconds=0.0, pipeline='', planner=''):
         self.code = code
@@ -188,6 +236,11 @@ def urdf_limits():
 
 
 class Planer:
+    # Somebody may set this: a function that says whether the order is called off. Then the arm brakes on its path, and
+    # whatever was waiting ends with Abgebrochen. While the arm does not move, that is all that happens.
+    abbruch = None
+    _driving = None                                     # (path, when it began) while the controller follows it
+
     def __init__(self, node, limits=None):
         self.node = node
         self.limits = limits if limits is not None else urdf_limits()
@@ -198,6 +251,7 @@ class Planer:
         self.fk_client = node.create_client(GetPositionFK, 'compute_fk')
         self.get_scene = node.create_client(GetPlanningScene, 'get_planning_scene')
         self.apply = node.create_client(ApplyPlanningScene, 'apply_planning_scene')
+        self.validity = node.create_client(GetStateValidity, 'check_state_validity')
         self._reference = None
         self._trimmed = None                            # (set point, where the arm stands with it) after trim() and lines
         node.create_subscription(JointTrajectoryControllerState, 'arm_controller/controller_state',
@@ -271,9 +325,51 @@ class Planer:
     def _spin(self, future, timeout):
         end = time.time() + timeout
         while not future.done() and time.time() < end:
+            self.check_abbruch()
             import rclpy
             rclpy.spin_once(self.node, timeout_sec=0.02)
         return future.result() if future.done() else None
+
+    def check_abbruch(self):
+        """Raises Abgebrochen once the arm stands still, if somebody has called the order off."""
+        if self.abbruch is None or not self.abbruch():
+            return
+        driving, asked = self._driving, self.abbruch
+        self.abbruch = self._driving = None             # braking itself is not called off
+        try:
+            if driving is not None:
+                self.brake(*driving)
+        finally:
+            self.abbruch = asked
+        raise Abgebrochen('der Auftrag wurde zurückgenommen')
+
+    def brake(self, path, since):
+        """Come to rest on the path being driven, and stay there. True once the arm stands.
+
+        If its goal is just taken back, the controller stops at once, and at the angles it measures: The set point would jump down to
+        where the arm hangs. So it gets the next bit of the same path instead, slower and slower. The guard still knows this
+        path, so the arm stays as free or not free as it was.
+        """
+        if self._reference is None:
+            return False
+        seen, here = self._reference
+        at = where_on(path, here, seen - since)
+        if at is None:                                  # not on its way yet, or already past the end
+            at = 0.0 if seen - since < 0.5 else _seconds(path.points[-1])
+        goal = FollowJointTrajectory.Goal(trajectory=braked(path, at + max(self._now() - seen, 0.0) + LATENCY))
+        handle = self._spin(self.controller.send_goal_async(goal), 5.0)
+        if handle is None or not handle.accepted:
+            return False
+        done = self._spin(handle.get_result_async(), 5.0)
+        return done is not None and done.status == GoalStatus.STATUS_SUCCEEDED
+
+    def _drive(self, handle, path, timeout):
+        """Wait until this path is driven: its result, or None if that takes too long."""
+        self._driving = path, self._now()
+        try:
+            return self._spin(handle.get_result_async(), timeout)
+        finally:
+            self._driving = None
 
     # ---- scene -------------------------------------------------------------------------
 
@@ -417,6 +513,18 @@ class Planer:
         js = response.solution.joint_state
         return [js.position[js.name.index(n)] for n in JOINTS]
 
+    def in_the_way(self, positions):
+        """What does MoveIt say to a path it has not planned itself? '' if every pose is free for it, else what touches what."""
+        for q in positions:
+            request = GetStateValidity.Request(robot_state=self.state(q), group_name=GROUP)
+            answer = self._spin(self.validity.call_async(request), 5.0)
+            if answer is None:
+                return 'MoveIt antwortet nicht'
+            if not answer.valid:
+                pairs = {tuple(sorted((c.contact_body_1, c.contact_body_2))) for c in answer.contacts}
+                return ', '.join(f'{a} an {b}' for a, b in sorted(pairs)) or 'eine Stellung ist für MoveIt nicht erlaubt'
+        return ''
+
     # ---- planning ----------------------------------------------------------------------
 
     def state(self, joints):
@@ -507,7 +615,7 @@ class Planer:
         handle = self._spin(self.executor.send_goal_async(goal), 10.0)
         if handle is None or not handle.accepted:
             return MoveItErrorCodes.FAILURE
-        done = self._spin(handle.get_result_async(), timeout)
+        done = self._drive(handle, path, timeout)
         return MoveItErrorCodes.TIMED_OUT if done is None else done.result.error_code.val
 
     def _from_set_point(self, path, line):
@@ -564,7 +672,7 @@ class Planer:
         handle = self._spin(self.controller.send_goal_async(goal), 10.0)
         if handle is None or not handle.accepted:
             return False
-        done = self._spin(handle.get_result_async(), timeout)
+        done = self._drive(handle, path, timeout)
         return done is not None and done.status == GoalStatus.STATUS_SUCCEEDED
 
     def joints(self, joints, start=None, execute=False, fallback=True, extra=(), pilz=True):

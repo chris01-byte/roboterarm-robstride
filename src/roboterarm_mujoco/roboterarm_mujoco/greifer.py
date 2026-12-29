@@ -119,6 +119,7 @@ class MujocoWelt(MujocoArm):
         self.stoesse, self._stoss_an = {}, set()    # (Teil, worauf) -> [Anzahl, größte Kraft N, zuletzt bei s]
         self._verliert = None       # beim Verlieren: (Gegenstand, Ende)
         self._griff = m.body(modell.GREIFPUNKT).id
+        self._fahrend, self.verschoben = int(m.body(modell.UMGEBUNG).mocapid[0]), (0.0, 0.0)
         self._lenker = [[k for k in range(m.nbody) if m.body(k).name.startswith(modell.LENKER)
                          and m.body(k).name.endswith(f'_{f + 1}')] for f in range(2)]
         self._takt, self._kraftsumme = 0, np.zeros(2)
@@ -265,7 +266,7 @@ class MujocoWelt(MujocoArm):
         self.objects, self.held = {}, None
         for p in placements:
             art, name, x, y, drehung = p[:5]
-            unten = float(p[5]) if len(p) > 5 and p[5] is not None else self.szene.table_top_z
+            unten = float(p[5]) if len(p) > 5 and p[5] is not None else self.oben
             koerper = self._frei[art].pop(0)
             a, _v = self._adressen(koerper)
             self.data.qpos[a:a + 3] = [float(x), float(y), unten + self.szene.objects[art]['hoehe'] / 2]
@@ -276,6 +277,26 @@ class MujocoWelt(MujocoArm):
             self.objects[name] = Gegenstand(art, name, koerper)
         self.changed = True
         self.aktualisieren()
+
+    @property
+    def oben(self):
+        """Höhe der Fläche, m."""
+        return self.szene.table_top_z + self.verschoben[1]
+
+    def umgebung_setzen(self, vor, hoch):
+        """Die Fläche steht jetzt so viel weiter weg und höher als am Anfang (sim/umgebung). Was darauf steht, fährt mit.
+
+        In kleinen Schritten, etwa 5 mm: Stößt sie dabei an den Arm, zählt das wie jeder Stoß.
+        """
+        dx, dz = vor - self.verschoben[0], hoch - self.verschoben[1]
+        self.verschoben = vor, hoch
+        self.data.mocap_pos[self._fahrend] = [vor, 0.0, hoch]
+        for o in self.objects.values():
+            if o.state != 'weg' and o.name != self.held:
+                a, _v = self._adressen(o.koerper)
+                self.data.qpos[a] += dx
+                self.data.qpos[a + 2] += dz
+        self.changed = True
 
     def _masse_setzen(self, koerper, kg):
         k = self.model.body(koerper).id
@@ -324,7 +345,7 @@ class MujocoWelt(MujocoArm):
                 self._parken(o.koerper, k)
             elif k in haelt:
                 neu, self.held = 'gehalten', o.name
-            elif self.neigung(o.name) > KIPPGRENZE or self.unterkante(o.name) < self.szene.table_top_z - 0.01:
+            elif self.neigung(o.name) > KIPPGRENZE or self.unterkante(o.name) < self.oben - 0.01:
                 neu = 'gefallen'
             else:
                 neu = 'steht'

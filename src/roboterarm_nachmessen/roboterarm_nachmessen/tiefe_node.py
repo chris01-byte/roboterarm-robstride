@@ -3,6 +3,7 @@
 Liest die wahren Gelenkwinkel der Motor-Attrappe (sim/joint_states) und die
 Gegenstände (sim/gegenstaende, JSON-Liste aus [Art, Name, x, y, Drehung] und
 wahlweise der Unterkante, wenn ein Gegenstand gehoben ist). Zeichnet Tisch, Rumpf, Gegenstände und die eigenen Finger.
+Fährt die Fläche (sim/umgebung), fährt sie auch im Bild.
 
 Themen: gemini/depth/image_raw (16UC1, Millimeter) und gemini/depth/camera_info.
 Nur für die Simulation.
@@ -18,7 +19,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import CameraInfo, Image, JointState
 from std_msgs.msg import String
 
-from . import kuenstlich
+from . import kuenstlich, umgebung
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 
@@ -34,8 +35,9 @@ class DepthFake(Node):
         self.q = None
         self.bodies = []
         self.create_subscription(JointState, 'sim/joint_states', self.on_truth, 10)
-        self.create_subscription(String, 'sim/gegenstaende', self.on_objects,
-                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        gehalten = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, 'sim/gegenstaende', self.on_objects, gehalten)
+        self.create_subscription(String, umgebung.THEMA, lambda m: self.world.umgebung_setzen(*json.loads(m.data)), gehalten)
         self.pub = self.create_publisher(Image, 'gemini/depth/image_raw', 2)
         self.info = self.create_publisher(CameraInfo, 'gemini/depth/camera_info', 2)
         self.create_timer(1.0 / float(self.get_parameter('rate').value), self.on_timer)

@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Aufträge an den Arm in der Simulation, gerufen wie vom Programm des Roboters (contracts/auftrag.md).
+
+Vorher in einem zweiten Fenster starten:
+
+    ros2 launch roboterarm_bringup auftrag_sim.launch.py
+
+Das Skript spielt den Roboter und eine anwesende Person: Es gibt Arm und Greifer frei, meldet die Kante der Fläche wie der L2
+des HomeMY und schickt Aufträge. Der Arm holt einen Gegenstand, der Roboter „fährt zurück“, der Arm geht in die
+Fahrhaltung. Danach Abbrüche an verschiedenen Stellen: Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den
+nächsten Auftrag hin wieder herausfinden.
+
+Die ganze Zeit misst es mit, was wirklich geschieht: Wie schief steht der Gegenstand, hält ihn der Greifer, stößt etwas an?
+Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
+"""
+import argparse
+import json
+import math
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import rclpy
+from ablauf_ankunft import Kantensensor
+from ablauf_greifen import LATCHED, bereit_machen
+from ablauf_serie import Serie, neue_stoesse
+from action_msgs.msg import GoalStatus
+from rclpy.action import ActionClient
+from roboterarm_interfaces.action import Haltung, Holen
+from roboterarm_interfaces.msg import Ergebnis
+from roboterarm_nachmessen import kuenstlich, umgebung
+from roboterarm_nachmessen.ablauf import Looker
+from roboterarm_planning import aufrecht, flaeche
+from roboterarm_planning.planer import Planer
+from roboterarm_robstride import netz
+from std_msgs.msg import String
+
+ZURUECK = 0.68                  # m vor der Kante, so weit fährt HomeMY zurück
+SCHIEF = 3.0                    # Grad, so weit darf der Gegenstand unterwegs höchstens kippen
+WEITER = {getattr(Ergebnis, n): n for n in ('WEITER', 'NOCHMAL', 'ANDERS_STEHEN', 'PERSON')}
+FAHREN = {getattr(Ergebnis, n): n for n in ('STEHEN', 'ZURUECK', 'UEBERALL')}
+
+
+class Roboter(Serie):
+    def __init__(self):
+        super().__init__()
+        self.klienten = {'holen': ActionClient(self, Holen, 'arm/holen'), 'haltung': ActionClient(self, Haltung, 'arm/haltung')}
+        self.schritte_, self.stand, self.laeuft = [], {}, None
+        self.create_subscription(String, 'arm/auftrag', lambda m: setattr(self, 'stand', json.loads(m.data)), LATCHED)
+        self.sensor = Kantensensor(self)
+        self.umgebung, self.steht = self.create_publisher(String, umgebung.THEMA, LATCHED), [0.0, 0.0]
+        self.kippt, self.neigung, self.arm = [], None, None
+
+    def mitmessen(self):
+        """Solange der Greifer wirklich etwas hält: Wie schief steht es?"""
+        if self.gripper_truth.get('gehalten') == 'ziel' and self.truth is not None and self.arm is not None:
+            if self.neigung is None:                            # beim Zugreifen stand er senkrecht
+                g = self.arm.grasp_point(self.truth)
+                self.neigung = -math.asin(max(-1.0, min(1.0, g[2, 2])))
+            self.kippt.append(math.degrees(aufrecht.kippt(self.arm, self.truth, self.neigung)[0]))
+        else:
+            self.neigung = None
+
+    def spin(self, seconds):
+        ende = time.monotonic() + 10 * seconds + 10
+        bis = self.get_clock().now().nanoseconds + seconds * 1e9
+        while self.get_clock().now().nanoseconds < bis and time.monotonic() < ende:
+            rclpy.spin_once(self, timeout_sec=0.02)
+            self.mitmessen()
+
+    def fahren(self, abstand, hoehe=None, tempo=0.10):
+        """Der Roboter fährt gerade, bis die Kante abstand m vor ihm ist. In der Simulation fährt stattdessen die Fläche."""
+        ziel = [abstand - self.am_tisch[0], (self.am_tisch[2] if hoehe is None else hoehe) - self.am_tisch[2]]
+        von, takt = list(self.steht), 0.05
+        n = max(1, int(math.ceil(max(abs(z - v) for z, v in zip(ziel, von)) / (tempo * takt))))
+        for i in range(1, n + 1):
+            self.steht = [v + (z - v) * i / n for z, v in zip(ziel, von)]
+            self.umgebung.publish(String(data=json.dumps(self.steht)))
+            self.sensor.werte = [self.am_tisch[0] + self.steht[0], 0.0, self.am_tisch[2] + self.steht[1]]
+            self.spin(takt)
+
+    def warten(self, bis, frist=240.0):
+        ende = time.monotonic() + frist
+        while not bis() and time.monotonic() < ende:
+            rclpy.spin_once(self, timeout_sec=0.02)
+            self.mitmessen()
+        return bis()
+
+    def schicken(self, art, ziel):
+        self.schritte_, self.zeiten = [], []
+        k = self.klienten[art]
+        if not k.wait_for_server(timeout_sec=60.0):
+            raise RuntimeError(f'arm/{art} fehlt')
+        gesendet = k.send_goal_async(ziel, feedback_callback=lambda m: self._schritt(m.feedback.schritt))
+        self.warten(gesendet.done, 20.0)
+        return gesendet.result()
+
+    def jetzt(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _schritt(self, name):
+        self.schritte_.append(name)
+        self.zeiten.append((name, self.jetzt()))
+
+    def dauern(self):
+        """So lange dauerte jeder Schritt, s."""
+        enden = [t for _, t in self.zeiten[1:]] + [self.jetzt()]
+        return ', '.join(f'{name} {ende - beginn:.0f}' for (name, beginn), ende in zip(self.zeiten, enden))
+
+    def ergebnis(self, griff):
+        fertig = griff.get_result_async()
+        if not self.warten(fertig.done):
+            raise RuntimeError('keine Antwort auf den Auftrag')
+        e = fertig.result().result.ergebnis
+        print(f'         {e.grund}: {e.text} [{WEITER[e.weiter]}, {FAHREN[e.fahren]}, '
+              f'{"hält etwas" if e.in_der_hand else "Hand leer"}]', flush=True)
+        return fertig.result().status, e
+
+    def auftrag(self, art, ziel):
+        return self.ergebnis(self.schicken(art, ziel))
+
+    def abbrechen(self, griff):
+        """(Status, Ergebnis, so lange dauerte es bis zum Stand in s)"""
+        beginn = self.get_clock().now().nanoseconds
+        self.warten(griff.cancel_goal_async().done, 10.0)
+        status, e = self.ergebnis(griff)
+        return status, e, (self.get_clock().now().nanoseconds - beginn) * 1e-9
+
+    def holen(self, art, x, y, daneben=0.0):
+        """Auftrag für den Gegenstand bei x, y im Rahmen des Arms."""
+        ziel = Holen.Goal(gegenstand=art.capitalize(), form=art)
+        ziel.ort.header.frame_id = flaeche.RAHMEN
+        ziel.ort.point.x, ziel.ort.point.y, ziel.ort.point.z = flaeche.zum_roboter(self.scene, (x + daneben, y, self.scene.table_top_z))
+        return ziel
+
+    def steht_still(self, sekunden=1.0):
+        a = np.array(self.truth)
+        self.spin(sekunden)
+        return float(np.degrees(np.abs(np.array(self.truth) - a)).max())
+
+
+def ganz(c, art, x, y, report):
+    """Holen, zurückfahren, Fahrhaltung."""
+    print(f'\n{art.capitalize()}: holen und in die Fahrhaltung', flush=True)
+    c.kippt, stoesse, eintrag = [], list(c.stoesse), {'fall': f'ganz {art}'}
+    c.place(x, y, art)
+    c.spin(1.0)
+    beginn = c.get_clock().now().nanoseconds
+    status, e = c.auftrag('holen', c.holen(art, x, y, 0.02))
+    eintrag['holen_s'] = round((c.get_clock().now().nanoseconds - beginn) * 1e-9, 1)
+    haelt = c.gripper_truth.get('gehalten') == 'ziel'
+    c.ok(status == GoalStatus.STATUS_SUCCEEDED and e.grund == 'gegriffen' and e.fahren == Ergebnis.ZURUECK and e.in_der_hand and haelt,
+         f'{art} geholt', f'{eintrag["holen_s"]} s, {e.gewicht_kg:.2f} kg, Schritte in s: {c.dauern()}')
+    vorher = np.array(c.truth)
+    c.fahren(ZURUECK)
+    c.ok(np.degrees(np.abs(np.array(c.truth) - vorher)).max() < 0.2, 'der Arm hält still, während der Roboter zurückfährt')
+    beginn = c.get_clock().now().nanoseconds
+    status, e = c.auftrag('haltung', Haltung.Goal(haltung=Haltung.Goal.FAHREN))
+    eintrag['haltung_s'] = round((c.get_clock().now().nanoseconds - beginn) * 1e-9, 1)
+    soll = np.degrees(aufrecht.fahrhaltung(c.neigung or 0.0))
+    daneben = float(np.abs(np.degrees(c.truth) - soll).max())
+    c.ok(e.grund == 'eingenommen' and e.fahren == Ergebnis.UEBERALL and daneben < 1.5 and c.gripper_truth.get('gehalten') == 'ziel',
+         'in der Fahrhaltung', f'{eintrag["haltung_s"]} s, {daneben:.1f} Grad daneben, Neigung {math.degrees(c.neigung or 0):.0f} Grad')
+    schief = max(c.kippt, default=0.0)
+    c.ok(schief < SCHIEF, 'der Gegenstand blieb senkrecht', f'höchstens {schief:.1f} Grad')
+    neu = neue_stoesse(stoesse, c.stoesse)
+    c.ok(not neu, 'nichts angestoßen', '; '.join(neu))
+    eintrag.update(schief_grad=round(schief, 2), stoesse=neu)
+    report['faelle'].append(eintrag)
+
+
+def abbruch(c, art, x, y, wann, report):
+    """Der Roboter nimmt den Auftrag zurück, sobald wann(c) stimmt. Der Arm hält an, und die Haltung danach gelingt."""
+    name, bedingung = wann
+    print(f'\nAbbruch {name}', flush=True)
+    c.kippt, stoesse, eintrag = [], list(c.stoesse), {'fall': f'Abbruch {name}'}
+    c.fahren(c.am_tisch[0], tempo=1.0)
+    c.place(x, y, art)
+    c.spin(1.0)
+    griff = c.schicken('holen', c.holen(art, x, y, 0.02))
+    if not c.ok(c.warten(lambda: bedingung(c)), 'so weit kam er', c.dauern()):
+        return
+    hielt = c.gripper_truth.get('gehalten') == 'ziel'
+    status, e, dauer = c.abbrechen(griff)
+    haelt = c.gripper_truth.get('gehalten') == 'ziel'
+    c.ok(status == GoalStatus.STATUS_CANCELED and e.grund == 'abgebrochen' and e.in_der_hand == haelt and haelt >= hielt,
+         'abgebrochen, und er behält, was er hat', f'{"hält" if haelt else "nichts in der Hand"}, Antwort nach {dauer:.1f} s')
+    still = c.steht_still()
+    c.ok(still < 0.2, 'der Arm steht', f'{still:.2f} Grad in 1 s')
+    status, e = c.auftrag('haltung', Haltung.Goal())
+    if haelt:                                                   # noch am Tisch: erst nur so, dass der Roboter wegfahren darf
+        c.ok(e.grund == 'zu_nah' and e.fahren == Ergebnis.ZURUECK and e.in_der_hand, 'er macht sich bereit zum Wegfahren')
+        c.fahren(ZURUECK)
+        status, e = c.auftrag('haltung', Haltung.Goal())
+    c.ok(e.grund == 'eingenommen' and e.fahren == Ergebnis.UEBERALL and e.in_der_hand == haelt
+         and (c.gripper_truth.get('gehalten') == 'ziel') == haelt, 'danach findet er in die Haltung zum Fahren')
+    schief = max(c.kippt, default=0.0)
+    c.ok(schief < SCHIEF, 'der Gegenstand blieb senkrecht', f'höchstens {schief:.1f} Grad')
+    neu = neue_stoesse(stoesse, c.stoesse)
+    c.ok(not neu, 'nichts angestoßen', '; '.join(neu))
+    eintrag.update(antwort_s=round(dauer, 1), haelt=haelt, schief_grad=round(schief, 2), stoesse=neu)
+    report['faelle'].append(eintrag)
+
+
+def nach(schritt, sekunden):
+    """Bedingung: so viele Sekunden, nachdem dieser Schritt begann."""
+    def stimmt(c):
+        beginn = next((t for name, t in c.zeiten if name == schritt), None)
+        return beginn is not None and c.jetzt() - beginn >= sekunden
+    return stimmt
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Aufträge an den Arm (D5) in der Simulation')
+    parser.add_argument('ergebnis', nargs='?', help='Datei für die Messwerte, JSON')
+    parser.add_argument('--arten', type=lambda t: t.split(','), default=['dose'])
+    parser.add_argument('--abbruch', help='statt eines ganzen Auftrags: Schritt und Sekunden danach, zum Beispiel tragen:2.5')
+    args = parser.parse_args()
+    netz.nur_dieser_rechner()
+    rclpy.init()
+    c = Roboter()
+    world = kuenstlich.World()
+    c.arm, c.scene = world.arm, world.scene
+    planer = Planer(c)
+    looker = Looker(c, planer, world)
+    report = {'faelle': []}
+    sc = world.scene
+    c.am_tisch = [sc.table_front_x + sc.foot[0], 0.0, sc.table_top_z - sc.floor_z]
+    c.sensor.werte = list(c.am_tisch)
+    c.sensor.platz = (0.80, -0.80, -0.55)
+    bereit_machen(c, looker, planer)
+    ort = sc.table_front_x + 0.10, -0.05
+    if args.abbruch:
+        schritt, sekunden = args.abbruch.split(':')
+        abbruch(c, args.arten[0], *ort, (f'{sekunden} s nach „{schritt}“', nach(schritt, float(sekunden))), report)
+    else:
+        ganz(c, args.arten[0], *ort, report)                    # abstellen kommt noch, bis dahin nur einer
+    report['bestanden'] = c.failed == 0
+    print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
+    if args.ergebnis:
+        Path(args.ergebnis).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding='utf-8')
+    c.destroy_node()
+    rclpy.try_shutdown()
+    return 1 if c.failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

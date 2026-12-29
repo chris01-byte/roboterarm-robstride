@@ -14,8 +14,8 @@ import rclpy
 from rclpy.time import Time
 from sensor_msgs.msg import Image, JointState
 
-from roboterarm_planning import erreichbar, flaeche, gewicht, griff, griffablauf, karte, szene
-from roboterarm_planning.planer import SAME_POINT
+from roboterarm_planning import aufrecht, erreichbar, flaeche, gewicht, griff, griffablauf, karte, szene
+from roboterarm_planning.planer import SAME_POINT, planned
 from roboterarm_planning.pruefung import along, check_path, clearances, nearest
 
 from . import blick, messen, umsehen
@@ -54,6 +54,7 @@ class Looker:
         self.umsicht = None                             # der Vorrat an Blicken, erst geladen, wenn er gebraucht wird
         self.last = None                                # the last path driven to its end
         self.seen = None                                # (map, the same one with only what the camera saw), see air()
+        self.huelle = None                              # points on the arm for aufrecht(), made once
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
         self._scene_changed()
@@ -135,23 +136,59 @@ class Looker:
         reason = self.planer.trim(q, measured)
         return not reason, reason or f'um {np.degrees(np.abs(np.subtract(q, measured)).max()):.1f}°'
 
-    def tragen_am_tisch(self, attached, margin=ABSTAND):
+    def aufrecht(self, q, ding, attached, margin=ABSTAND, seen_only=False, tries=3):
+        """Take the held object to joint angles q and keep it upright all the way (aufrecht.py): (done, text).
+
+        ding: aufrecht.Ding, attached: its surface as in check_path. margin and seen_only: as in plan(). The path is found without
+        MoveIt, so MoveIt has to agree to every pose of it, besides our own check.
+        """
+        start, scene = np.asarray(self.planer.start(self.joints), float), self.world.scene
+        if not np.all(np.isfinite(start)):
+            return False, 'der Arm meldet keine Winkel'
+        self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
+        moveit = None if self.moveit_map is None else replace(scene, obstacles=tuple(
+            self.moveit_map if b.name == karte.Karte.name else b for b in scene.obstacles))
+        raum = aufrecht.Raum(self.world, scene, ding, attached[0][2], self.huelle, moveit, max(aufrecht.LUFT, margin + 0.002))
+        suche, grund = aufrecht.Wegsuche(raum), 'kein Weg, auf dem der Gegenstand senkrecht bleibt'
+        for _ in range(tries):
+            weg = suche.suchen(start, q)
+            if weg is None:
+                break
+            result = planned(weg)
+            near = self.near(result, attached=attached, margin=margin)
+            if near is not None and not (seen_only and result.clear and all(result.clear)):
+                grund = f'{near[0]} käme bis auf {near[2] * 1000:.0f} mm an {near[1]}'
+                continue
+            grund = self.planer.in_the_way(weg)
+            if not grund:
+                return self.run(result, attached=attached)
+        return False, grund
+
+    def tragen_am_tisch(self, attached, margin=ABSTAND, ding=None):
         """Take the held object to „Tragen am Tisch“ if there is room and the robot can drive back from there: (done, text).
 
-        attached: the object as in check_path. If not done, the arm still stands where it lifted the object. That will do
-        as well, umsehen() only offers grasps from where the robot can drive back.
+        attached: the object as in check_path, ding: the same as aufrecht.Ding, it then stays upright on the way and there. If
+        not done, the arm still stands where it lifted the object. That will do as well, umsehen() only offers grasps from where
+        the robot can drive back.
         """
         if not griffablauf.traegt_am_tisch(self.world.scene):
             return False, 'die Fläche ist zu hoch dafür'
+        q = griffablauf.TRAGEN_AM_TISCH
+        if ding is not None:
+            q = aufrecht.mit_hand(self.world.arm, q[:4], ding.neigung, q[4])[0]
         mapped = next((b for b in self.tables if b.name == karte.Karte.name), None)
-        if mapped is not None and not self.umsicht.kommt_zurueck(mapped, griffablauf.TRAGEN_AM_TISCH, attached[0][2]):
+        if mapped is not None and not self.umsicht.kommt_zurueck(mapped, q, attached[0][2]):
             return False, 'dort steht etwas, oder niemand hat hingesehen'
-        if mapped is not None and self.umsicht.blind_zurueck(self.world.scene, griffablauf.TRAGEN_AM_TISCH):
+        if mapped is not None and self.umsicht.blind_zurueck(self.world.scene, q):
             return False, umsehen.BLIND
-        return self.drive(griffablauf.TRAGEN_AM_TISCH, attached=attached, margin=margin)
+        if ding is not None:
+            return self.aufrecht(q, ding, attached, margin)
+        return self.drive(q, attached=attached, margin=margin)
 
-    def tragen(self, scene, attached, margin=ABSTAND):
-        """Take the held object to „Tragen“, after the robot has driven straight back and stands still: (done, text).
+    def tragen(self, scene, attached, margin=ABSTAND, ding=None):
+        """Take the held object away from the surface, after the robot has driven straight back and stands still: (done, text).
+
+        With ding (aufrecht.Ding) into the pose in which the robot drives, upright all the way. Without: to „Tragen“, as before.
 
         scene: with the edge measured anew (Flaeche.in_szene), however far away it is now. What the camera saw has moved away with
         it, so the arm still goes only where it saw free space. Without a map, or if the robot has turned or stands at
@@ -159,7 +196,7 @@ class Looker:
         unless scene knows better. What still hangs over the surface comes straight back first, as if the robot drove on. If
         not done, the arm keeps still in front of the edge or above. attached: as in check_path.
         """
-        start, ding = self.planer.start(self.joints), attached[0][2]
+        start, haut = self.planer.start(self.joints), attached[0][2]
         if not np.all(np.isfinite(start)):
             return False, 'der Arm meldet keine Winkel'
         alt, vorher = next((b for b in self.tables if b.name == karte.Karte.name), None), self.world.scene
@@ -173,9 +210,9 @@ class Looker:
         if alt is None or abs(jetzt.yaw - tisch.yaw) > GERADE[0] or abs(scene.table_top_z - vorher.table_top_z) > GERADE[1]:
             alt, weg = karte.Karte(scene), 0.0
         self._umsicht_bereit()
-        eigene, moveit_map = self.umsicht.nach_fahrt(alt, weg, start, ding)
+        eigene, moveit_map = self.umsicht.nach_fahrt(alt, weg, start, haut)
         self.use(replace(scene, obstacles=scene.obstacles + (eigene,)), moveit_map)
-        zu_weit = self.umsicht.ueber_der_kante(eigene, start, ding) + DAVOR
+        zu_weit = self.umsicht.ueber_der_kante(eigene, start, haut) + DAVOR
         if zu_weit > 0:                                 # if there is no straight way, a free one may do
             punkt = self.world.arm.links(start)[-1].reshape(4, 4) @ self.world.arm.grasp
             zurueck = self.planer.pose(punkt[:3, 3] - [zu_weit, 0.0, 0.0], griff.quat_from_matrix(punkt[:3, :3]),
@@ -184,6 +221,8 @@ class Looker:
                 self.near(zurueck, attached=attached, margin=margin)            # is it free on the way, too?
                 self.run(zurueck, attached=attached)
         # Everything blocked has grown by WANDERT already, so of what nobody saw it is enough to keep out.
+        if ding is not None:
+            return self.aufrecht(aufrecht.fahrhaltung(ding.neigung), ding, attached, margin, seen_only=True)
         return self.drive(griffablauf.TRAGEN, attached=attached, margin=margin, seen_only=True)
 
     def ohne_karte(self):
@@ -215,6 +254,7 @@ class Looker:
         end = clock.now().nanoseconds + int(seconds * 1e9)
         wall_end = time.monotonic() + 10.0 * seconds + 10.0
         while clock.now().nanoseconds < end and time.monotonic() < wall_end:
+            self.planer.check_abbruch()
             rclpy.spin_once(self.node, timeout_sec=0.02)
 
     def stand(self, seconds=0.5):

@@ -134,6 +134,12 @@ def zum_roboter(scene, punkt):
     return x + scene.foot[0], (-y if scene.mirrored else y) + scene.foot[1], z - scene.floor_z
 
 
+def zum_arm(scene, punkt):
+    """Umgekehrt: ein Punkt aus dem Rahmen des Roboters in dem des Arms."""
+    x, y, z = (float(v) for v in punkt)
+    return x - scene.foot[0], (y - scene.foot[1]) * (-1.0 if scene.mirrored else 1.0), z + scene.floor_z
+
+
 def aus_messungen(messungen):
     """Eine Fläche aus mehreren Messungen hintereinander, jede (abstand, drehung, hoehe, fehler). Der Median zählt."""
     if len(messungen) < ANZAHL:

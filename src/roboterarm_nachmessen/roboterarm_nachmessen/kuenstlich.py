@@ -41,6 +41,12 @@ class World:
         # What the simulated camera sees but nobody tells the planning: see umgebung.py
         fremd = umgebung.vorhanden()
         self.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in umgebung.ohne_eigenen_tisch(self.scene, fremd)] + fremd
+        self._am_anfang, self._fremd = self.fixed, len(fremd)
+
+    def umgebung_setzen(self, vor, hoch):
+        """The surface and everything around it now stand this much further away and higher than at the start (umgebung.THEMA)."""
+        ab = len(self._am_anfang) - self._fremd
+        self.fixed = [umgebung.verschoben(b, vor, hoch) if i >= ab or b.name == 'tisch' else b for i, b in enumerate(self._am_anfang)]
 
     def objects(self, placements):
         """placements: (kind, name, x, y, yaw[, bottom z]) -> bodies, standing on the table unless z is given.

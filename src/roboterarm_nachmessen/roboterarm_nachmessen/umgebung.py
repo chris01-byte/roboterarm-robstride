@@ -31,6 +31,9 @@ TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: D
 FACH, IM_FACH, PLATZ = ((0.33, 0.80), (0.26, 0.42), (0.28, 0.38)), ('flasche', 'paket', 'tasse', 'vase'), 0.11
 AN_DER_KANTE = 0.09             # m vor der Kante: Was so nah davor ist, gehört für den L2 zum Schrank (contracts/flaeche.md)
 EIGENER_TISCH = 'tisch_'        # So heißen Körper, die zusammen der wahre Tisch sind. Den geraden der Szene gibt es dann nicht.
+# Der Roboter fährt in der Simulation nicht, stattdessen fährt die Fläche mit allem, was darauf und daneben steht. Auf diesem Thema
+# (std_msgs/String, JSON, gehalten) steht, wie weit sie jetzt vor ihrem Platz vom Anfang ist: [m weiter weg, m höher].
+THEMA = 'sim/umgebung'
 
 
 def als_text(dinge):
@@ -43,6 +46,13 @@ def vorhanden(text=None):
     arten = {'Box': tiefe.Box, 'Cylinder': tiefe.Cylinder}
     return [arten[art](*(tuple(w) if isinstance(w, list) else w for w in werte))
             for art, *werte in json.loads(text or os.environ.get(FREMDES_ENV) or '[]')]
+
+
+def verschoben(ding, vor, hoch):
+    """Derselbe Körper aus tiefe, vor m weiter weg vom Roboter und hoch m höher (THEMA)."""
+    if isinstance(ding, tiefe.Box):
+        return replace(ding, center=(ding.center[0] + vor, ding.center[1], ding.center[2] + hoch))
+    return replace(ding, x=ding.x + vor, base=ding.base + hoch)
 
 
 def koerper(ding):

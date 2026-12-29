@@ -29,6 +29,7 @@ SPRUNG = math.radians(15.0)     # Weiter dreht sich die Hand auf einem Schritt n
 SCHRITT = math.radians(3.0)     # so dicht wird ein Weg beim Suchen geprüft
 WEITE = math.radians(25.0)      # so weit reicht ein Ast beim Suchen
 RUNDUNG = math.radians(10.0)    # so weit vor einer Ecke beginnt der Bogen
+JE_PUNKT = math.radians(2.0)    # so dicht liegen die Punkte des fertigen Wegs. Dazwischen kippt nichts um mehr als 0,1 Grad
 GENAUER = 0.002                 # m: So viel mehr Luft lässt die grobe Suche, dann hält auch der dicht geprüfte Bogen seine LUFT
 # Über einer Küchenzeile führt der gerade Weg nach unten durch die Platte. J1 bis J4 aus „Tragen“ als Zwischenhalt, erst zurück und
 # dann hinunter, ging in allen 18 gerechneten Fällen von 0,80 bis 0,92 m (29.12.2026).
@@ -108,10 +109,10 @@ class Abstandsfeld:
     """Abstand zum nächsten Körper der Szene in einem Raster um die Schulter, bis WEIT. Zehntausende Punkte auf einmal.
 
     fuer_arm: Zu allem, was jemand gesehen oder gemessen hat, zählt der Abstand. Aus Ungesehenem muss der Arm nur wegbleiben,
-    wie auf dem Weg zu einem Griff (ablauf.Looker.air): Schon eine halbe Zelle daneben gilt dort als LUFT.
+    wie auf dem Weg zu einem Griff (ablauf.Looker.air): Schon eine halbe Zelle daneben gilt dort als luft.
     """
 
-    def __init__(self, scene, fuer_arm=True):
+    def __init__(self, scene, fuer_arm=True, luft=LUFT):
         self.von = np.array(VON)
         form = np.ceil((np.array(BIS) - self.von) / RASTER).astype(int) + 1
         self.feld = np.full(form, WEIT, np.float32)
@@ -125,7 +126,7 @@ class Abstandsfeld:
             ort = np.stack(np.meshgrid(*(achsen[k][a[k]:b[k]] for k in range(3)), indexing='ij'), axis=-1).reshape(-1, 3)
             abstand = pruefung._distance(ort, koerper)
             if fuer_arm and koerper.name == karte.Karte.name:
-                daneben = np.where(abstand < karte.ZELLE / 2, 0.0, abstand + LUFT)
+                daneben = np.where(abstand < karte.ZELLE / 2, 0.0, abstand + luft)
                 abstand = np.minimum(daneben, pruefung._distance(ort, koerper.nur_belegtes()))
             hier = tuple(slice(a[k], b[k]) for k in range(3))
             self.feld[hier] = np.minimum(self.feld[hier], abstand.reshape(b - a))
@@ -150,23 +151,24 @@ class Huelle:
 class Raum:
     """Welche Haltungen sind frei, wenn der Arm ding trägt? world: kuenstlich.World, scene: samt Karte."""
 
-    def __init__(self, world, scene, ding, oberflaeche, huelle=None, fuer_moveit=None):
+    def __init__(self, world, scene, ding, oberflaeche, huelle=None, fuer_moveit=None, luft=LUFT):
         """oberflaeche: Punkte auf dem Gegenstand im Rahmen arm_grasp_point (pruefung.held_surface).
 
         fuer_moveit: die Szene, wie MoveIt sie bekam, wenn seine Hülle in Ungesehenes ragen darf (umsehen.Wege.fuer_moveit).
+        luft: mehr als LUFT, wenn der Arm mit Last weiter durchhängt.
         """
-        self.arm, self.ding, self.abstand = world.arm, ding, Abstandsfeld(scene)
+        self.arm, self.ding, self.abstand, self.genug = world.arm, ding, Abstandsfeld(scene, luft=luft), luft
         mit_karte = any(b.name == karte.Karte.name for b in scene.obstacles)
         self.abstand_huelle = Abstandsfeld(fuer_moveit or scene, fuer_arm=False) if mit_karte or fuer_moveit else self.abstand
         self.huelle = huelle or Huelle(world.geometry)
         self.punkte = pruefung.duenner(np.asarray(oberflaeche, float), 0.007)
         self.wenig = self.punkte[::max(1, len(self.punkte) // 60)]
-        self.luft = LUFT, LUFT_HUELLE, LUFT_SELBST
+        self.luft = luft, LUFT_HUELLE, LUFT_SELBST
 
     def anpassen(self, *enden):
-        """An Anfang oder Ziel ist es manchmal enger als LUFT. Dann reicht das auch unterwegs. False: Dort stößt schon etwas an."""
+        """An Anfang oder Ziel ist es manchmal enger. Dann reicht das auch unterwegs. False: Dort stößt schon etwas an."""
         fein, grob, selbst = np.min([self._engste(q[None]) for q in enden], axis=0)
-        luft = min(LUFT, fein - BERUEHRT), min(LUFT_HUELLE, grob - BERUEHRT), selbst
+        luft = min(self.genug, fein - BERUEHRT), min(LUFT_HUELLE, grob - BERUEHRT), selbst
         if min(luft) <= 0.0:
             return False
         self.luft = luft
@@ -204,7 +206,7 @@ class Raum:
         """(n, 6) -> (n,). Erst mit wenigen Punkten, dann genau. mehr: so viel mehr Luft, m, außer wo es an den Enden schon eng ist."""
         q = np.atleast_2d(q)
         ok, (luft, luft_huelle, luft_selbst) = np.isfinite(q).all(axis=1), self.luft
-        luft += mehr if luft == LUFT else 0.0
+        luft += mehr if luft == self.genug else 0.0
         for teile, ding, grob in ((self.huelle.wenig, self.wenig, {}), (self.huelle.fein, self.punkte, self.huelle.grob)):
             for hier in np.array_split(np.flatnonzero(ok), max(1, int(ok.sum()) // 200)):
                 if not len(hier):
@@ -263,7 +265,7 @@ class Wegsuche:
         return q
 
     def suchen(self, start, ziel, sekunden=8.0, ueber=UEBER):
-        """Haltungen von start nach ziel, (n, 6), je höchstens 1 Grad auseinander, oder None.
+        """Haltungen von start nach ziel, (n, 6), J1 bis J4 je höchstens JE_PUNKT auseinander, oder None.
 
         Gerade, wenn das geht, sonst über einen Zwischenhalt aus ueber (J1 bis J4), sonst wachsen zwei Bäume aufeinander zu
         (RRT-Connect).
@@ -344,7 +346,7 @@ class Wegsuche:
             bogen /= 2
 
     def _bogen(self, weg, bogen):
-        """J1 bis J4 gerade, um jede Ecke ein Bogen, der höchstens bogen davor beginnt. Je Grad ein Punkt."""
+        """J1 bis J4 gerade, um jede Ecke ein Bogen, der höchstens bogen davor beginnt."""
         ecken, teile = [np.asarray(q[:4]) for q in weg], []
         vorher = ecken[0]
         for a, ecke, b in zip(ecken, ecken[1:], ecken[2:]):
@@ -358,7 +360,7 @@ class Wegsuche:
         dicht = [ecken[0][None]]
         for teil in teile:
             for a, b in zip(teil[:-1], teil[1:]):
-                n = max(1, int(math.ceil(np.degrees(np.abs(b - a).max()))))
+                n = max(1, int(math.ceil(np.abs(b - a).max() / JE_PUNKT - 1e-9)))
                 dicht.append(a + np.linspace(0.0, 1.0, n + 1)[1:, None] * (b - a))
         q4 = np.vstack(dicht)
         q4 = q4[np.append(True, np.abs(np.diff(q4, axis=0)).max(axis=1) > 1e-9)]

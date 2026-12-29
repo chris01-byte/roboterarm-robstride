@@ -8,7 +8,10 @@ import pytest
 pytest.importorskip('rclpy')
 pytest.importorskip('moveit_msgs')
 
+from action_msgs.msg import GoalStatus  # noqa: E402
 from moveit_msgs.msg import CollisionObject, MoveItErrorCodes, PlanningScene  # noqa: E402
+from rclpy.duration import Duration  # noqa: E402
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint  # noqa: E402
 
 from roboterarm_planning import griff, griffablauf, karte, planer, szene  # noqa: E402
 
@@ -22,6 +25,7 @@ def ohne_moveit(monkeypatch):
     p.node, p.limits, p.anfragen, p.szenen = None, (np.full(6, -3.0), np.full(6, 3.0)), [], []
     p._reported, p.free, p.gesagt = None, False, []             # gesagt: was der Wächter über den Weg hört
     p._way = SimpleNamespace(publish=lambda m: p.gesagt.append(json.loads(m.data)))
+    p._now = lambda: 0.0
     p.action = SimpleNamespace(send_goal_async=lambda goal: p.anfragen.append(goal) or SimpleNamespace(
         accepted=True, get_result_async=lambda: SimpleNamespace(result=SimpleNamespace(
             error_code=SimpleNamespace(val=MoveItErrorCodes.FAILURE), planned_trajectory=None, planning_time=0.0))))
@@ -403,3 +407,117 @@ def test_ein_griff_mit_bekannten_winkeln_wird_nur_von_dort_aus_versucht():
     assert not out.ok
     assert gefragt[0] == (a.position, tuple(np.arange(6.0)))
     assert [g[0] for g in gefragt[1:]] == [b.position] * len(griffablauf.SEEDS)
+
+
+# ---- Abbrechen: Der Arm bremst auf seinem Weg, statt stehenzubleiben, wo er gerade hängt ---------------------------------------
+
+@pytest.fixture
+def unterwegs(ohne_moveit, monkeypatch):
+    """Der Arm fährt eine lange Bahn. Die Uhr läuft mit jedem Drehen des Knotens 20 ms weiter, der Sollwert folgt der Bahn."""
+    p, uhr = ohne_moveit, SimpleNamespace(jetzt=100.0, abbruch_bei=101.3)
+    monkeypatch.undo()                                          # hier zählt das echte _spin
+    monkeypatch.setattr(p, 'apply_scene', p.szenen.append)
+    zeiten = np.linspace(0.0, 4.0, 41)
+    weg = 0.35 * zeiten + 0.1 * np.sin(3 * zeiten)
+    p.bahn = JointTrajectory(joint_names=planer.JOINTS, points=[JointTrajectoryPoint(
+        positions=[w] * 5 + [-w], velocities=[v] * 5 + [-v], time_from_start=Duration(seconds=float(s)).to_msg())
+        for s, w, v in zip(zeiten, weg, 0.35 + 0.3 * np.cos(3 * zeiten))])
+    p.uhr, p._reference, p._trimmed, p.auftraege = uhr, None, None, []
+    p._now = lambda: uhr.jetzt
+
+    class Laeuft:
+        """Ein Auftrag am Regler: fertig, wenn seine Bahn zu Ende ist."""
+        def __init__(self, bahn):
+            self.bis = uhr.jetzt + planer._seconds(bahn.points[-1])
+
+        def done(self):
+            return uhr.jetzt >= self.bis
+
+        def result(self):
+            return SimpleNamespace(status=GoalStatus.STATUS_SUCCEEDED)
+
+    def annehmen(goal):
+        p.auftraege.append(goal.trajectory)
+        fertig = SimpleNamespace(accepted=True, get_result_async=lambda: Laeuft(goal.trajectory))
+        return SimpleNamespace(done=lambda: True, result=lambda: fertig)
+    p.controller = SimpleNamespace(wait_for_server=lambda timeout_sec: True, send_goal_async=annehmen)
+
+    def drehen(node, timeout_sec):
+        uhr.jetzt += 0.02
+        if p.auftraege and len(p.auftraege) == 1:               # der Regler meldet, wohin er zeigt
+            p._reference = uhr.jetzt, list(planer._along(p.bahn, uhr.jetzt - 100.0)[0][0])
+    monkeypatch.setattr('rclpy.spin_once', drehen)
+    p.abbruch = lambda: uhr.jetzt >= uhr.abbruch_bei
+    return p
+
+
+def test_wer_abbricht_haelt_den_arm_auf_seinem_weg_an(unterwegs):
+    p = unterwegs
+    with pytest.raises(planer.Abgebrochen):
+        p._follow(p.bahn, 60.0)
+    (_, bremsen), dauer = p.auftraege, planer._seconds(p.auftraege[1].points[-1])
+    assert dauer == pytest.approx(planer.BRAKE)
+    # Er beginnt dort, wo der Regler gerade ist, und so schnell, wie der Weg dort war. Am Ende steht er.
+    wo = 1.3 + planer.LATENCY
+    q, v = planer._along(p.bahn, [wo])
+    np.testing.assert_allclose(bremsen.points[0].positions, q[0], atol=0.012)
+    np.testing.assert_allclose(bremsen.points[0].velocities, v[0], atol=0.03)
+    assert not any(bremsen.points[-1].velocities)
+    ganzer = planer._along(p.bahn, np.linspace(0, 4, 4001))[0]
+    for punkt in bremsen.points:                                # und bleibt genau auf dem geprüften Weg
+        assert np.abs(ganzer - punkt.positions).max(axis=1).min() < 1e-3
+    assert p.abbruch() and p._driving is None, 'der Abbruch gilt weiter, bis der Auftrag beendet ist'
+
+
+@pytest.mark.parametrize('bei, wohin', ((100.0, 0.0), (103.97, 1.0)), ids=['bevor er losfährt', 'kurz vor dem Ziel'])
+def test_auch_am_anfang_und_am_ende_bleibt_er_auf_dem_weg(unterwegs, bei, wohin):
+    p = unterwegs
+    p.uhr.abbruch_bei = bei
+    if bei == 100.0:
+        p._reference = 100.0, list(p.bahn.points[0].positions)
+    with pytest.raises(planer.Abgebrochen):
+        p._follow(p.bahn, 60.0)
+    if bei == 100.0 and len(p.auftraege) == 1:                  # da war noch nichts unterwegs
+        return
+    ziel = p.bahn.points[-1].positions if wohin else p.auftraege[1].points[-1].positions
+    np.testing.assert_allclose(p.auftraege[1].points[-1].positions, ziel, atol=0.02)
+    assert not any(p.auftraege[1].points[-1].velocities)
+
+
+def test_wer_beim_rechnen_abbricht_bewegt_nichts(unterwegs):
+    p = unterwegs
+    p.uhr.abbruch_bei = 100.1
+    p.action = SimpleNamespace(send_goal_async=lambda goal: SimpleNamespace(done=lambda: False))
+    with pytest.raises(planer.Abgebrochen):
+        p.joints([0.1] * 6, start=[0.0] * 6)
+    assert p.auftraege == [] and p.szenen == []
+
+
+def test_ohne_abbruch_faehrt_er_zu_ende(unterwegs):
+    p = unterwegs
+    p.abbruch = lambda: False
+    assert p._follow(p.bahn, 60.0) and len(p.auftraege) == 1
+    p.abbruch = None
+    assert p._follow(p.bahn, 60.0) and len(p.auftraege) == 2
+
+
+def test_ein_eigener_weg_wird_zu_einer_bahn_mit_zeiten():
+    q = np.linspace(0.0, 1.0, 60)[:, None] * [1.0, 0.5, -0.5, 0.0, 0.2, -1.0]
+    r = planer.planned(q)
+    assert r.ok and r.pipeline == planer.UPRIGHT and np.allclose(r.positions, q) and 2.5 < r.duration < 4.0
+    punkte = r.trajectory.joint_trajectory.points
+    assert not any(punkte[0].velocities) and not any(punkte[-1].velocities)
+    assert max(abs(v) for p in punkte for v in p.velocities) <= 0.401
+
+
+def test_moveit_sieht_jeden_punkt_eines_eigenen_wegs_nach(ohne_moveit):
+    from moveit_msgs.msg import ContactInformation
+    gefragt = []
+
+    def antwort(request):
+        gefragt.append(list(request.robot_state.joint_state.position))
+        frei = gefragt[-1][0] < 0.15
+        return SimpleNamespace(valid=frei, contacts=[] if frei else [ContactInformation(contact_body_1='tisch', contact_body_2='arm_link6')])
+    ohne_moveit.validity = SimpleNamespace(call_async=antwort)
+    assert ohne_moveit.in_the_way([[0.0] * 6, [0.1] * 6]) == '' and len(gefragt) == 2
+    assert ohne_moveit.in_the_way([[0.0] * 6, [0.2] * 6, [0.3] * 6]) == 'arm_link6 an tisch' and len(gefragt) == 4

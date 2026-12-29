@@ -1,0 +1,477 @@
+"""Was der Arm tut, wenn er einen Auftrag hat: holen und eine Haltung einnehmen (contracts/auftrag.md). Braucht ROS.
+
+Der Ablauf steht hier einmal, für den Roboter (arm.py) und für die Prüfungen. Jede Fahrt ist vorher geplant und geprüft
+(roboterarm_nachmessen.ablauf). Nichts hier gibt den Arm oder den Greifer frei, das tut nur eine Person.
+
+Jeder Schritt hinterlässt, wie der Arm jetzt steht (self.wo) und was er hält (self.gehalten). So findet er auch nach einem
+Abbruch an beliebiger Stelle wieder heraus.
+"""
+import json
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+import rclpy
+from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.time import Time
+from roboterarm_nachmessen.ablauf import ABSTAND
+from roboterarm_planning import aufrecht, flaeche, gewicht, griffablauf, griffmeldung
+from roboterarm_planning.flaeche_lesen import Flaechenleser
+from roboterarm_planning.planer import Abgebrochen
+from roboterarm_planning.pruefung import held_surface
+from roboterarm_robstride import joints
+from std_msgs.msg import String
+
+from . import ausgang, greifer
+from .ausgang import HALTUNG, HOLEN, STEHEN, UEBERALL, ZURUECK, Ausgang
+
+FORMEN = 'dose', 'becher', 'schachtel'
+KRAFT = 20.0                    # N je Finger
+HEBEN = 0.03                    # m, so hoch hebt er zuerst, um zu wiegen
+SPIEL = 0.020                   # m, so viel weiter als der Gegenstand öffnet der Greifer vor dem Zustellen
+ANDERS = 0.010                  # m: Schließt der Greifer so viel weiter oder enger als gemessen, hat er etwas anderes
+HOEHE_ANDERS = 0.07             # m: Misst der Roboter die Fläche so viel höher oder tiefer als gemeldet, ist es eine andere
+NAH = 0.47                      # m von der Schulter zur Kante: Näher kommt der Arm mit Gegenstand nicht in die Fahrhaltung (contracts/gelenke.md)
+GEDULD_S = 15.0                 # so lange wartet er auf eine brauchbare Messung, etwa bis jemand neben dem Roboter weggeht
+STEHT_DA = math.radians(3.0)    # so genau steht er in einer Haltung
+VERSUCHE = 3                    # so oft sucht MoveIt einen Weg zurück in die Ruhe
+
+# Wie steht der Arm?
+IN_RUHE = 'ruhe'                # er hängt
+UNTERWEGS = 'unterwegs'         # mit leerer Hand irgendwo, rundherum ist Platz
+AM_DING = 'am Gegenstand'       # die Finger stehen um einen Gegenstand, der noch steht: nur gerade zurück
+HAELT = 'hält'                  # mit dem Gegenstand über der Fläche
+AM_TISCH = 'am Tisch'           # so, dass der Roboter gerade wegfahren darf
+IN_FAHRHALTUNG = 'fahren'
+
+
+class Ende(Exception):
+    """Der Auftrag endet hier. grund: ein Wort aus ausgang.py."""
+
+    def __init__(self, grund, text='', ort=None, last=None):
+        super().__init__(text or grund)
+        self.grund, self.text, self.ort, self.last = grund, text, ort, last
+
+
+@dataclass(frozen=True)
+class Gehalten:
+    """Was der Greifer hält."""
+    name: str
+    form: str
+    koerper: object             # Hülle, wie er stand (szene.Cylinder)
+    ding: aufrecht.Ding
+    haut: object                # Punkte darauf im Rahmen arm_grasp_point
+    breite: float               # m zwischen den Fingern
+    im_griff: tuple             # Winkel des Arms, als die Finger sich schlossen
+    kg: float = 0.0
+    luft: float = ABSTAND       # m, so viel Abstand hält der Arm mit ihm: Mit Last hängt er weiter durch
+
+    @property
+    def traegt(self):
+        return [('arm_grasp_point', 'ziel_gehalten', self.haut)]
+
+
+class Arbeit:
+    def __init__(self, looker, schritt=lambda name, text: None, beobachter=lambda name, **werte: None):
+        """looker: roboterarm_nachmessen.ablauf.Looker. schritt: sagt, was der Arm gerade tut. beobachter: für Prüfungen."""
+        self.looker, self.planer, self.node, self.world = looker, looker.planer, looker.node, looker.world
+        self.schritt, self.beobachter, self.log = schritt, beobachter, self.node.get_logger()
+        self.ausgangsszene = self.world.scene                   # der Körper des Roboters, ohne gemessene Fläche
+        self.greifer = greifer.Greifer(self.node, self._drehen)
+        self.leser = Flaechenleser(self.node)
+        self.melder = griffmeldung.Griffmeldung(self.node)
+        self.waage = gewicht.Waage(self.world.arm, [j.limit_torque * j.gear_ratio for j in joints.load().joints])
+        self.waechter = {}
+        self.node.create_subscription(String, 'arm/waechter', lambda m: setattr(self, 'waechter', json.loads(m.data)),
+                                      QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.wo, self.gehalten = UNTERWEGS, None
+        self.kennt_umgebung = False                             # erst wenn er einmal gemessen hat, was vor ihm steht
+        self._abgleich = False                                  # nach einem Abbruch: MoveIt weiß vielleicht noch etwas Falsches
+        self._griff = self._halten = self._ziel = None          # der letzte Griff, wohin er zum Stillhalten hebt, und was dort steht
+        self._tf = None
+
+    def vorbereiten(self):
+        """Was beim ersten Auftrag sonst einige Sekunden kostet."""
+        self.looker._umsicht_bereit()
+        self.looker.huelle = self.looker.huelle or aufrecht.Huelle(self.world.geometry)
+
+    # ---- Zustand -----------------------------------------------------------------------------------------------------
+
+    def _jetzt(self):
+        """Zeit des Knotens in s, im Gleichtakt die der Simulation."""
+        return self.node.get_clock().now().nanoseconds * 1e-9
+
+    def _drehen(self, sekunden):
+        rclpy.spin_once(self.node, timeout_sec=sekunden)
+
+    def _warten(self, sekunden):
+        """Wie _drehen, hört aber auf einen Abbruch."""
+        self.planer.check_abbruch()
+        self._drehen(sekunden)
+
+    def lage(self):
+        """(fahren, in_der_hand, gegenstand) für arm/auftrag und jedes Ergebnis."""
+        q = self.looker.joints
+        soll = {IN_RUHE: griffablauf.RUHE,
+                IN_FAHRHALTUNG: aufrecht.fahrhaltung(self.gehalten.ding.neigung if self.gehalten else 0.0)}.get(self.wo)
+        if soll is not None and q is not None and np.abs(np.subtract(q, soll)).max() < STEHT_DA:
+            fahren = UEBERALL
+        else:
+            fahren = ZURUECK if self.wo == AM_TISCH else STEHEN
+        return fahren, self.gehalten is not None or self.greifer.haelt, self.gehalten.name if self.gehalten else ''
+
+    def nachsehen(self):
+        """Vor dem ersten Auftrag, und nachdem jemand den Arm bewegt haben kann: Hängt er?"""
+        q = self.looker.joints
+        if q is not None and self.gehalten is None and self.wo in (UNTERWEGS, IN_RUHE):
+            self.wo = IN_RUHE if np.abs(q).max() < STEHT_DA else UNTERWEGS
+
+    def bereit(self):
+        """Hat eine Person Arm und Greifer freigegeben, und antworten alle? Sonst endet der Auftrag."""
+        ende = self._jetzt() + 2.0
+        while not (self.waechter and self.greifer.da and self.looker.joints is not None) and self._jetzt() < ende:
+            self._warten(0.05)
+        zustand = self.waechter.get('zustand')
+        if zustand is None or self.looker.joints is None:
+            raise Ende(ausgang.STOERUNG, 'Der Arm antwortet nicht. Bitte nachsehen, ob er Strom hat.')
+        if zustand in ('haelt', 'senkt'):
+            raise Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {self.waechter.get("grund") or zustand}')
+        if zustand != 'geregelt' or self.planer.reference() is None:
+            raise Ende(ausgang.NICHT_FREIGEGEBEN)
+        if not self.greifer.da:
+            raise Ende(ausgang.STOERUNG, 'Der Greifer antwortet nicht. Bitte sein USB-Kabel und seinen Strom prüfen.')
+        if not self.greifer.bereit:
+            raise Ende(ausgang.NICHT_FREIGEGEBEN, 'Der Greifer ist nicht freigegeben. Bitte den Greifer in der App freigeben.')
+        self.nachsehen()
+        if self._abgleich:
+            self._abgleichen()
+
+    def _abgleichen(self):
+        """MoveIt wieder sagen, was stimmt: Ein Abbruch kann mitten in einer Planung kommen."""
+        self.planer.remove(['ziel'])
+        self.planer.allow('ziel', 'arm_link6', False)
+        if self.gehalten is not None:
+            self.planer.attach('ziel', body=self.gehalten.koerper, at=self.gehalten.im_griff)
+        self._abgleich = False
+
+    # ---- ein Auftrag -------------------------------------------------------------------------------------------------
+
+    def ausfuehren(self, art, ziel, abbruch=lambda: False):
+        """Führt einen Auftrag aus und gibt seinen Ausgang zurück. Danach steht der Arm, was auch geschah."""
+        verlor = self.greifer.verloren                          # ein alter Verlust zählt nicht noch einmal
+        self.planer.abbruch = lambda: abbruch() or self.gehalten is not None and self.greifer.verloren and not verlor
+        try:
+            ende = {HOLEN: self.holen, HALTUNG: self.haltung}[art](ziel)
+        except Ende as grund:
+            ende = self._aufraeumen(grund)
+        except Abgebrochen:
+            self._abgleich = True
+            ende = Ende(griffmeldung.ABGEBROCHEN if abbruch() else griffmeldung.VERLOREN)
+        except RuntimeError as grund:                           # MoveIt, die Kamera oder ein Dienst antwortet nicht
+            self._abgleich = True
+            self.log.error(f'{art}: {grund}')
+            ende = Ende(ausgang.STOERUNG, f'Ein Programm des Arms macht nicht mit: {grund}')
+        finally:
+            self.planer.abbruch = None
+        name = getattr(ziel, 'gegenstand', '') or (self.gehalten.name if self.gehalten else '')
+        if ende.grund == griffmeldung.VERLOREN:
+            self._leer()
+        text = ende.text or ausgang.satz(ende.grund, name, ende.last)
+        if art == HOLEN and ende.grund in griffmeldung.ERGEBNISSE:
+            self.melder.melden(ende.grund, name or None, ende.last, ende.ort)
+        fahren, haelt, _ = self.lage()
+        self.log.info(f'{art}: {ende.grund}. {text}')
+        return Ausgang(ende.grund, fahren, haelt, text, ende.last.kg if ende.last else 0.0, ende.ort)
+
+    def _aufraeumen(self, ende):
+        """Mit leerer Hand geht der Arm nach einem misslungenen Auftrag von selbst zurück in die Ruhe."""
+        if self.gehalten is None and self.wo in (UNTERWEGS, AM_DING) and ende.grund not in (
+                griffmeldung.VERLOREN, ausgang.STOERUNG, ausgang.NICHT_FREIGEGEBEN):
+            try:
+                self.in_ruhe()
+            except (Ende, RuntimeError) as auch:                # auch ein Abbruch: Dann bleibt er stehen, wo er ist
+                self._abgleich = True
+                self.log.warning(f'Der Arm kommt nicht zurück in die Ruhe: {auch}')
+        return ende
+
+    def _leer(self):
+        """Der Greifer hält nichts mehr."""
+        self.gehalten = None
+        self.planer.remove(['ziel'])
+        if self.wo in (HAELT, AM_TISCH, IN_FAHRHALTUNG):
+            self.wo = UNTERWEGS
+
+    def fahre(self, bahn, wozu, **pruefen):
+        """Eine geplante Bahn fahren, sonst endet der Auftrag."""
+        geht, text = self.looker.run(bahn, **pruefen)
+        if not geht:
+            self.log.warning(f'{wozu}: {text}')
+            raise Ende(griffmeldung.ABGEBROCHEN)
+
+    def _nachstellen(self, q, winkel=None):
+        geht, text = self.looker.nachstellen(q, winkel)
+        if not geht:
+            self.log.warning(f'nachstellen: {text}')
+            raise Ende(griffmeldung.ABGEBROCHEN)
+
+    # ---- Fläche und Orte ---------------------------------------------------------------------------------------------
+
+    def messen(self, platz=True):
+        """Die Fläche vor dem Roboter (flaeche.Flaeche). Ist sie gerade nicht zu messen, wartet er kurz."""
+        ende = self._jetzt() + GEDULD_S
+        while True:
+            try:
+                kante = self.leser.messen(self._warten, platz=platz)
+                kante.in_szene(self.ausgangsszene)              # auch ob der Arm davor Platz hat
+                return kante
+            except flaeche.Unbrauchbar as grund:
+                if self._jetzt() > ende:
+                    raise Ende(ausgang.KEINE_FLAECHE, str(grund)) from grund
+                self.schritt('warten', f'Der Arm wartet: {grund}')
+                self.looker.spin(1.0)
+
+    def im_roboter(self, punkt):
+        """Ein Punkt aus einem Auftrag (PointStamped) im Rahmen base_footprint: (x, y, z)."""
+        rahmen, p = punkt.header.frame_id, np.array([punkt.point.x, punkt.point.y, punkt.point.z])
+        if not np.isfinite(p).all():
+            raise Ende(ausgang.UNGUELTIG)
+        if rahmen == flaeche.RAHMEN:
+            return tuple(p)
+        if self._tf is None:
+            from tf2_ros import Buffer, TransformListener
+            puffer = Buffer()
+            self._tf = puffer, TransformListener(puffer, self.node)
+        ende = self._jetzt() + 3.0
+        while rahmen and not self._tf[0].can_transform(flaeche.RAHMEN, rahmen, Time()) and self._jetzt() < ende:
+            self._warten(0.05)
+        try:
+            t = self._tf[0].lookup_transform(flaeche.RAHMEN, rahmen, Time()).transform
+        except Exception as grund:                              # noqa: BLE001  tf2 hat dafür ein halbes Dutzend Arten
+            raise Ende(ausgang.UNGUELTIG, f'Der Arm weiß nicht, wo der Rahmen „{rahmen}“ liegt.') from grund
+        q = t.rotation
+        dreh = aufrecht_drehung(q.x, q.y, q.z, q.w)
+        return tuple(dreh @ p + [t.translation.x, t.translation.y, t.translation.z])
+
+    # ---- Haltungen ---------------------------------------------------------------------------------------------------
+
+    def in_ruhe(self):
+        """Mit leerer Hand zurück in die Ruhe, aus jeder Stellung, in der ein Auftrag enden kann."""
+        self.nachsehen()
+        if self.wo == IN_RUHE:
+            return
+        if not self.kennt_umgebung:
+            raise Ende(ausgang.STOERUNG, 'Der Arm hängt nicht, und nach einem Neustart weiß er nicht, was um ihn herum steht. '
+                                         'Bitte den Arm in der App absenken.')
+        steht = [self._ziel] if self._ziel is not None else []
+        if self.wo == AM_DING:                                  # die Finger stehen um den Gegenstand: erst gerade zurück
+            g, start = self._griff, self.planer.start(self.looker.joints)
+            zurueck = self.planer.pose(g.pre, g.quaternion, start=start, linear=True)
+            geht, text = self.looker.run(zurueck, extra=steht, skip={('arm_link6', 'ziel')})
+            if not geht:
+                raise Ende(ausgang.KEIN_WEG, f'Der Arm kommt nicht vom Gegenstand weg: {text}')
+            self.wo = UNTERWEGS
+            self.planer.allow('ziel', 'arm_link6', False)
+        for _ in range(VERSUCHE):
+            self.planer.check_abbruch()
+            geht, text = self.looker.drive(griffablauf.RUHE, extra=steht)
+            if geht:
+                self.wo, self._ziel = IN_RUHE, None
+                self.planer.remove(['ziel'])
+                return
+            self.log.warning(f'zurück in die Ruhe: {text}')
+        raise Ende(ausgang.KEIN_WEG)
+
+    def haltung(self, ziel):
+        if ziel.haltung not in ('', ziel.FAHREN):
+            raise Ende(ausgang.UNGUELTIG)
+        self.bereit()
+        self.schritt('haltung', 'Der Arm macht sich bereit zum Fahren.')
+        if self.gehalten is None:
+            if self.greifer.haelt:                              # nach einem Neustart: Was er hält, weiß er nicht mehr
+                raise Ende(ausgang.HAND_VOLL, 'Der Greifer hält etwas, aber der Arm weiß nicht, was. Bitte nachsehen.')
+            self.in_ruhe()
+        elif self.lage()[0] != UEBERALL:
+            self._in_fahrhaltung()
+        return Ende(ausgang.EINGENOMMEN)
+
+    def _in_fahrhaltung(self):
+        """Mit dem Gegenstand, nachdem der Roboter gerade zurückgefahren ist."""
+        g = self.gehalten
+        scene = self.messen(platz=False).in_szene(self.ausgangsszene)
+        if scene.table_front_x < NAH:                           # noch am Tisch: höchstens so, dass er wegfahren darf
+            if self.wo != AM_TISCH:
+                self._an_den_tisch()
+            raise Ende(ausgang.ZU_NAH)
+        geht, text = self.looker.tragen(scene, g.traegt, g.luft, g.ding)
+        if not geht:
+            self.log.warning(f'in die Fahrhaltung: {text}')
+            raise Ende(ausgang.KEIN_WEG)
+        self.looker.spin(1.0)
+        self._nachstellen(aufrecht.fahrhaltung(g.ding.neigung), self.looker.stand().winkel)
+        self.wo = IN_FAHRHALTUNG
+
+    def _an_den_tisch(self):
+        """Den Gegenstand so halten, dass der Roboter gerade wegfahren kann: „Tragen am Tisch“ oder still über der Fläche."""
+        g = self.gehalten
+        geht, text = self.looker.tragen_am_tisch(g.traegt, g.luft, g.ding)
+        dort = aufrecht.mit_hand(self.world.arm, griffablauf.TRAGEN_AM_TISCH[:4], g.ding.neigung, griffablauf.TRAGEN_AM_TISCH[4])[0]
+        if not geht:
+            self.log.info(f'nicht nach „Tragen am Tisch“: {text}')
+            dort = self._halten.end
+            start = self.planer.start(self.looker.joints)
+            if np.abs(np.subtract(start, self._halten.positions[0])).max() < 0.01:
+                self.fahre(self._halten, 'still über der Fläche halten', attached=g.traegt)
+            else:                                               # nach einem Abbruch steht er irgendwo dazwischen
+                geht, text = self.looker.aufrecht(dort, g.ding, g.traegt, g.luft)
+                if not geht:
+                    self.log.warning(f'still über der Fläche halten: {text}')
+                    raise Ende(ausgang.KEIN_WEG)
+        self.looker.spin(1.0)
+        self._nachstellen(dort, self.looker.stand().winkel)     # genau dort, wo Platz ist, auch mit Last
+        self.looker.spin(0.5)
+        self.wo = AM_TISCH
+        self.looker.frei_hier(attached=g.traegt)
+        self.beobachter('am_tisch', am_tisch=geht, dort=dort)
+
+    # ---- holen -------------------------------------------------------------------------------------------------------
+
+    def holen(self, ziel):
+        if ziel.form not in FORMEN or not ziel.ort.header.frame_id:
+            raise Ende(ausgang.UNGUELTIG)
+        self.bereit()
+        if self.gehalten is not None or self.greifer.haelt:
+            raise Ende(ausgang.HAND_VOLL)
+        self.in_ruhe()                                          # erst hängen: Sonst verdeckt der Arm, was neben ihm steht
+        ort = self.im_roboter(ziel.ort)
+        self.schritt('messen', 'Der Roboter misst die Fläche.')
+        kante = self.messen()
+        if ort[2] > 0.0 and abs(ort[2] - kante.hoehe) > HOEHE_ANDERS:
+            raise Ende(ausgang.KEINE_FLAECHE, f'Die Fläche vor dem Roboter ist {kante.hoehe:.2f} m hoch, gemeldet waren '
+                                              f'{ort[2]:.2f} m.'.replace('.', ',', 2))
+        scene = kante.in_szene(self.ausgangsszene)
+        self.looker.use(scene)
+        self.kennt_umgebung = True
+        fund = self._umsehen(np.array(flaeche.zum_arm(scene, ort)[:2]), ziel)
+        self._zugreifen(fund, ziel)
+        last = self._anheben(fund, ziel)
+        self.schritt('tragen', 'Der Arm nimmt den Gegenstand mit.')
+        self._an_den_tisch()
+        return Ende(griffmeldung.GEGRIFFEN, last=last)
+
+    def _umsehen(self, ort, ziel):
+        self.schritt('umsehen', 'Der Arm sieht sich um.')
+        self.wo = UNTERWEGS
+        try:
+            fund = self.looker.umsehen(ort, ziel.form, HEBEN, ziel.ungenau if ziel.ungenau > 0.0 else None)
+        except flaeche.Unbrauchbar as grund:
+            raise Ende(ausgang.KEINE_FLAECHE, str(grund)) from grund
+        self.beobachter('umgesehen', fund=fund)
+        if not fund.plan:
+            self.log.info(f'kein Griff: {fund.grund}')
+            raise Ende(fund.meldung, ort=fund.ort(self.world.scene))
+        self._ziel, self._griff, self._halten = fund.ziel, fund.plan.grasp, dict(fund.plan.steps).get('Halten')
+        return fund
+
+    def _zugreifen(self, fund, ziel):
+        """Bis die Finger den Gegenstand halten. self.gehalten sagt danach, was."""
+        looker, planer, steht, g, schritte = self.looker, self.planer, fund.ziel, fund.plan.grasp, dict(fund.plan.steps)
+        self.schritt('hinfahren', 'Der Arm fährt zum Gegenstand.')
+        self.fahre(schritte['Vorgriff'], 'zum Vorgriff', extra=[steht])
+        looker.spin(1.0)
+        self._nachstellen(schritte['Vorgriff'].end)
+        looker.spin(0.5)
+        self.schritt('greifen', 'Der Arm greift zu.')
+        if not looker.arbeitet():                               # die Platine weiß es, bevor er dem Gegenstand nahe kommt
+            raise Ende(ausgang.STOERUNG, 'Der Wächter des Arms antwortet nicht.')
+        breite = g.width or fund.messung.width
+        if not self.greifer.oeffnen(breite + SPIEL):
+            raise Ende(ausgang.STOERUNG, 'Der Greifer öffnet sich nicht. Bitte nachsehen.')
+        self.beobachter('geoeffnet')
+        planer.allow('ziel', 'arm_link6', True)
+        self.wo = AM_DING
+        # Die geraden Stücke fährt er genau so, wie sie vor dem Griff geplant und geprüft wurden. Neu geplant säße der Gegenstand
+        # um Bruchteile eines mm anders im Greifer, und zwischen anderen Dingen lehnte MoveIt den Weg nach oben manchmal ab.
+        self.fahre(schritte['Anfahrt'], 'gerade heran', extra=[steht], skip={('arm_link6', 'ziel')})
+        looker.spin(1.0)
+        self.leer = looker.stand()                              # für das Wiegen, noch ohne Gegenstand
+        self.beobachter('im_griff', griff=g)
+        planer.check_abbruch()
+        wie, offen, kraft = self.greifer.greifen(breite, KRAFT)
+        self.beobachter('geschlossen', wie=wie, offen=offen, kraft=kraft)
+        if wie == greifer.GEGRIFFEN and not self._passt(offen, breite, g):
+            self.log.warning(f'gegriffen bei {offen * 1000:.0f} mm, gemessen waren {breite * 1000:.0f} mm')
+            self.greifer.oeffnen(max(breite, offen) + SPIEL)
+            wie = greifer.LEER
+        if wie == greifer.LEER:
+            raise Ende(griffmeldung.LEER)
+        if wie != greifer.GEGRIFFEN:
+            raise Ende(ausgang.STOERUNG, 'Der Greifer klemmt oder antwortet nicht. Bitte nachsehen.')
+        unten, neigung = g.position[2] - self.world.scene.table_top_z, math.radians(g.pitch_deg)
+        self.gehalten = Gehalten(ziel.gegenstand, ziel.form, steht, aufrecht.Ding.aus(steht, unten, neigung),
+                                 held_surface(steht, unten, pitch=neigung), offen, tuple(schritte['Anfahrt'].end))
+        self.wo = HAELT
+        planer.attach('ziel')
+
+    @staticmethod
+    def _passt(offen, breite, g):
+        """Eine Schachtel dreht sich beim Schließen gerade oder bleibt schräg, dann ist sie breiter oder schmaler als gemessen."""
+        schmal = min(breite, g.side) if g.side else breite
+        return schmal - ANDERS <= offen <= breite + ANDERS
+
+    def _anheben(self, fund, ziel):
+        """Ein Stück hoch und wiegen. Zu schwer: denselben Weg zurück, dann endet der Auftrag. Gibt das Gewicht zurück."""
+        looker, g, lift = self.looker, self.gehalten, dict(fund.plan.steps)['Anheben']
+        self.schritt('wiegen', 'Der Arm hebt den Gegenstand ein Stück an und wiegt ihn.')
+        self.beobachter('vor_dem_anheben', dauer=lift.duration)
+        geht, text = looker.run(lift, skip={('ziel_gehalten', 'tisch')}, attached=g.traegt)     # er steht ja noch darauf
+        looker.spin(1.0)
+        try:
+            voll = looker.stand()
+            last = self.waage.wiegen(self.leer, voll)
+        except gewicht.NichtGewogen as grund:
+            self.log.warning(f'nicht gewogen: {grund}')
+            self._zurueckstellen(lift)
+            raise Ende(ausgang.STOERUNG, 'Der Arm konnte den Gegenstand nicht wiegen und hat ihn wieder abgestellt.') from grund
+        self.beobachter('gewogen', last=last, geht=geht)
+        if last.zu_schwer:                                      # auch wenn die Fahrt nach oben deshalb abbrach
+            self._zurueckstellen(lift)
+            raise Ende(griffmeldung.ZU_SCHWER, last=last)
+        if not geht:
+            self.log.warning(f'anheben: {text}')
+            raise Ende(griffmeldung.ABGEBROCHEN)
+        # Mit der Last hängt der Arm weiter durch. Nachstellen, und beim Tragen so viel mehr Abstand halten.
+        durchhang = self.waage.durchhang(self.planer.reference() or lift.end, voll.winkel)
+        self._nachstellen(lift.end, voll.winkel)
+        looker.spin(0.5)
+        if not self.greifer.haelt:
+            raise Ende(griffmeldung.VERLOREN)
+        self.gehalten = replace(g, kg=last.kg, luft=max(ABSTAND, durchhang + 0.005))
+        self.beobachter('angehoben')
+        return last
+
+    def _zurueckstellen(self, lift):
+        """Den Gegenstand dorthin zurückstellen, wo er stand, und loslassen. Danach stehen die Finger noch um ihn."""
+        g, griff_ = self.gehalten, self._griff
+        if not self.planer.drive_back(lift):
+            start = self.planer.start(self.looker.joints)
+            self.fahre(self.planer.pose(griff_.position, griff_.quaternion, start=start, linear=True), 'zurückstellen',
+                       skip={('ziel_gehalten', 'tisch')}, attached=g.traegt)
+        self._loslassen()
+
+    def _loslassen(self):
+        """Der Gegenstand steht: Finger auf. Danach hält der Arm nichts mehr, die Finger stehen noch um ihn herum."""
+        self.planer.detach('ziel')
+        if not self.greifer.oeffnen(self.gehalten.breite + SPIEL):
+            raise Ende(ausgang.STOERUNG, 'Der Greifer öffnet sich nicht. Bitte nachsehen.')
+        self.gehalten, self.wo = None, AM_DING
+        self.looker.spin(0.5)
+        self.beobachter('losgelassen')
+
+
+def aufrecht_drehung(x, y, z, w):
+    """Drehmatrix aus einem Quaternion."""
+    n = math.sqrt(x * x + y * y + z * z + w * w) or 1.0
+    x, y, z, w = x / n, y / n, z / n, w / n
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])

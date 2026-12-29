@@ -287,6 +287,7 @@ class Welt:
         self.mass = cfg['attrappe']['massen_kg']
         self.mu = cfg['attrappe']['reibwert']
         self.table_z = table_z
+        self.verschoben = 0.0, 0.0      # siehe umgebung_setzen
         self.objects = {}
         self.held = None
         self.rel = None
@@ -301,6 +302,15 @@ class Welt:
             self.objects[name] = Gegenstand(kind, name, float(ox), float(oy), float(yaw), float(z),
                                             kg=float(p[6]) if len(p) > 6 else None)
         self.held, self.rel, self.width = None, None, None
+        self.changed = True
+
+    def umgebung_setzen(self, vor, hoch):
+        """Die Fläche steht jetzt so viel weiter weg und höher als am Anfang (sim/umgebung). Was darauf steht, fährt mit."""
+        dx, dz = vor - self.verschoben[0], hoch - self.verschoben[1]
+        self.verschoben, self.table_z = (vor, hoch), self.table_z + dz
+        for o in self.objects.values():
+            if o.name != self.held:
+                o.x, o.z = o.x + dx, o.z + dz
         self.changed = True
 
     def listing(self):
