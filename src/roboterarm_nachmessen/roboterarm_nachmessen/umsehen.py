@@ -38,6 +38,7 @@ BLICKE = 10                     # öfter sieht der Arm für einen Griff nicht hi
 NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
 GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noch einmal, wenn es keinen anderen mehr gibt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
+MIT_NEIGUNG = 4                 # so viele Blicke lang wartet er auf einen Griff mit der gewünschten Neigung (griffe)
 BLIND = 'neben der Schulter hat der Roboter nicht weit genug nach hinten gesehen'
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
@@ -126,8 +127,11 @@ class Bedarf:
         belegt = np.argwhere(karte.zustand == karten.BELEGT)
         self.belegt = karte.ort(belegt[belegt.sum(axis=1) % 4 == 0])    # jede vierte füllt die groben Blöcke auch
 
-    def zeigt(self, kamera, lage, greifer=None):
-        """Geschätzter Anteil des Unbekannten, den ein Blick aus dieser Lage zeigt. greifer: sein festes Tiefenbild."""
+    def zeigt(self, kamera, lage, greifer=None, platte_bis=np.inf):
+        """Geschätzter Anteil des Unbekannten, den ein Blick aus dieser Lage zeigt. greifer: sein festes Tiefenbild.
+
+        platte_bis: Dicht über der Platte sagt ein Bild nur bis zu dieser Entfernung etwas aus (karte.Karte.platte_bis).
+        """
         if not len(self.zellen):
             return 0.0
         p = (self.auch - lage[:3, 3]) @ lage[:3, :3]
@@ -137,6 +141,7 @@ class Bedarf:
             return 0.0
         dahinter = self._hintergrund(kamera, lage, greifer)[v[im_bild] // BLOCK, u[im_bild] // BLOCK]
         frei = (dahinter > 0) & (z[im_bild] + np.where(self.niedrig[im_bild], -0.02, 0.01) < dahinter)
+        frei &= ~self.niedrig[im_bild] | (z[im_bild] < platte_bis)
         zeigt = np.zeros(len(self.zellen), bool)
         zeigt[self.stelle[im_bild][frei]] = True
         return float(zeigt.mean())
@@ -412,6 +417,37 @@ class Umsicht:
         zellen, drin = karte.zellen(self.rueckweg(karte, q, ding))
         return drin and not (karte.raum(zellen, luft) & karte.gesperrt()).any()
 
+    def raum(self, karte, bahnen, dazu=()):
+        """Der Raum, den der Arm auf diesen Bahnen braucht: drei Masken wie in Wege._raum, None, wenn eine aus der Karte hinausführt.
+
+        bahnen: (Winkel nacheinander, Punkte auf dem, was er dabei trägt, im Rahmen arm_grasp_point, oder None). dazu: weitere
+        Punkte, durch die etwas kommt.
+        """
+        arm, fein, huelle = self.world.arm, list(dazu), []
+        for bahn, ding in bahnen:
+            q = np.array(fill_in(bahn, 3.0))
+            glieder = arm.links(q)
+            gehalten = [] if ding is None else [_bewegt(glieder[-1] @ arm.grasp, ding)]
+            fein += [_bewegt(glieder[i - 1], p) for i, p in self.fein.items()] + gehalten
+            huelle += [_bewegt(glieder[i - 1], p) for i, p in self.grob.items()] + gehalten
+        zellen, drin = zip(*(karte.zellen(np.vstack(p)) for p in (fein, huelle)))
+        if not all(drin):
+            return None
+        huelle, nah = karte.raum(zellen[1], 0.0), karte.raum(zellen[0], LUFT_UNGESEHEN, ueber_eck=False)
+        return karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, karte.raum(zellen[1], karten.ZELLE) & ~nah
+
+    def fuer_moveit(self, karte, bahnen, dazu=None):
+        """Die Karte, wie MoveIt sie für diese Bahnen bekommt: Wo nur seine Hülle in Ungesehenes ragt, ist sie frei.
+
+        Ob der wirkliche Arm dort wegbleibt, prüft jede Fahrt weiter mit der Karte selbst. bahnen: wie bei raum. dazu: weitere
+        Zellen, für die das gilt.
+        """
+        masken = self.raum(karte, bahnen)
+        nur_huelle = np.zeros(karte.form, bool) if masken is None else masken[2]
+        if dazu is not None:
+            nur_huelle = nur_huelle | dazu
+        return karte.kopie(karte.gesperrt() & ~(nur_huelle & (karte.zustand == karten.UNBEKANNT)))
+
     def blind_zurueck(self, scene, q):
         """Käme der Arm neben der Schulter durch Raum, in den niemand sah, wenn er in q stillhält und der Roboter zurückfährt?"""
         raum = flaeche.nie_gesehen(scene)
@@ -497,20 +533,9 @@ class Wege:
         """
         arm, vor = self.umsicht.world.arm, erreichbar.HERAN + 1
         ding = held_surface(self.ziel, g.position[2] - self.scene.table_top_z, 0.008, np.radians(g.pitch_deg))
-        fein, huelle = [], []
-        for bahn, traegt in ((haltungen[:vor], False), (haltungen[vor - 1:], True)):
-            q = np.array(fill_in(bahn, 3.0))
-            glieder, griffpunkt = arm.links(q), arm.links(q)[-1] @ arm.grasp
-            gehalten = [_bewegt(griffpunkt, ding)] if traegt else []
-            fein += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.fein.items()] + gehalten
-            huelle += [_bewegt(glieder[i - 1], p) for i, p in self.umsicht.grob.items()] + gehalten
-        fein.append(self.umsicht.rueckweg(self.karte, haltungen[-1], ding))
-        fein.append(_bewegt(arm.links(haltungen[vor - 1])[-1] @ arm.grasp, ding + [0.0, 0.0, rueckt(g)]))
-        zellen, drin = zip(*(self.karte.zellen(np.vstack(p)) for p in (fein, huelle)))
-        if not all(drin):
-            return None
-        huelle, nah = self.karte.raum(zellen[1], 0.0), self.karte.raum(zellen[0], LUFT_UNGESEHEN, ueber_eck=False)
-        return self.karte.raum(zellen[0], erreichbar.LUFT) | huelle, nah, self.karte.raum(zellen[1], karten.ZELLE) & ~nah
+        dazu = (self.umsicht.rueckweg(self.karte, haltungen[-1], ding),
+                _bewegt(arm.links(haltungen[vor - 1])[-1] @ arm.grasp, ding + [0.0, 0.0, rueckt(g)]))
+        return self.umsicht.raum(self.karte, ((haltungen[:vor], None), (haltungen[vor - 1:], ding)), dazu)
 
     def moegliche(self, karte, anzahl, vergeblich=None):
         """Griffe, denen nichts Belegtes im Weg ist: [(Zahl der ungesehenen Zellen, Nummer, Griff, Winkel, ihre Maske)].
@@ -547,7 +572,7 @@ class Wege:
 def _bewegt(lagen, punkte_):
     """Punkte eines Glieds in einer Lage oder in vielen, (n, 3)."""
     lagen = np.reshape(lagen, (-1, 4, 4))
-    return (np.einsum('nij,pj->npi', lagen[:, :3, :3], punkte_) + lagen[:, None, :3, 3]).reshape(-1, 3)
+    return (punkte_ @ lagen[:, :3, :3].transpose(0, 2, 1) + lagen[:, None, :3, 3]).reshape(-1, 3)
 
 
 @dataclass
@@ -578,13 +603,13 @@ class Fund:
         return None if self.messung is None else flaeche.zum_roboter(scene, self.messung.center)
 
 
-def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: True, daneben=None):
+def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: True, daneben=None, neigung=None):
     """Sieht sich um, bis der Weg zu einem Griff bekannt ist, und misst dabei den Gegenstand bei ort (x, y).
 
     scene: mit der gemessenen Fläche, ohne Karte. fahren(q, scene): fährt den Arm dorthin, durch die Szene mit der Karte,
     True, wenn er da ist. aufnehmen(): (Lage der Kamera, Tiefenbild, Zahl der Bilder darin, Filter für die eigenen Finger).
     planen(fund): lässt MoveIt die Griffe in fund.wahl planen. Kommt nichts heraus, sucht der Arm nach anderen.
-    daneben: so weit kann ort höchstens danebenliegen, m, None: wie bei der OAK (messen.measure).
+    daneben: so weit kann ort höchstens danebenliegen, m, None: wie bei der OAK (messen.measure). neigung: siehe griffe.
 
     1. Überblick von vor der Kante auf den Raum um die gemeldete Stelle.
     2. Den Gegenstand messen, aus einem Blick, in dem er ganz zu sehen ist, möglichst aus der Nähe.
@@ -667,7 +692,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 hier = float(messfehler(ziel, lage[:3, 3])[0])
                 if hier < fehler:                                   # der genaueste Blick auf ihn zählt
                     out.messung, out.ziel, fehler, genau = messung, ziel, hier, hier <= GENAU
-                    wege, abgelehnt = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben)), Counter()
+                    wege, abgelehnt = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben, neigung)), Counter()
             elif out.messung is None and math.dist(messung.details['gesehen'], stelle) > UNGEFAEHR[0]:
                 stelle = messung.details['gesehen']                 # halb gesehen sagt immerhin, wo er ungefähr steht
         if out.messung is None:
@@ -678,7 +703,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
         # Nach einem neuen Blick kennt der Arm mehr freien Raum. Was MoveIt einmal ablehnte, geht jetzt vielleicht.
         frei, wege.ohne = karte.ohne(out.ziel), {n for n, oft in abgelehnt.items() if oft > 1}
         while True:
-            wahl = wege.moegliche(frei, GRIFFE, vergeblich)
+            wahl = _wie_gewuenscht(wege.moegliche(frei, GRIFFE, vergeblich), None if out.blicke > MIT_NEIGUNG else neigung)
             bekannt = [w for w in wahl if not w[0]] if genau else []
             if not bekannt:
                 break
@@ -707,14 +732,22 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     return out
 
 
+def _wie_gewuenscht(wahl, neigung):
+    """Von diesen möglichen Griffen nur die mit der gewünschten Neigung, falls es welche gibt."""
+    return [w for w in wahl if w[2].pitch_deg == neigung] or wahl
+
+
 def rueckt(g):
     """So weit schiebt dieser Griff den Gegenstand beim Schließen höchstens von sich weg, m."""
     return RUECKT if g.width is not None and g.width - g.side > SCHRAEG else 0.0
 
 
-def griffe(messung, art, oben):
-    """Griffe für den gemessenen Gegenstand, der beste zuerst, jeder erst hoch, dann niedrig angehoben (HEBEN)."""
+def griffe(messung, art, oben, neigung=None):
+    """Griffe für den gemessenen Gegenstand, der beste zuerst, jeder erst hoch, dann niedrig angehoben (HEBEN).
+
+    neigung: So weit soll der Greifer am liebsten nach unten zeigen, Grad. None: am liebsten waagrecht.
+    """
     hoch, ort = oben + griff.grip_height(messung.height), messung.center[:2]
     je_hoehe = [griff.box_candidates(ort, hoch, messung.yaw, messung.width, messung.length, heben) if art == 'schachtel'
                 else griff.candidates(ort, hoch, heben) for heben in HEBEN]
-    return [g for paar in zip(*je_hoehe) for g in paar]
+    return sorted((g for paar in zip(*je_hoehe) for g in paar), key=lambda g: neigung is not None and g.pitch_deg != neigung)

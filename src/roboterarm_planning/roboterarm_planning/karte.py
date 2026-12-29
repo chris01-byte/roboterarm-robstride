@@ -65,9 +65,11 @@ class Karte:
         self.zustand[KANTE:, :, :OBEN] = FREI                       # in der Platte: Darum kümmert sich der Tisch in der Szene
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
         self.bilder = 0
+        self.platte = np.zeros(self.form[:2], bool)                 # Säulen, in denen die Platte zu sehen war und nichts darauf steht
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
         self.boden = tisch.center[2] - tisch.size[2] / 2            # m, Höhe des Bodens, auf dem der Roboter steht
         self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
+        self._raster = {}                                           # siehe distance
         self.vor = 0.0                                              # m, so weit ragt Gesperrtes nach vorn aus ihr heraus, siehe dicker
 
     # ---- Bilder eintragen --------------------------------------------------------------------------------------------
@@ -118,6 +120,7 @@ class Karte:
         unten = slice(OBEN, OBEN + round(NIEDRIG / ZELLE))
         daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)), iterations=round(0.01 / ZELLE))
         frei[:, :, unten] |= (platte & ~daneben)[:, :, None]
+        self.platte = (self.platte | platte) & ~treffer[:, :, OBEN:].any(axis=2)
         entfernung[:, :, unten] = np.minimum(entfernung[:, :, unten], platte_weit[:, :, None])
         naeher = entfernung < SCHARF * self.abstand
         # Das Rauschen aus der Ferne legt Treffer bis 1 cm vor eine Fläche. Aus der Nähe zählt nur, was dort zu sehen ist.
@@ -131,6 +134,11 @@ class Karte:
         self.zustand[KANTE:, :, :OBEN] = FREI
         self.bilder += 1
         self._inseln()
+
+    @staticmethod
+    def platte_bis(kamera, bilder):
+        """Bis zu dieser Entfernung, m, ist die Platte von einem dünnen Brett darauf zu unterscheiden, siehe _treffer."""
+        return 0.2 * math.sqrt(PLATTE * math.sqrt(min(bilder, MITTELN)) / (3.0 * max(kamera.noise_02, 1e-9)))
 
     @staticmethod
     def _streuung(kamera, weit, bilder):
@@ -262,7 +270,7 @@ class Karte:
     def verschoben(self, weg):
         """Dieselbe Karte, nachdem der Roboter um weg (m) gerade zurückgefahren ist: Sie bleibt an der Fläche stehen."""
         neu = self.kopie(self.gesperrt())
-        neu.ursprung, neu._mitten = self.ursprung + [weg, 0.0, 0.0], None
+        neu.ursprung, neu._mitten, neu._raster = self.ursprung + [weg, 0.0, 0.0], None, {}
         return neu
 
     def zellen(self, punkte):
@@ -331,19 +339,52 @@ class Karte:
             self._weg = np.where(sperre, 0.0, np.maximum(weg - ZELLE / 2, 1e-6)).astype(np.float32)
         return self._weg
 
-    def distance(self, punkte):
-        """Abstand von Punkten zum nächsten Gesperrten, m, 0 darin. Neben und über der Karte ist alles gesperrt."""
-        p = self.lokal(punkte)
-        zelle, hier, davor = self.nummern(p), self._zustaendig(p), -VORN - p[:, 0]
-        drin = hier & np.all((zelle >= 0) & (zelle < self.form), axis=1)
-        weg = np.where(hier, 0.0, np.where(davor >= 0.0, davor, AUSSEN))    # vor ihr so weit bis zu ihr, unter ihr gilt die Fläche
-        weg[p[:, 2] < -UNTEN] = AUSSEN
-        weg[drin] = self._entfernung()[tuple(zelle[drin].T)]
-        nah = (davor >= 0.0) & (davor < 0.10) & (p[:, 2] >= -UNTEN)
-        if nah.any():                                               # knapp davor zählt, was gleich dahinter gesperrt ist
-            q = np.clip(zelle[nah], 0, np.array(self.form) - 1)
-            weg[nah] = np.hypot(davor[nah], self._entfernung()[tuple(q.T)])
+    def distance(self, punkte, name=None):
+        """Abstand von Punkten zum nächsten Gesperrten, m, 0 darin. Neben und über der Karte ist alles gesperrt.
+
+        name: Unter diesem Namen kommen dieselben Punkte wieder, nach jedem Bild. Dann merkt sie sich, wo sie liegen.
+        """
+        wo = self._raster.get(name)
+        if wo is None:
+            p = self.lokal(punkte)
+            zelle, hier, davor = self.nummern(p), self._zustaendig(p), -VORN - p[:, 0]
+            drin = np.flatnonzero(hier & np.all((zelle >= 0) & (zelle < self.form), axis=1))
+            fest = np.where(hier, 0.0, np.where(davor >= 0.0, davor, AUSSEN))       # vor ihr so weit bis zu ihr, unter ihr gilt die Fläche
+            fest[p[:, 2] < -UNTEN] = AUSSEN
+            nah = np.flatnonzero((davor >= 0.0) & (davor < 0.10) & (p[:, 2] >= -UNTEN))
+            wo = (fest, drin, np.ravel_multi_index(zelle[drin].T, self.form), nah,
+                  np.ravel_multi_index(np.clip(zelle[nah], 0, np.array(self.form) - 1).T, self.form), davor[nah])
+            if name is not None:
+                self._raster[name] = wo
+        fest, drin, zelle, nah, dahinter, davor = wo
+        weg, entfernung = fest.copy(), self._entfernung().ravel()
+        weg[drin] = entfernung[zelle]
+        weg[nah] = np.hypot(davor, entfernung[dahinter])            # knapp davor zählt, was gleich dahinter gesperrt ist
         return weg
+
+    def kennt(self, name):
+        """Hat sie sich unter diesem Namen schon Punkte gemerkt? Dann braucht distance sie nicht noch einmal."""
+        return name in self._raster
+
+    def sperre(self, ueber_eck=False):
+        """Funktion, die schnell sagt, welche Punkte (..., 3) in gesperrten Zellen liegen oder in einer, die mit einer Seite daran stößt.
+
+        Das ist genau die Grenze, die auch die Prüfung jeder Bahn zieht (ablauf.Looker.air). ueber_eck: auch in denen, die nur
+        mit einer Kante oder Ecke anstoßen.
+        """
+        zu = np.pad(self.gesperrt(), 1, constant_values=True)       # neben, über und hinter ihr hat niemand hingesehen,
+        zu[0], zu[:, :, 0], zu[KANTE + 1:, :, :OBEN + 1] = False, False, False      # vor ihr kam der Roboter her, unter ihr gilt die Fläche
+        zu = np.pad(zu, ((1, 0), (0, 0), (0, 0)))
+        zu = ndimage.binary_dilation(zu, ndimage.generate_binary_structure(3, 3 if ueber_eck else 1))
+        zu[0], zu[:, :, 0], zu[KANTE + 2:, :, :OBEN + 1] = False, False, False
+        flach, form, ursprung, dreh = zu.ravel(), np.array(zu.shape), self.ursprung, self.dreh
+        ecke = self.ecke - [2 * ZELLE, ZELLE, ZELLE]
+
+        def gesperrt(punkte):
+            zelle = np.floor(((punkte - ursprung) @ dreh - ecke) / ZELLE).astype(np.int64)
+            np.clip(zelle, 0, form - 1, out=zelle)
+            return flach[(zelle[..., 0] * form[1] + zelle[..., 1]) * form[2] + zelle[..., 2]]
+        return gesperrt
 
     def contains(self, punkte, margin=0.0):
         return self.distance(punkte) <= margin

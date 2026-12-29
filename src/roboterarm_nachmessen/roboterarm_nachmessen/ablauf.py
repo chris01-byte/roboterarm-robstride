@@ -18,7 +18,7 @@ from roboterarm_planning import aufrecht, erreichbar, flaeche, gewicht, griff, g
 from roboterarm_planning.planer import SAME_POINT, planned
 from roboterarm_planning.pruefung import along, check_path, clearances, nearest
 
-from . import blick, messen, umsehen
+from . import blick, messen, platz, umsehen
 
 JOINTS = blick.JOINTS
 FIRST_LOOK, SECOND_LOOK, unknown_volume = blick.FIRST_LOOK, blick.SECOND_LOOK, blick.unknown_volume
@@ -77,11 +77,11 @@ class Looker:
         if weg:
             self.planer.remove(weg)
 
-    def umsehen(self, hint, kind, lift=None, hint_error=None):
+    def umsehen(self, hint, kind, lift=None, hint_error=None, pitch=None):
         """Look around until a grasp of the object at hint (x, y) is planned over ground the camera has seen: umsehen.Fund.
 
         lift: how far the arm lifts the object at first, for example to weigh it, m. None: as far as it holds it afterwards.
-        hint_error: how far off hint can be at most, m, if that is known, see messen.measure.
+        hint_error: how far off hint can be at most, m, if that is known, see messen.measure. pitch: see umsehen.griffe.
         The planned steps are in found.plan (griffablauf.Outcome), from the way to the pre-grasp on, for run(). Nothing of them is
         driven yet. The scene then holds the map of what the camera saw. The object itself is not part of it but stands
         there as body ziel. Without a grasp found.grund says why, and found.meldung what to tell the person.
@@ -119,7 +119,7 @@ class Looker:
             out.steps[0] = 'Vorgriff', free[0]
             found.halten = out.grasp.hold or out.grasp.lift
             return out
-        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error)
+        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error, pitch)
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
         return found
 
@@ -140,29 +140,67 @@ class Looker:
         """Take the held object to joint angles q and keep it upright all the way (aufrecht.py): (done, text).
 
         ding: aufrecht.Ding, attached: its surface as in check_path. margin and seen_only: as in plan(). The path is found without
-        MoveIt, so MoveIt has to agree to every pose of it, besides our own check.
+        MoveIt, so MoveIt has to agree to every pose of it, besides our own check. With a map only the real arm has to stay out of
+        what nobody saw. MoveIt's bodies are up to 3 cm larger, for it that is free (umsehen.Umsicht.fuer_moveit).
         """
-        start, scene = np.asarray(self.planer.start(self.joints), float), self.world.scene
+        start, scene, haut = np.asarray(self.planer.start(self.joints), float), self.world.scene, attached[0][2]
         if not np.all(np.isfinite(start)):
             return False, 'der Arm meldet keine Winkel'
         self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
-        moveit = None if self.moveit_map is None else replace(scene, obstacles=tuple(
-            self.moveit_map if b.name == karte.Karte.name else b for b in scene.obstacles))
-        raum = aufrecht.Raum(self.world, scene, ding, attached[0][2], self.huelle, moveit, max(aufrecht.LUFT, margin + 0.002))
+        mapped = next((b for b in scene.obstacles if b.name == karte.Karte.name), None)
+        raum = aufrecht.Raum(self.world, scene, ding, haut, self.huelle, mapped and mapped.nur_belegtes(), max(aufrecht.LUFT, margin + 0.002))
         suche, grund = aufrecht.Wegsuche(raum), 'kein Weg, auf dem der Gegenstand senkrecht bleibt'
         for _ in range(tries):
             weg = suche.suchen(start, q)
             if weg is None:
                 break
-            result = planned(weg)
-            near = self.near(result, attached=attached, margin=margin)
-            if near is not None and not (seen_only and result.clear and all(result.clear)):
-                grund = f'{near[0]} käme bis auf {near[2] * 1000:.0f} mm an {near[1]}'
-                continue
-            grund = self.planer.in_the_way(weg)
-            if not grund:
+            if mapped is not None:
+                self._umsicht_bereit()
+                self.use(scene, self.umsicht.fuer_moveit(mapped, ((weg, haut),)))
+            result, grund = self.check(weg, attached, margin, seen_only)
+            if result is not None:
                 return self.run(result, attached=attached)
         return False, grund
+
+    def check(self, weg, attached=(), margin=ABSTAND, seen_only=False):
+        """Is a path found without MoveIt, (n, 6), good enough to drive? (Result, '') for run(), or (None, why not)."""
+        result = planned(weg)
+        near = self.near(result, attached=attached, margin=margin)
+        if near is not None and not (seen_only and result.clear and all(result.clear)):
+            return None, f'{near[0]} käme bis auf {near[2] * 1000:.0f} mm an {near[1]}'
+        text = self.planer.in_the_way(weg)
+        return (None, text) if text else (result, '')
+
+    def platz_suchen(self, ding, attached, wunsch=None, umkreis=platz.UMKREIS, margin=ABSTAND, plan=lambda found: True):
+        """Look around with the held object in hand until a place to put it down is known: platz.Platz.
+
+        The scene is the one with the surface measured now. wunsch: (x, y) where it shall stand, umkreis: how far beside that will do,
+        m. Every look is taken with the object upright, and the arm goes only where the camera saw free space. Afterwards the scene
+        holds the map of what it saw. Platz.stelle says where, Platz.bahn is the checked path over the place, for run(). plan(found):
+        plans the rest before anything moves over the surface. If it returns False, the arm goes on looking.
+        """
+        self._umsicht_bereit()
+        scene = self.ohne_karte()
+        self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
+        # What was seen from here before still holds, if the robot has not moved: The arm may stand over the surface.
+        alt = next((b for b in self.tables if b.name == karte.Karte.name), None)
+        suche = platz.Suche(self.umsicht, scene, ding, attached[0][2], self.planer.start(self.joints), self.huelle, alt)
+
+        log = self.node.get_logger()
+
+        def drive(q, mapped):
+            self.use(mapped)
+            done, text = self.aufrecht(q, ding, attached, margin, seen_only=True, tries=1)
+            log.info(f'Blick: {text}')
+            return done
+
+        def good(found):
+            self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
+            found.bahn, text = self.check(found.weg, attached, margin, seen_only=True)
+            if text:
+                log.info(f'Weg über den Platz abgelehnt: {text}')
+            return found.bahn is not None and plan(found)
+        return suche.suchen(drive, self.pictures, wunsch, umkreis, good, log.info)
 
     def tragen_am_tisch(self, attached, margin=ABSTAND, ding=None):
         """Take the held object to „Tragen am Tisch“ if there is room and the robot can drive back from there: (done, text).

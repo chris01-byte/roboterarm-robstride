@@ -1,4 +1,4 @@
-"""Was der Arm tut, wenn er einen Auftrag hat: holen und eine Haltung einnehmen (contracts/auftrag.md). Braucht ROS.
+"""Was der Arm tut, wenn er einen Auftrag hat: holen, abstellen, eine Haltung einnehmen (contracts/auftrag.md). Braucht ROS.
 
 Der Ablauf steht hier einmal, für den Roboter (arm.py) und für die Prüfungen. Jede Fahrt ist vorher geplant und geprüft
 (roboterarm_nachmessen.ablauf). Nichts hier gibt den Arm oder den Greifer frei, das tut nur eine Person.
@@ -15,7 +15,8 @@ import rclpy
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from roboterarm_nachmessen.ablauf import ABSTAND
-from roboterarm_planning import aufrecht, flaeche, gewicht, griffablauf, griffmeldung
+from roboterarm_nachmessen.platz import UMKREIS
+from roboterarm_planning import aufrecht, flaeche, gewicht, griffablauf, griffmeldung, karte, szene
 from roboterarm_planning.flaeche_lesen import Flaechenleser
 from roboterarm_planning.planer import Abgebrochen
 from roboterarm_planning.pruefung import held_surface
@@ -23,15 +24,19 @@ from roboterarm_robstride import joints
 from std_msgs.msg import String
 
 from . import ausgang, greifer
-from .ausgang import HALTUNG, HOLEN, STEHEN, UEBERALL, ZURUECK, Ausgang
+from .ausgang import ABSTELLEN, HALTUNG, HOLEN, STEHEN, UEBERALL, ZURUECK, Ausgang
 
 FORMEN = 'dose', 'becher', 'schachtel'
 KRAFT = 20.0                    # N je Finger
+# Grad: So weit zeigt der Greifer beim Holen am liebsten nach unten. Beim Abstellen sieht die Kamera dann schräg an dem Gegenstand
+# vorbei auf die Fläche: 2 bis 4 statt 5 bis 7 Blicke für eine Dose, und er reicht bis auf Tische von 0,55 m hinunter (29.12.2026).
+NEIGUNG = 20
 HEBEN = 0.03                    # m, so hoch hebt er zuerst, um zu wiegen
 SPIEL = 0.020                   # m, so viel weiter als der Gegenstand öffnet der Greifer vor dem Zustellen
 ANDERS = 0.010                  # m: Schließt der Greifer so viel weiter oder enger als gemessen, hat er etwas anderes
 HOEHE_ANDERS = 0.07             # m: Misst der Roboter die Fläche so viel höher oder tiefer als gemeldet, ist es eine andere
 NAH = 0.47                      # m von der Schulter zur Kante: Näher kommt der Arm mit Gegenstand nicht in die Fahrhaltung (contracts/gelenke.md)
+NOCH_DA = 0.010, math.radians(0.7)      # m, rad: So wenig hat sich die Fläche verschoben, dann steht der Roboter noch dort
 GEDULD_S = 15.0                 # so lange wartet er auf eine brauchbare Messung, etwa bis jemand neben dem Roboter weggeht
 STEHT_DA = math.radians(3.0)    # so genau steht er in einer Haltung
 VERSUCHE = 3                    # so oft sucht MoveIt einen Weg zurück in die Ruhe
@@ -88,6 +93,7 @@ class Arbeit:
         self.kennt_umgebung = False                             # erst wenn er einmal gemessen hat, was vor ihm steht
         self._abgleich = False                                  # nach einem Abbruch: MoveIt weiß vielleicht noch etwas Falsches
         self._griff = self._halten = self._ziel = None          # der letzte Griff, wohin er zum Stillhalten hebt, und was dort steht
+        self._danach = None                                     # wie er absetzt, siehe _absetzen_planen
         self._tf = None
 
     def vorbereiten(self):
@@ -161,7 +167,7 @@ class Arbeit:
         verlor = self.greifer.verloren                          # ein alter Verlust zählt nicht noch einmal
         self.planer.abbruch = lambda: abbruch() or self.gehalten is not None and self.greifer.verloren and not verlor
         try:
-            ende = {HOLEN: self.holen, HALTUNG: self.haltung}[art](ziel)
+            ende = {HOLEN: self.holen, ABSTELLEN: self.abstellen, HALTUNG: self.haltung}[art](ziel)
         except Ende as grund:
             ende = self._aufraeumen(grund)
         except Abgebrochen:
@@ -295,9 +301,11 @@ class Arbeit:
         return Ende(ausgang.EINGENOMMEN)
 
     def _in_fahrhaltung(self):
-        """Mit dem Gegenstand, nachdem der Roboter gerade zurückgefahren ist."""
+        """Mit dem Gegenstand, nachdem der Roboter gerade zurückgefahren ist. Zum Abstellen steht er weit genug weg, dann geht es auch dort."""
         g = self.gehalten
         scene = self.messen(platz=False).in_szene(self.ausgangsszene)
+        if self._steht_noch(scene) and self._gleich_hier():
+            return
         if scene.table_front_x < NAH:                           # noch am Tisch: höchstens so, dass er wegfahren darf
             if self.wo != AM_TISCH:
                 self._an_den_tisch()
@@ -306,9 +314,32 @@ class Arbeit:
         if not geht:
             self.log.warning(f'in die Fahrhaltung: {text}')
             raise Ende(ausgang.KEIN_WEG)
+        self._da()
+
+    def _da(self):
+        """In der Fahrhaltung angekommen."""
         self.looker.spin(1.0)
-        self._nachstellen(aufrecht.fahrhaltung(g.ding.neigung), self.looker.stand().winkel)
+        self._nachstellen(aufrecht.fahrhaltung(self.gehalten.ding.neigung), self.looker.stand().winkel)
         self.wo = IN_FAHRHALTUNG
+
+    def _steht_noch(self, scene):
+        """Steht der Roboter noch dort, wo der Arm sich umgesehen hat? Dann gilt die Karte noch."""
+        alt = self.world.scene
+        if not any(b.name == karte.Karte.name for b in alt.obstacles):
+            return False
+        tisch, jetzt = (next(b for b in s.obstacles if b.name == 'tisch') for s in (alt, scene))
+        return (abs(alt.table_front_x - scene.table_front_x) < NOCH_DA[0] and abs(alt.table_top_z - scene.table_top_z) < NOCH_DA[0]
+                and abs(tisch.yaw - jetzt.yaw) < NOCH_DA[1])
+
+    def _gleich_hier(self):
+        """Vor der Fläche direkt in die Fahrhaltung, durch alles, was der Arm frei gesehen hat. True, wenn dort Platz ist."""
+        g = self.gehalten
+        geht, text = self.looker.aufrecht(aufrecht.fahrhaltung(g.ding.neigung), g.ding, g.traegt, g.luft, seen_only=True)
+        if geht:
+            self._da()
+        else:
+            self.log.info(f'nicht gleich hier in die Fahrhaltung: {text}')
+        return geht
 
     def _an_den_tisch(self):
         """Den Gegenstand so halten, dass der Roboter gerade wegfahren kann: „Tragen am Tisch“ oder still über der Fläche."""
@@ -345,9 +376,7 @@ class Arbeit:
         ort = self.im_roboter(ziel.ort)
         self.schritt('messen', 'Der Roboter misst die Fläche.')
         kante = self.messen()
-        if ort[2] > 0.0 and abs(ort[2] - kante.hoehe) > HOEHE_ANDERS:
-            raise Ende(ausgang.KEINE_FLAECHE, f'Die Fläche vor dem Roboter ist {kante.hoehe:.2f} m hoch, gemeldet waren '
-                                              f'{ort[2]:.2f} m.'.replace('.', ',', 2))
+        self._richtige_flaeche(ort, kante)
         scene = kante.in_szene(self.ausgangsszene)
         self.looker.use(scene)
         self.kennt_umgebung = True
@@ -362,7 +391,7 @@ class Arbeit:
         self.schritt('umsehen', 'Der Arm sieht sich um.')
         self.wo = UNTERWEGS
         try:
-            fund = self.looker.umsehen(ort, ziel.form, HEBEN, ziel.ungenau if ziel.ungenau > 0.0 else None)
+            fund = self.looker.umsehen(ort, ziel.form, HEBEN, ziel.ungenau if ziel.ungenau > 0.0 else None, NEIGUNG)
         except flaeche.Unbrauchbar as grund:
             raise Ende(ausgang.KEINE_FLAECHE, str(grund)) from grund
         self.beobachter('umgesehen', fund=fund)
@@ -406,7 +435,8 @@ class Arbeit:
             raise Ende(griffmeldung.LEER)
         if wie != greifer.GEGRIFFEN:
             raise Ende(ausgang.STOERUNG, 'Der Greifer klemmt oder antwortet nicht. Bitte nachsehen.')
-        unten, neigung = g.position[2] - self.world.scene.table_top_z, math.radians(g.pitch_deg)
+        # So hoch über seinem Boden sitzt der Greifpunkt. Die Handkamera hat die Fläche genauer gemessen als der Roboter.
+        unten, neigung = g.position[2] - (fund.messung.table_z or self.world.scene.table_top_z), math.radians(g.pitch_deg)
         self.gehalten = Gehalten(ziel.gegenstand, ziel.form, steht, aufrecht.Ding.aus(steht, unten, neigung),
                                  held_surface(steht, unten, pitch=neigung), offen, tuple(schritte['Anfahrt'].end))
         self.wo = HAELT
@@ -466,6 +496,110 @@ class Arbeit:
         self.gehalten, self.wo = None, AM_DING
         self.looker.spin(0.5)
         self.beobachter('losgelassen')
+
+
+    # ---- abstellen ---------------------------------------------------------------------------------------------------
+
+    def abstellen(self, ziel):
+        self.bereit()
+        g = self.gehalten
+        if g is None:
+            raise Ende(ausgang.HAND_VOLL if self.greifer.haelt else ausgang.HAND_LEER)
+        ort = self.im_roboter(ziel.ort) if ziel.ort.header.frame_id else None
+        self.schritt('messen', 'Der Roboter misst die Fläche.')
+        kante = self.messen()
+        if ort is not None:
+            self._richtige_flaeche(ort, kante)
+        scene = kante.in_szene(self.ausgangsszene)
+        if not self._steht_noch(scene):
+            self.looker.use(scene)
+        self.kennt_umgebung = True
+        self.schritt('umsehen', 'Der Arm sucht einen freien Platz.')
+        self.wo = HAELT
+        wunsch = None if ort is None else flaeche.zum_arm(scene, ort)[:2]
+        umkreis = ziel.umkreis if ziel.umkreis > 0.0 else UMKREIS
+        try:
+            platz = self.looker.platz_suchen(g.ding, g.traegt, wunsch, umkreis, g.luft, self._absetzen_planen)
+        except flaeche.Unbrauchbar as grund:
+            self._zurueck_in_fahrhaltung()
+            raise Ende(ausgang.KEINE_FLAECHE, str(grund)) from grund
+        self.beobachter('platz', platz=platz)
+        if platz.stelle is None:
+            self.log.info(f'kein Platz: {platz.grund}')
+        if platz.stelle is None or not self._ueber_den_platz(platz):
+            self._zurueck_in_fahrhaltung()
+            raise Ende(ausgang.KEIN_PLATZ if platz.erreichbar or ort is None else griffmeldung.NICHT_ERREICHBAR, ort=ort)
+        return self._absetzen(platz)
+
+    def _zurueck_in_fahrhaltung(self):
+        """Er behält, was er hat. Wo der Roboter zum Abstellen steht, ist dafür Platz."""
+        if not self._gleich_hier():
+            self.log.warning('der Arm bleibt mit dem Gegenstand, wo er ist')
+
+    def _richtige_flaeche(self, ort, kante):
+        """Endet, wenn die gemessene Fläche nicht die gemeinte ist."""
+        if ort[2] > 0.0 and abs(ort[2] - kante.hoehe) > HOEHE_ANDERS:
+            raise Ende(ausgang.KEINE_FLAECHE, f'Die Fläche vor dem Roboter ist {kante.hoehe:.2f} m hoch, gemeldet waren '
+                                              f'{ort[2]:.2f} m.'.replace('.', ',', 2))
+
+    def _absetzen_planen(self, platz):
+        """Hinunter und die leere Hand zurück, geplant, bevor sich etwas über die Fläche bewegt. False: Es geht dort nicht.
+
+        Die Höhe der Platte kommt von der Handkamera. Der Roboter misst sie auf wenige mm.
+        """
+        g, stelle, oben = self.gehalten, platz.stelle, self.world.scene.table_top_z
+        hoehe = platz.hoehe if platz.hoehe is not None else oben
+        tiefer, d = np.array([0.0, 0.0, hoehe - oben]), g.ding
+        griff_ = replace(stelle.griff, position=tuple(stelle.griff.position + tiefer), pre=tuple(stelle.griff.pre + tiefer))
+        steht = szene.Cylinder('ziel', (*stelle.ort, hoehe + 0.001 + d.hoehe / 2), d.radius, d.hoehe - 0.002)
+        teile, text = griffablauf.plan_put_down(self.planer, 'ziel', griff_, stelle.darueber, steht, g.koerper, g.im_griff)
+        if teile is None:
+            self.log.info(f'absetzen: {text}')
+            return False
+        self._danach = griff_, steht, *teile
+        return True
+
+    def _ueber_den_platz(self, platz):
+        """Senkrecht bis über den Platz, durch den Raum, den er gesehen hat. False: Es ging nicht, er steht noch davor."""
+        g, looker = self.gehalten, self.looker
+        self.schritt('hinfahren', 'Der Arm fährt über den Platz.')
+        start = self.planer.start(looker.joints)
+        if np.abs(np.subtract(start, platz.weg[0])).max() > 0.01:       # der Weg beginnt an einem früheren Blick
+            hier = self.world.scene, looker.moveit_map
+            geht, text = looker.aufrecht(platz.weg[0], g.ding, g.traegt, g.luft, seen_only=True)
+            looker.use(*hier)
+            if not geht:
+                self.log.warning(f'zum Anfang des Wegs über den Platz: {text}')
+                return False
+        geht, text = looker.run(platz.bahn, attached=g.traegt)
+        if not geht:
+            self.log.warning(f'über den Platz: {text}')
+        return bool(geht)
+
+    def _absetzen(self, platz):
+        looker, g, (griff_, steht, hinunter, zurueck) = self.looker, self.gehalten, self._danach
+        looker.spin(1.0)
+        self._nachstellen(platz.stelle.darueber, looker.stand().winkel)     # genau darüber, auch mit Last
+        looker.spin(0.5)
+        self.schritt('absetzen', 'Der Arm stellt den Gegenstand ab.')
+        if not looker.arbeitet():
+            raise Ende(ausgang.STOERUNG, 'Der Wächter des Arms antwortet nicht.')
+        self.fahre(hinunter, 'absetzen', skip={('ziel_gehalten', 'tisch')}, attached=g.traegt)
+        looker.spin(1.0)
+        self.beobachter('steht', ort=platz.stelle.ort)
+        self._griff, self._ziel = griff_, steht
+        self._loslassen()
+        self.planer.allow('ziel', 'arm_link6', True)
+        self.fahre(zurueck, 'die Hand zurückziehen', extra=[steht], skip={('arm_link6', 'ziel')})
+        self.planer.allow('ziel', 'arm_link6', False)
+        self.planer.allow('ziel', 'tisch', False)
+        self.wo = UNTERWEGS
+        ort = flaeche.zum_roboter(self.world.scene, (*platz.stelle.ort, platz.hoehe or self.world.scene.table_top_z))
+        try:
+            self.in_ruhe()
+        except Ende as grund:                                   # abgestellt ist er trotzdem
+            self.log.warning(f'nach dem Abstellen: {grund}')
+        return Ende(ausgang.ABGESTELLT, text=ausgang.satz(ausgang.ABGESTELLT, g.name), ort=ort)
 
 
 def aufrecht_drehung(x, y, z, w):

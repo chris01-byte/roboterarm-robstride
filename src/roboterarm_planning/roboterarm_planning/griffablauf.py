@@ -135,3 +135,27 @@ def plan_grasp(planer, name, center, grip_height, start, check=None, drive=None,
                     return out
             return out
     return out
+
+
+def plan_put_down(planer, name, g, above, standing, held, gripped_at):
+    """Plan to set down what hangs on the gripper and to take the hand away: ((Absetzen, Zurückziehen), '') or (None, why not).
+
+    g: Grasp with the place: position is the grasp point once the object stands, pre where the open hand goes back to. above: joint
+    angles over the place. standing: the object as a body, standing there. held: the body as it stood when it was gripped, at the
+    joint angles gripped_at. Nothing moves, and the object hangs on the gripper again afterwards.
+    """
+    planer.allow(name, 'tisch', True)                           # the surface may be some mm lower than the robot has measured
+    down = planer.pose(g.position, g.quaternion, start=list(above), linear=True)
+    if not down.ok:
+        planer.allow(name, 'tisch', False)
+        return None, f'nicht gerade hinunter: {down}'
+    planer.remove([name])
+    planer.add([standing])
+    planer.allow(name, 'arm_link6', True)
+    back = planer.pose(g.pre, g.quaternion, start=down.end, linear=True)
+    planer.allow(name, 'arm_link6', False)
+    planer.attach(name, body=held, at=list(gripped_at))
+    if not back.ok:
+        planer.allow(name, 'tisch', False)
+        return None, f'die Hand kommt nicht gerade zurück: {back}'
+    return (down, back), ''

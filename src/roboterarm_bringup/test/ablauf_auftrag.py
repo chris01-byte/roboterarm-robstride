@@ -7,7 +7,7 @@ Vorher in einem zweiten Fenster starten:
 
 Das Skript spielt den Roboter und eine anwesende Person: Es gibt Arm und Greifer frei, meldet die Kante der Fläche wie der L2
 des HomeMY und schickt Aufträge. Der Arm holt einen Gegenstand, der Roboter „fährt zurück“, der Arm geht in die
-Fahrhaltung. Danach Abbrüche an verschiedenen Stellen: Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den
+Fahrhaltung und stellt ihn auf einer anderen Fläche ab. Mit --abbruch: Abbrüche an verschiedenen Stellen: Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den
 nächsten Auftrag hin wieder herausfinden.
 
 Die ganze Zeit misst es mit, was wirklich geschieht: Wie schief steht der Gegenstand, hält ihn der Greifer, stößt etwas an?
@@ -27,7 +27,7 @@ from ablauf_greifen import LATCHED, bereit_machen
 from ablauf_serie import Serie, neue_stoesse
 from action_msgs.msg import GoalStatus
 from rclpy.action import ActionClient
-from roboterarm_interfaces.action import Haltung, Holen
+from roboterarm_interfaces.action import Abstellen, Haltung, Holen
 from roboterarm_interfaces.msg import Ergebnis
 from roboterarm_nachmessen import kuenstlich, umgebung
 from roboterarm_nachmessen.ablauf import Looker
@@ -37,6 +37,7 @@ from roboterarm_robstride import netz
 from std_msgs.msg import String
 
 ZURUECK = 0.68                  # m vor der Kante, so weit fährt HomeMY zurück
+ZUM_ABSTELLEN = 0.42            # m vor der Kante steht der Roboter beim Abstellen
 SCHIEF = 3.0                    # Grad, so weit darf der Gegenstand unterwegs höchstens kippen
 WEITER = {getattr(Ergebnis, n): n for n in ('WEITER', 'NOCHMAL', 'ANDERS_STEHEN', 'PERSON')}
 FAHREN = {getattr(Ergebnis, n): n for n in ('STEHEN', 'ZURUECK', 'UEBERALL')}
@@ -45,7 +46,8 @@ FAHREN = {getattr(Ergebnis, n): n for n in ('STEHEN', 'ZURUECK', 'UEBERALL')}
 class Roboter(Serie):
     def __init__(self):
         super().__init__()
-        self.klienten = {'holen': ActionClient(self, Holen, 'arm/holen'), 'haltung': ActionClient(self, Haltung, 'arm/haltung')}
+        self.klienten = {name: ActionClient(self, typ, f'arm/{name}')
+                         for name, typ in (('holen', Holen), ('abstellen', Abstellen), ('haltung', Haltung))}
         self.schritte_, self.stand, self.laeuft = [], {}, None
         self.create_subscription(String, 'arm/auftrag', lambda m: setattr(self, 'stand', json.loads(m.data)), LATCHED)
         self.sensor = Kantensensor(self)
@@ -80,7 +82,7 @@ class Roboter(Serie):
             self.sensor.werte = [self.am_tisch[0] + self.steht[0], 0.0, self.am_tisch[2] + self.steht[1]]
             self.spin(takt)
 
-    def warten(self, bis, frist=240.0):
+    def warten(self, bis, frist=600.0):
         ende = time.monotonic() + frist
         while not bis() and time.monotonic() < ende:
             rclpy.spin_once(self, timeout_sec=0.02)
@@ -168,6 +170,40 @@ def ganz(c, art, x, y, report):
     c.ok(not neu, 'nichts angestoßen', '; '.join(neu))
     eintrag.update(schief_grad=round(schief, 2), stoesse=neu)
     report['faelle'].append(eintrag)
+    return c.failed == 0
+
+
+def abstellen(c, art, hoehe, report):
+    """Zum nächsten Tisch fahren, dort abstellen, wieder wegfahren."""
+    print(f'\n{art.capitalize()}: auf eine Fläche von {hoehe:.2f} m abstellen', flush=True)
+    c.kippt, stoesse, eintrag = [], list(c.stoesse), {'fall': f'abstellen {art}', 'hoehe': hoehe}
+    c.fahren(1.20, tempo=0.5)
+    c.fahren(1.20, hoehe, tempo=0.5)
+    c.fahren(ZUM_ABSTELLEN, hoehe)
+    beginn = c.jetzt()
+    status, e = c.auftrag('abstellen', Abstellen.Goal())
+    eintrag.update(abstellen_s=round(c.jetzt() - beginn, 1), schritte=c.dauern())
+    c.ok(status == GoalStatus.STATUS_SUCCEEDED and e.grund == 'abgestellt' and e.fahren == Ergebnis.UEBERALL and not e.in_der_hand,
+         f'{art} abgestellt', f'{eintrag["abstellen_s"]} s, Schritte in s: {eintrag["schritte"]}')
+    schief = max(c.kippt, default=0.0)
+    c.ok(schief < SCHIEF, 'der Gegenstand blieb senkrecht', f'höchstens {schief:.1f} Grad')
+    c.spin(0.5)
+    ding, oben = c.objects.get('ziel'), c.scene.table_top_z + c.steht[1]
+    kante = c.scene.table_front_x + c.steht[0]
+    if ding is not None:
+        gemeldet = flaeche.zum_arm(c.scene, (e.ort.point.x, e.ort.point.y, e.ort.point.z))
+        daneben = math.dist(ding[2:4], gemeldet[:2])
+        c.ok(c.gripper_truth.get('zustaende', {}).get('ziel') == 'steht' and abs(ding[5] - oben) < 0.003, 'er steht auf der Fläche',
+             f'{(ding[2] - kante) * 100:.0f} cm hinter der Kante, {(ding[5] - oben) * 1000:.1f} mm darüber')
+        c.ok(e.ort.header.frame_id == flaeche.RAHMEN and daneben < 0.015, 'dort, wo der Arm sagt', f'{daneben * 1000:.0f} mm daneben')
+        eintrag.update(hinter_der_kante_cm=round((ding[2] - kante) * 100, 1), daneben_mm=round(daneben * 1000, 1))
+    ruhe = float(np.degrees(np.abs(np.array(c.truth))).max())
+    c.ok(ruhe < 2.0, 'der Arm hängt wieder', f'{ruhe:.1f} Grad')
+    c.fahren(ZURUECK, hoehe)
+    neu = neue_stoesse(stoesse, c.stoesse)
+    c.ok(not neu, 'nichts angestoßen', '; '.join(neu))
+    eintrag.update(schief_grad=round(schief, 2), stoesse=neu)
+    report['faelle'].append(eintrag)
 
 
 def abbruch(c, art, x, y, wann, report):
@@ -215,6 +251,8 @@ def main():
     parser = argparse.ArgumentParser(description='Aufträge an den Arm (D5) in der Simulation')
     parser.add_argument('ergebnis', nargs='?', help='Datei für die Messwerte, JSON')
     parser.add_argument('--arten', type=lambda t: t.split(','), default=['dose'])
+    parser.add_argument('--hoehen', type=lambda t: [float(v) for v in t.split(',')], default=[0.80],
+                        help='so hoch ist die Fläche, auf die er jeweils abstellt, m')
     parser.add_argument('--abbruch', help='statt eines ganzen Auftrags: Schritt und Sekunden danach, zum Beispiel tragen:2.5')
     args = parser.parse_args()
     netz.nur_dieser_rechner()
@@ -235,7 +273,11 @@ def main():
         schritt, sekunden = args.abbruch.split(':')
         abbruch(c, args.arten[0], *ort, (f'{sekunden} s nach „{schritt}“', nach(schritt, float(sekunden))), report)
     else:
-        ganz(c, args.arten[0], *ort, report)                    # abstellen kommt noch, bis dahin nur einer
+        for art, hoehe in zip(args.arten, args.hoehen):
+            c.fahren(c.am_tisch[0], tempo=1.0)
+            if not ganz(c, art, *ort, report):
+                break
+            abstellen(c, art, hoehe, report)
     report['bestanden'] = c.failed == 0
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
     if args.ergebnis:
