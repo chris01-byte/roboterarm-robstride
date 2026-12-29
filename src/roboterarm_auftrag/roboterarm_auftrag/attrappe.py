@@ -33,11 +33,28 @@ TAKT_S = 0.02
 KG, ZU_VIEL_KG = 0.40, 1.30
 HANDLUNG_S = 2.0                # so lange dauert ein Schließen der Finger
 BLICK_S = 40.0                  # und ein Blick: Zwei stehen hier für die drei bis vier des wirklichen Arms, mit allem Rechnen dazwischen
-# Ein gerechneter Griff an einem Tisch von 0,75 m und ein Abstellen aus 42 cm vor der Kante (29.12.2026), Grad
-KAMERA_VORN = (0, 0, 0, 50, 90, 0)
+# Grad, gerechnet am 29.12.2026: ein Griff an einem Tisch von 0,75 m aus 28 cm vor der Kante und ein Abstellen aus 39 bis 44 cm. Auf
+# keinem Weg stößt sie an Tisch oder Roboter (test_attrappe.py). Aus der Ruhe geht es erst zur Seite: Davor steht der Tisch.
+AUSSEN, SEITLICH = (-100, 0, 0, 70, 0, 0), (-80, 20, 0, 70, 90, 0)
 BLICKE = (-104, 89, 42, 71, 196, -109), (-91, 79, 92, 113, 166, -36)
 VORGRIFF, IM_GRIFF, ANGEHOBEN = (-99, 51, 115, 111, 135, 5), (-72, 42, 89, 99, 132, -7), (-69, 41, 76, 108, 134, -22)
 UEBER_DEM_PLATZ, STEHT, ZURUECKGEZOGEN = (-5.4, 41.2, -0.1, 75.2, 89.9, -26.4), (-5.4, 37.7, -0.1, 64.0, 89.9, -11.7), (-5.3, 18.8, -0.2, 99.9, 89.9, -28.7)
+# Beim Abstellen: aus der Fahrhaltung zu zwei Blicken, die der wirkliche Arm mit einer Dose in der Hand auch wählt, und über den Platz
+ZUM_BLICK = (
+    ((-8.5, 0.6, 6.9, 24.2, 90.2, 65.2), (-16.8, 1.2, 8.8, 23.5, 90.4, 65.3), (-25, 1.8, 10.4, 23, 90.8, 65.2),
+     (-33.7, 1.8, 9.1, 26.8, 90.6, 61.4), (-43.2, 1.5, 5.5, 34, 90.2, 54.6), (-52.1, 1.7, 2.4, 40.6, 90.1, 47.7),
+     (-60.9, 5.3, 2.2, 46.1, 90.3, 38.7), (-67.3, 10.6, 4.7, 48.9, 91, 30.5), (-75.9, 16, 9.8, 51.9, 92.9, 22.2),
+     (-84.5, 19.2, 16.2, 54.3, 95.5, 17.1), (-91.7, 20.7, 24.8, 59.3, 98.7, 11.7), (-95.4, 25, 33.4, 64.2, 103.5, 4.4),
+     (-99.4, 29.9, 43, 69.4, 109.9, -2.1), (-103.3, 34.8, 52.6, 74.7, 117.2, -6.8), (-106.8, 39.3, 61.3, 79.5, 124.3, -9.1),
+     (-109.2, 44.4, 70.3, 83.7, 131.8, -9), (-109.8, 50.7, 80.3, 87.3, 140, -5.8), (-109.7, 57, 90, 90.6, 147, -0.3),
+     (-109.7, 63.3, 99.7, 93.8, 152.5, 6.9), (-109.7, 69, 108.4, 96.7, 156.2, 14.5), (-110.1, 73.2, 116.6, 100.2, 157.2, 21.8),
+     (-111.1, 73.4, 121.2, 103.4, 154.5, 24.6)),
+    ((-114, 77.7, 111.8, 109.2, 160.5, 15.8), (-116.9, 81.9, 102.3, 115, 167.4, 7.6)))
+UEBER_DEN_PLATZ = (
+    (-106.9, 78.3, 93.2, 111.5, 167.9, -1.4), (-97, 74.6, 84, 107.9, 167, -10.2), (-87, 71, 74.9, 104.4, 164.4, -18.6),
+    (-77.1, 67.4, 65.8, 100.8, 160, -26.4), (-67.1, 63.7, 56.6, 97.2, 153.3, -33.1), (-57.2, 60.1, 47.5, 93.7, 144.3, -38.1),
+    (-49.2, 57.2, 40.1, 90.8, 135.5, -40.6), (-41.2, 54.3, 32.8, 88, 125.9, -41.4), (-33.3, 51.4, 25.5, 85.2, 116.3, -40.5),
+    (-25.3, 48.5, 18.2, 82.3, 107.3, -38), (-15.4, 44.8, 9, 78.8, 97.6, -33), UEBER_DEM_PLATZ)
 AM_TISCH = tuple(np.degrees(griffablauf.TRAGEN_AM_TISCH))
 # Von „Tragen am Tisch“ in die Fahrhaltung, der Gegenstand bleibt senkrecht (aufrecht.Wegsuche)
 IN_FAHRHALTUNG = (
@@ -182,7 +199,7 @@ class Attrappe:
             self.griffmeldung.melden(ergebnis, name or None, last, ort)
             return self._ausgang(ergebnis, text=ausgang.satz(ergebnis, name, last), gewicht_kg=last.kg if last else 0.0, ort=ort)
         schritt('umsehen', 'Der Arm sieht sich um.')
-        self.fahren([KAMERA_VORN, BLICKE[0]], stopp)
+        self.fahren([AUSSEN, SEITLICH, BLICKE[0]], stopp)
         self.warten(self.blick_s, stopp)
         self.fahren(BLICKE[1:], stopp)
         self.warten(self.blick_s, stopp)
@@ -234,14 +251,14 @@ class Attrappe:
         if ansage in (ausgang.KEINE_FLAECHE, ausgang.UNGUELTIG):
             return ansage
         schritt('umsehen', 'Der Arm sucht einen freien Platz.')
-        for seite in (-20.0, 20.0):
-            self.fahren([(seite, 20.0, 0.0, 85.0, 90.0, -15.0)], stopp)
+        for weg in ZUM_BLICK:
+            self.fahren(weg, stopp)
             self.warten(self.blick_s, stopp)
         if ansage in (ausgang.KEIN_PLATZ, griffmeldung.NICHT_ERREICHBAR, ausgang.KEIN_WEG):
-            self.fahren([FAHREN], stopp)
+            self.fahren([q for weg in ZUM_BLICK[::-1] for q in weg[::-1]] + [FAHREN], stopp)       # denselben Weg zurück
             return ansage
         schritt('hinfahren', 'Der Arm fährt über den Platz.')
-        self.fahren([UEBER_DEM_PLATZ], stopp)
+        self.fahren(UEBER_DEN_PLATZ, stopp)
         if ansage in (griffmeldung.VERLOREN, ausgang.STOERUNG):
             return self._panne(ansage)
         schritt('absetzen', 'Der Arm stellt den Gegenstand ab.')
@@ -270,7 +287,7 @@ class Attrappe:
         return ausgang.EINGENOMMEN
 
     def _in_ruhe(self, stopp):
-        self.fahren([RUHE] if np.abs(self.q).max() < np.radians(55.0) else [KAMERA_VORN, RUHE], stopp)
+        self.fahren([RUHE] if np.abs(self.q).max() < NAHE else [SEITLICH, AUSSEN, RUHE], stopp)
 
     def laufen(self):
         while rclpy.ok():

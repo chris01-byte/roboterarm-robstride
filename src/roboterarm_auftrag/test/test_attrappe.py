@@ -221,6 +221,31 @@ def test_the_table_of_poses_keeps_the_object_upright():
     from roboterarm_kalibrierung.modell import Arm
     from roboterarm_planning import aufrecht
     arm = Arm(aufbau.urdf())
-    for weg in ([attrappe.AM_TISCH, *attrappe.IN_FAHRHALTUNG], [attrappe.FAHREN, attrappe.UEBER_DEM_PLATZ, attrappe.STEHT]):
+    for weg in ([attrappe.AM_TISCH, *attrappe.IN_FAHRHALTUNG], [attrappe.FAHREN, *(q for blick in attrappe.ZUM_BLICK for q in blick)],
+                [attrappe.ZUM_BLICK[-1][-1], *attrappe.UEBER_DEN_PLATZ, attrappe.STEHT]):
         q = attrappe.dicht(np.radians(weg[0]), weg[1:])
         assert math.degrees(aufrecht.kippt(arm, q, 0.0).max()) < 1.5
+
+
+def test_on_none_of_its_ways_does_it_touch_the_table_or_the_robot():
+    """Wer mit der Attrappe übt, soll sehen, was der wirkliche Arm auch täte. Einmal fuhr sie mit der Tasse durch die Tischkante."""
+    from roboterarm_nachmessen import kuenstlich
+    from roboterarm_planning import flaeche, szene
+    from roboterarm_planning.koerper_pruefen import JOINTS
+    from roboterarm_planning.pruefung import check_path, held_surface
+    a, world = attrappe, kuenstlich.World()
+    dose = [('arm_grasp_point', 'dose', held_surface(szene.Cylinder('dose', (0.0, 0.0, 0.0), 0.0325, 0.115), 0.06))]
+    blicke, zurueck = [q for weg in a.ZUM_BLICK for q in weg], [a.SEITLICH, a.AUSSEN, a.RUHE]
+
+    def stoesst(weg, abstand, traegt=(), ohne=()):
+        scene = flaeche.Flaeche(abstand, 0.0, 0.75).in_szene(world.scene)
+        fuss = {('arm_base_link', b.name) for b in scene.obstacles} | set(ohne)
+        return check_path(world.geometry, scene, JOINTS, a.dicht(np.radians(weg[0]), weg[1:]), skip=fuss, margin=0.008, attached=traegt)
+    for weg in ([a.RUHE, a.AUSSEN, a.SEITLICH, *a.BLICKE, a.VORGRIFF, a.IM_GRIFF], [a.BLICKE[0], *zurueck], [a.BLICKE[1], *zurueck],
+                [a.VORGRIFF, *zurueck]):
+        assert stoesst(weg, 0.28) is None
+    assert stoesst([a.ANGEHOBEN, a.AM_TISCH], 0.28, dose) is None and stoesst([a.AM_TISCH, *a.IN_FAHRHALTUNG], 0.68, dose) is None
+    for abstand in (0.39, 0.42, 0.44):
+        assert stoesst([a.FAHREN, *blicke, *a.UEBER_DEN_PLATZ], abstand, dose) is None
+        assert stoesst([a.UEBER_DEM_PLATZ, a.STEHT], abstand, dose, {('dose', 'tisch')}) is None
+        assert stoesst([a.STEHT, a.ZURUECKGEZOGEN, *zurueck], abstand) is None

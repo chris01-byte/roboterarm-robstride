@@ -47,11 +47,11 @@ Einen Fehler sagt man ihr für den nächsten Auftrag an, mit einem Grund aus dem
 ros2 topic pub --once /arm_rechts/sim/ausgang std_msgs/msg/String "{data: zugestellt}"
 ```
 
-Die Haltungen stammen aus einem gerechneten Griff an einem Tisch von 0,75 m und einem Abstellen aus 42 cm vor der Kante. Annahme und Gründe sind dieselben Dateien wie beim wirklichen Arm.
+Die Haltungen stammen aus einem gerechneten Griff an einem Tisch von 0,75 m, 28 cm vor der Kante, und einem Abstellen aus 39 bis 44 cm. Auf keinem ihrer Wege stößt sie dort an Tisch oder Roboter. Annahme und Gründe sind dieselben Dateien wie beim wirklichen Arm.
 
 ## Prüfungen
 
-- `test/test_attrappe.py`: 15 Fälle über die Aktionen, auch Abbruch mitten in der Fahrt und zwei Aufträge zugleich.
+- `test/test_attrappe.py`: 16 Fälle über die Aktionen und die Wege der Attrappe, auch Abbruch mitten in der Fahrt und zwei Aufträge zugleich.
 - `test/test_arbeit.py`: 48 Fälle, was der Arm annimmt, ablehnt und nach einem Fehler oder Neustart tut, ohne MoveIt, Kamera und Greifer.
 - `test/test_greifer.py`: 7 Fälle, was er vom Greifer weiß und mit ihm macht.
 - Der ganze Ablauf in der Simulation: [`ablauf_auftrag.py`](../roboterarm_bringup/README.md#ablaufprüfungen).
