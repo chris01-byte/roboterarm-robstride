@@ -6,7 +6,29 @@ Der Arm nimmt Aufträge an: holen, abstellen, Haltung einnehmen. Was darin steht
 | --- | --- | --- |
 | `ausgang.py` | alle Gründe, was der Roboter danach tun soll, und der Satz für die Person | nein |
 | `annahme.py` | die drei Aktionen und `arm/auftrag`: ein Auftrag nach dem anderen, jederzeit abbrechbar | ja |
+| `arbeit.py` | der Ablauf: umsehen, greifen, wiegen, tragen, abstellen, Haltung, und wie der Arm nach einem Fehler oder Abbruch wieder herausfindet | ja |
+| `greifer.py` | redet mit dem Greifer-Treiber: öffnen, greifen, hält er noch? | ja |
+| `arm.py` | der Knoten für den wirklichen Arm und die Simulation | ja |
 | `attrappe.py` | Attrappe des Arms: nimmt dieselben Aufträge an, die Gelenke fahren mit | ja |
+
+## Der Arm
+
+```bash
+ros2 run roboterarm_auftrag arm
+```
+
+Er braucht MoveIt, den Wächter, den Bahnregler, den Greifer, das Tiefenbild der Handkamera und die gemessene Fläche des Roboters. In der Simulation startet alles zusammen mit [`auftrag_sim.launch.py`](../roboterarm_bringup/README.md#aufträge-in-der-simulation). Er gibt nichts frei: Ohne eine Person, die Arm und Greifer freigegeben hat, lehnt er jeden Auftrag ab.
+
+Nach jedem Schritt weiß er, wie er steht und was er hält. Deshalb findet er auch nach einem Abbruch an beliebiger Stelle wieder heraus:
+
+| So steht er | `arm/haltung` bringt ihn |
+| --- | --- |
+| mit leerer Hand irgendwo über der Fläche | in die Ruhe |
+| die Finger um einen Gegenstand, der noch steht | erst gerade zurück, dann in die Ruhe |
+| mit dem Gegenstand am Tisch | so hin, dass der Roboter gerade wegfahren darf (`zu_nah`), danach in die Fahrhaltung |
+| mit dem Gegenstand beim Suchen nach einem Platz | auf dem Weg zurück, auf dem er kam |
+
+Ein Fehler in einem Programmteil beendet nur den Auftrag, mit `stoerung`. Der Knoten läuft weiter und weiß noch, was der Greifer hält. Stürzt er doch ab, weiß er es nach dem Neustart nicht mehr: Dann meldet er `hand_voll`, und eine Person muss nachsehen.
 
 ## Attrappe
 
@@ -14,7 +36,7 @@ Der Arm nimmt Aufträge an: holen, abstellen, Haltung einnehmen. Was darin steht
 ros2 run roboterarm_auftrag attrappe --ros-args -r __ns:=/arm_rechts -p tempo:=10.0
 ```
 
-Sie braucht kein MoveIt, keine Kamera und keine Motoren und ist für viele schnelle Läufe des Roboterprogramms da. Sie sieht nichts und prüft nichts: Jeder Auftrag gelingt, solange man ihr nichts anderes ansagt. Mit `tempo` 1 dauert Holen so lange wie gerechnet.
+Sie braucht kein MoveIt, keine Kamera und keine Motoren und ist für viele schnelle Läufe des Roboterprogramms da. Sie sieht nichts und prüft nichts: Jeder Auftrag gelingt, solange man ihr nichts anderes ansagt. Mit `tempo` 1 dauert ein Auftrag etwa so lange wie beim wirklichen Arm in der Simulation: Holen 2, Abstellen 2 bis 3 Minuten.
 
 Einen Fehler sagt man ihr für den nächsten Auftrag an, mit einem Grund aus dem Vertrag:
 
@@ -24,4 +46,11 @@ ros2 topic pub --once /arm_rechts/sim/ausgang std_msgs/msg/String "{data: zugest
 
 Die Haltungen stammen aus einem gerechneten Griff an einem Tisch von 0,75 m und einem Abstellen aus 42 cm vor der Kante. Annahme und Gründe sind dieselben Dateien wie beim wirklichen Arm.
 
-Prüfungen: `test/test_attrappe.py`, 15 Fälle über die Aktionen, auch Abbruch mitten in der Fahrt und zwei Aufträge zugleich. Sie brauchen ROS.
+## Prüfungen
+
+- `test/test_attrappe.py`: 15 Fälle über die Aktionen, auch Abbruch mitten in der Fahrt und zwei Aufträge zugleich.
+- `test/test_arbeit.py`: 37 Fälle, was der Arm annimmt, ablehnt und nach einem Fehler tut, ohne MoveIt, Kamera und Greifer.
+- `test/test_greifer.py`: 7 Fälle, was er vom Greifer weiß und mit ihm macht.
+- Der ganze Ablauf in der Simulation: [`ablauf_auftrag.py`](../roboterarm_bringup/README.md#ablaufprüfungen).
+
+Alle brauchen ROS.

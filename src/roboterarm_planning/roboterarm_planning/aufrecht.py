@@ -26,7 +26,7 @@ FAHREN, JE_NEIGUNG = np.radians([0.0, 0.0, 5.0, 25.0, 90.0, 65.0]), np.array([0.
 LUFT = 0.012                    # m um Arm und Gegenstand, etwas mehr, als die Prüfung danach verlangt (ablauf.ABSTAND)
 # m um die gröberen Körper, mit denen MoveIt plant. Beim Suchen stehen dafür Punkte alle 12 mm, dazwischen kann eine Ecke stecken. Mit
 # 2 mm lehnte MoveIt deshalb 32 von 45 ersten Wegen ab. Den fertigen Weg prüfen Punkte alle 5 mm.
-LUFT_HUELLE, LUFT_DICHT = 0.005, 0.002
+LUFT_HUELLE, LUFT_DICHT = 0.005, 0.001
 LUFT_SELBST = 0.010             # m zwischen Gegenstand oder Hand und dem eigenen Arm
 BERUEHRT = 0.0005               # m: näher gilt als angestoßen
 STEIL = math.sin(math.radians(6.0))     # So weit neben der Senkrechten muss der Unterarm sein, sonst ist J5 unbestimmt
@@ -36,7 +36,7 @@ WEITE = math.radians(25.0)      # so weit reicht ein Ast beim Suchen
 # Wegenetz: So viele Haltungen würfelt es, so viele Nachbarn bekommt jede, eine später dazugekommene mehr. Ein Weg wird grob an
 # STUFEN Haltungen nachgesehen. Dabei zählt ein Punkt im Ungesehenen wie GROB genaue.
 KNOTEN, NACHBARN, ANSCHLUESSE, STUFEN, GROB = 1500, 10, 30, 8, 10
-RUNDEN, VIEL = 200, 1000        # so oft wird höchstens nachgeprüft, bis der beste Weg feststeht, siehe Wegenetz.weg
+PRUEFUNGEN, VIEL = 400, 1000    # so viele Wege werden je Bild höchstens genau geprüft, meist reichen 60, siehe Wegenetz.weg
 UMWEG, HALT = 0.1, 0.01         # so viele Punkte im Ungesehenen wiegt 1 rad Umweg auf, und ein Halt mehr
 DICHTER, STREUUNG = 80, math.radians(6.0)       # siehe Wegenetz.verdichten
 KUERZEN_S = 1.0                 # so lange werden Abkürzungen auf einem gefundenen Weg gesucht
@@ -214,7 +214,7 @@ class Raum:
         fein = min(fein, float(self.abstand(_bewegt(hand, self.punkte)).min()))
         if self.sperre and ungesehenes and any(self.sperre[0](p).any() for p in self.oberflaeche(q)):
             fein = 0.0
-        grob = min(float(self.abstand(_bewegt(glieder[k - 1], p)).min()) for k, p in self.huelle.grob.items())
+        grob = min(float(self.abstand(_bewegt(glieder[k - 1], p)).min()) for k, p in self.huelle.dicht.items())
         selbst = next((l for l in (LUFT_SELBST, 0.005, 0.001) if not self._selbst(glieder, hand, self.huelle.fein, self.punkte, l)[0]), 0.0)
         return fein, grob, selbst
 
@@ -265,6 +265,12 @@ class Raum:
                     gut &= ~self._selbst(glieder, hand, teile, ding, luft_selbst)
                 ok[hier] = gut
         return ok
+
+    def alle_frei(self, q, **wie):
+        """Sind alle diese Haltungen eines Wegs frei? Hört bei der ersten auf, die es nicht ist. An den Enden ist es meist am engsten."""
+        enden = np.minimum(np.arange(len(q)), len(q) - 1 - np.arange(len(q)))
+        folge = np.argsort(enden, kind='stable')
+        return all(self.frei(q[teil], **wie).all() for teil in np.array_split(folge, max(1, len(q) // 50)))
 
     def ungesehen(self, q):
         """So viele Punkte auf Arm und Gegenstand liegen in diesen Haltungen zusammen in Gesperrtem oder direkt daneben."""
@@ -385,7 +391,7 @@ class Wegsuche:
             dicht = [(k, q) for k in range(len(weg) - 1) for q in self.strecke(weg[k], weg[k + 1])[:-1]] + [(len(weg) - 1, weg[-1])]
             (i, a), (j, b) = (dicht[n] for n in sorted(self.zufall.choice(len(dicht), 2, replace=False)))
             kurz = self.geht(a, b) if j > i else None
-            if kurz is not None and self.raum.frei(_dichter(kurz), fertig=True).all():
+            if kurz is not None and self.raum.alle_frei(_dichter(kurz), fertig=True):
                 neu = weg[:i + 1] + [a, b] + weg[j + 1:]
                 weg = [q for k, q in enumerate(neu) if k == 0 or np.abs(q - neu[k - 1]).max() > 1e-9]
         return weg
@@ -399,11 +405,11 @@ class Wegsuche:
         bogen = RUNDUNG
         while True:
             q = self._bogen(weg, bogen)
-            if q is not None and self.raum.frei(_dichter(q)[1:-1], fertig=True).all():
+            if q is not None and self.raum.alle_frei(_dichter(q)[1:-1], fertig=True):
                 return q
-            if bogen < math.radians(0.5):
+            if bogen < math.radians(1.0):
                 return None
-            bogen /= 2
+            bogen /= 4
 
     def _bogen(self, weg, bogen):
         """J1 bis J4 gerade, um jede Ecke ein Bogen, der höchstens bogen davor beginnt."""
@@ -531,7 +537,7 @@ class Wegenetz:
         Es zählt, durch wie viel Ungesehenes er führt, und was das Ziel selbst noch kostet. Er ist genau geprüft. Führt er durch
         weniger als VIEL Ungesehenes, ist er auch der beste. Sonst muss die Kamera ohnehin erst hinsehen.
         """
-        for _ in range(RUNDEN):
+        while True:
             offen = np.flatnonzero(np.isfinite(self.fehlt))
             i, j = self.kanten[offen].T
             netz = csr_matrix((self.fehlt[offen] + UMWEG * self.lang[offen] + HALT, (i, j)), shape=(len(self.q),) * 2)
@@ -546,12 +552,13 @@ class Wegenetz:
             kette.reverse()
             strecken = [self.nummer[min(a, b), max(a, b)] for a, b in zip(kette, kette[1:])]
             offen = [k for k in strecken if not self.genau[k]]
+            if offen and self.genau.sum() > PRUEFUNGEN:         # aus der Enge hier findet er nicht heraus
+                return None
             for k in offen:
                 self._pruefen(k)
             summe = self.fehlt[strecken].sum()
             if not offen or VIEL < summe < np.inf:
                 return bestes, kette, int(summe)
-        return None
 
     def trifft(self, q, mit_ding=True):
         """Kommt er in einer dieser Haltungen etwas Gesehenem näher als eine Zelle? Nur grob, mit wenigen Punkten."""

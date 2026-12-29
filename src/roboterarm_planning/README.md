@@ -26,8 +26,8 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `test/test_planung.py` | 101 Prüfungen, ohne ROS. |
 | `test/test_flaeche.py` | 40 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
 | `test/test_flaeche_lesen.py` | 12 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
-| `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
-| `test/test_aufrecht.py` | 12 Prüfungen der senkrechten Wege, ohne ROS. |
+| `test/test_standplatz.py`, `test/test_erreichbar.py` | 33 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
+| `test/test_aufrecht.py` | 16 Prüfungen der senkrechten Wege, ohne ROS. |
 | `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht, wie der Arm sich nach dem Durchhang einstellt, und was der Wächter vor jeder Fahrt hört. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
@@ -101,6 +101,8 @@ Auf freien Fahrten dreht MoveIt alle sechs Gelenke gleichmäßig. Eine Tasse kip
 3. **Gesucht** mit zwei Bäumen, die aufeinander zuwachsen (RRT-Connect), wenn beides nicht geht.
 
 Danach rundet er die Ecken und gibt jedem Punkt seine Zeit, mit denselben Grenzen wie MoveIt. Geprüft wird unterwegs die genaue Oberfläche des Arms, die Hülle, mit der MoveIt plant, und ob der Gegenstand den eigenen Arm trifft. Wie jede Bahn geht der Weg danach noch durch die unabhängige Prüfung.
+
+**Über einer Fläche, die er erst kennenlernt,** reicht das nicht: Der schon gesehene Raum ist anfangs schmal, und die zufällige Suche fand darin oft minutenlang nichts. Dort gibt es ein **Wegenetz** (`Wegenetz`): 1500 Haltungen mit senkrechtem Gegenstand und die geraden Wege zwischen Nachbarn, einmal je Fläche in 4 s gerechnet. Nach jedem Bild schlägt der Arm darin nur noch nach, was versperrt ist und durch wie viel Ungesehenes ein Weg führt. Genau geprüft wird nur der beste. Er sagt auch, wohin die Kamera als Nächstes sehen muss.
 
 Gerechnet an Flächen von 0,55 bis 0,92 m, 39 Griffe, der Roboter 68 und 60 cm vor der Kante: Alle 78 Wege in die Fahrhaltung gelingen, gefunden in höchstens 2,6 s, gefahren in 4 bis 10 s.
 

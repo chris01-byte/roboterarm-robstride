@@ -31,7 +31,8 @@ JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 FORMEN = 'dose', 'becher', 'schachtel'
 TAKT_S = 0.02
 KG, ZU_VIEL_KG = 0.40, 1.30
-HANDLUNG_S = 2.0                # so lange dauert ein Bild oder ein Schließen der Finger
+HANDLUNG_S = 2.0                # so lange dauert ein Schließen der Finger
+BLICK_S = 40.0                  # und ein Blick: Zwei stehen hier für die drei bis vier des wirklichen Arms, mit allem Rechnen dazwischen
 # Ein gerechneter Griff an einem Tisch von 0,75 m und ein Abstellen aus 42 cm vor der Kante (29.12.2026), Grad
 KAMERA_VORN = (0, 0, 0, 50, 90, 0)
 BLICKE = (-104, 89, 42, 71, 196, -109), (-91, 79, 92, 113, 166, -36)
@@ -68,6 +69,7 @@ class Attrappe:
     def __init__(self, **node_options):
         self.node = Node('arm_attrappe', **node_options)
         self.tempo = float(self.node.declare_parameter('tempo', 1.0).value)
+        self.blick_s = float(self.node.declare_parameter('blick_s', BLICK_S).value)
         self.freigegeben = bool(self.node.declare_parameter('freigegeben', True).value)
         haelt = str(self.node.declare_parameter('haelt', '').value)
         self.ausgaenge = [str(a) for a in self.node.declare_parameter('ausgaenge', ['']).value]
@@ -181,9 +183,9 @@ class Attrappe:
             return self._ausgang(ergebnis, text=ausgang.satz(ergebnis, name, last), gewicht_kg=last.kg if last else 0.0, ort=ort)
         schritt('umsehen', 'Der Arm sieht sich um.')
         self.fahren([KAMERA_VORN, BLICKE[0]], stopp)
-        self.warten(HANDLUNG_S, stopp)
+        self.warten(self.blick_s, stopp)
         self.fahren(BLICKE[1:], stopp)
-        self.warten(HANDLUNG_S, stopp)
+        self.warten(self.blick_s, stopp)
         if ansage in (griffmeldung.NICHT_GEFUNDEN, griffmeldung.NICHT_ERREICHBAR, griffmeldung.ZUGESTELLT, ausgang.KEIN_WEG):
             self._in_ruhe(stopp)
             ort = (ziel.ort.point.x, ziel.ort.point.y, ziel.ort.point.z)
@@ -234,7 +236,7 @@ class Attrappe:
         schritt('umsehen', 'Der Arm sucht einen freien Platz.')
         for seite in (-20.0, 20.0):
             self.fahren([(seite, 20.0, 0.0, 85.0, 90.0, -15.0)], stopp)
-            self.warten(HANDLUNG_S, stopp)
+            self.warten(self.blick_s, stopp)
         if ansage in (ausgang.KEIN_PLATZ, griffmeldung.NICHT_ERREICHBAR, ausgang.KEIN_WEG):
             self.fahren([FAHREN], stopp)
             return ansage

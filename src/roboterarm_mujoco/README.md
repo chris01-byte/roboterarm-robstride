@@ -30,6 +30,7 @@ ros2 launch roboterarm_bringup greifen_sim.launch.py physik:=mujoco
 - Auf `sim/nutzlast` sendet der Greifer nichts. Der Gegenstand hängt wirklich an den Fingern und zählte sonst doppelt.
 - `sim/gegenstaende_lage` ist neu: `[Art, Name, x, y, z, qx, qy, qz, qw, Zustand]` je Gegenstand, die Mitte im Rahmen `arm_base_link`. `sim/gegenstaende` kann nicht ausdrücken, dass etwas gekippt ist.
 - `sim/stoesse` ist neu: `[Teil des Arms, worauf, Anzahl, größte Kraft N, zuletzt bei s]`, sobald der Arm Tisch, Körper oder sich selbst mit mehr als 2 N berührt. Beim ersten Mal kommt dazu eine Warnung. Der Gegenstand im Griff zählt nicht. Die Kräfte sind nur Anhaltswerte, sie hängen von der Härte des Kontakts ab.
+- Die Fläche fährt, wenn der Roboter fährt: `sim/umgebung`, JSON `[m weiter weg, m höher]`. Alles, was darauf und daneben steht, fährt mit, in der Physik, im Tiefenbild und in der Greifer-Attrappe. Was der Greifer hält, bleibt beim Arm.
 
 Auch der Arm allein lässt sich so starten, mit Körper und Fingern, auf Wunsch ohne Tisch:
 

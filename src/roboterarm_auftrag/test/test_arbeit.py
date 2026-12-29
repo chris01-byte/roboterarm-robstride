@@ -69,8 +69,8 @@ class Looker:
     def heim(self, traegt=(), luft=0.0, steht=None):
         return self._faehrt('heim', self.suche)
 
-    def eng_hier(self, traegt):
-        return self.eng
+    def eng_hier(self, traegt, abstand=0.01):
+        return self.eng if self.eng is None or self.eng[2] < abstand else None
 
     def tragen(self, scene, traegt, luft, ding):
         return self._faehrt('tragen', aufrecht.fahrhaltung(ding.neigung))
@@ -300,6 +300,16 @@ def test_without_a_place_it_takes_the_object_back(am_ziel):
     assert 'noch im Greifer' in e.text and am_ziel.looker.fahrten == ['heim'] and am_ziel.looker.suche is None
 
 
+def test_a_place_out_of_reach_is_the_place_and_not_the_object(am_ziel):
+    am_ziel.platz.erreichbar = False
+    ziel = Abstellen.Goal()
+    ziel.ort.header.frame_id = 'base_footprint'
+    ziel.ort.point.x, ziel.ort.point.y, ziel.ort.point.z = 0.80, -0.30, 0.75
+    e = am_ziel.ausfuehren('abstellen', ziel)
+    assert (e.grund, e.weiter, e.ort) == (griffmeldung.NICHT_ERREICHBAR, ausgang.ANDERS_STEHEN, (0.80, -0.30, 0.75))
+    assert e.text.startswith('Die Stelle') and '„Dose“ ist noch im Greifer' in e.text
+
+
 def test_if_the_way_it_came_is_gone_it_searches_another(am_ziel):
     am_ziel.looker.antworten = [False, True]
     e = am_ziel.ausfuehren('abstellen', Abstellen.Goal())
@@ -322,6 +332,25 @@ def test_called_off_while_it_looks_around_it_comes_back_the_way_it_came(am_ziel)
     am_ziel._steht_noch = lambda scene: True
     e = am_ziel.ausfuehren('haltung', Haltung.Goal())
     assert (e.grund, e.fahren, e.in_der_hand) == (ausgang.EINGENOMMEN, ausgang.UEBERALL, True) and am_ziel.looker.fahrten == ['heim']
+
+
+@pytest.mark.parametrize('art, ziel', [('haltung', Haltung.Goal()), ('abstellen', Abstellen.Goal())])
+def test_called_off_just_above_the_surface_it_first_lifts_it_straight_up(am_ziel, art, ziel):
+    """Aus der Berührung heraus findet keine Wegsuche einen Weg."""
+    am_ziel.wo, am_ziel.looker.joints, am_ziel.looker.suche, am_ziel._steht_noch = HAELT, am_ziel.blick, aufrecht.fahrhaltung(), lambda scene: True
+    am_ziel.looker.eng = 'ziel_gehalten', 'tisch', 0.001
+    gerade = am_ziel.looker.run
+
+    def run(bahn, **pruefen):
+        assert pruefen['skip'] == {('ziel_gehalten', 'tisch')}
+        am_ziel.looker.eng = None
+        return gerade(bahn)
+    am_ziel.looker.run = run
+    e = am_ziel.ausfuehren(art, ziel)
+    assert e.in_der_hand and e.fahren == ausgang.UEBERALL and am_ziel.looker.fahrten == ['gerade', 'heim']
+    pose = next(g for g in am_ziel.planer.getan if g[0] == 'pose')
+    hand = am_ziel.world.arm.links(am_ziel.blick)[-1][0] @ am_ziel.world.arm.grasp
+    np.testing.assert_allclose(pose[1] - hand[:3, 3], [0.0, 0.0, arbeit.HOCH], atol=1e-9)
 
 
 def test_if_the_robot_moved_meanwhile_it_does_not_hold_it_where_it_once_grasped(am_ziel):

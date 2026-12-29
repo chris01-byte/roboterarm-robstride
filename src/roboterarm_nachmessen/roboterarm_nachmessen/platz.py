@@ -32,7 +32,7 @@ GENUG = 0.90
 RASTER = 0.03                   # m zwischen zwei Stellen
 HOCH = 0.04                     # m, so hoch hält er ihn über dem Platz, bevor er gerade hinuntergeht
 BLICKE, AUFGEBEN = 12, 10       # öfter sieht er nicht hin, meist reichen drei bis fünf. Und so viele Stellen, die kein Blick zeigt
-STELLEN = 12                    # so viele mögliche Stellen vergleicht er: Welcher fehlt am wenigsten?
+STELLEN, NACHSCHUB = 12, 4      # so viele mögliche Stellen vergleicht er: Welcher fehlt am wenigsten? Und so viele später noch
 VORRAT, IM_BILD, GENAU, VERSUCHE = 60000, 1500, 100, 4      # gewürfelte Haltungen, davon grob geschätzt, genau geschätzt, angefahren
 PROBEN = 300                    # Zellen zum Schätzen
 ANLAEUFE = 3                    # so viele Wege legt er für eine freie Stelle zur Prüfung vor
@@ -274,7 +274,7 @@ class Suche:
             fehlt = {id(s): self._fehlt(s) for s in im_rennen}
             gruende[BESETZT] += sum(f is None for f in fehlt.values())
             im_rennen = [s for s in im_rennen if fehlt[id(s)] is not None]
-            while offen and len(im_rennen) < STELLEN:
+            while offen and len(im_rennen) < (STELLEN if out.blicke == 0 else NACHSCHUB):
                 s = offen.pop(0)
                 grund = self._einrichten(s)
                 if not grund:

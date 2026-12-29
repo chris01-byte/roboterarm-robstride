@@ -14,12 +14,14 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
 | `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
+| `roboterarm_nachmessen/platz.py` | Sucht mit dem Gegenstand in der Hand einen Platz zum Abstellen, siehe [Abstellen](#abstellen) |
 | `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen und Schrankfächer für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank, Wände und Böden eines Fachs, eine offene Tür, eine Wand oder einen Kühlschrank daneben. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
-| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
+| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 30 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 81 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_karte.py`, `test/test_umsehen.py` | 84 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_platz.py` | 12 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -85,6 +87,28 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Er zieht Blicke vor, auf deren Weg dorthin schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
 
 Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal keine Haltung daraus. Dann verändert der Arm die besten versperrten zufällig ein wenig, bis sie frei sind, und prüft sie so genau wie alle anderen (`Umsicht._gesucht`, etwa 4 s). Am Tisch kommt er damit mit 26 statt 34 cm Platz neben der Schulter aus (28.12.2026). Lehnt MoveIt sie ab, sucht er neue.
+
+## Abstellen
+
+`platz.py` sucht einen freien Platz für das, was der Arm hält (`Looker.platz_suchen`, 29.12.2026). Es gilt dieselbe Regel und dieselbe Karte wie beim Umsehen. Anders ist nur, dass der Gegenstand der Kamera im Weg steht und senkrecht bleiben soll:
+
+1. **Blicke.** In Frage kommen nur Haltungen, in denen der Gegenstand senkrecht steht. Aus 60 000 gewürfelten wählt der Arm die, die an ihm vorbei am meisten von dem zeigt, was noch fehlt.
+2. **Stellen.** Bis zu zwölf vergleicht er: Wo fehlt am wenigsten? Eine Stelle ist gut, wenn dort Gegenstand und Hand Platz haben und die Platte selbst darunter zu sehen war. Neben einem runden Tisch ist auch alles frei.
+3. **Der Weg dorthin** kommt aus einem Netz senkrechter Haltungen ([Wegenetz](../roboterarm_planning/README.md#senkrecht-tragen)): der durch am wenigsten Ungesehenes. Was darauf fehlt, sieht er sich mit an.
+4. **Erst planen, dann fahren.** Bevor sich etwas über die Fläche bewegt, sind Absetzen und Zurückziehen der Hand geplant.
+5. **Zurück** geht er durch denselben gesehenen Raum, mit leerer Hand oder, ohne Platz, mit dem Gegenstand.
+
+**Höhe der Platte.** Was als Platte zählt, richtet sich nach dem Bild selbst (`Karte.sehen(ebene=…)`). Lag die gemessene Höhe 4 mm daneben, sah das Rauschen auf der leeren Fläche aus wie Hunderte kleine Dinge, und freie Stellen fielen weg.
+
+**Wie greifen, damit es klappt.** Zeigte der Greifer beim Greifen 20 Grad nach unten, sieht die Kamera an dem Gegenstand vorbei. Deshalb wartet `erkunden` bis zu vier Blicke lang auf einen solchen Griff. Gerechnet auf Flächen von 0,68 bis 0,92 m mit zwei bis neun anderen Dingen, der Roboter 39 bis 44 cm davor:
+
+| Greifer beim Greifen | Platz gefunden | Blicke im Mittel |
+| --- | --- | --- |
+| 20 Grad nach unten | 101 von 104, bei zweien der übrigen war keiner frei oder der Roboter zu nah | 3,7 |
+| 40 Grad nach unten | 9 von 10 | 3,0 |
+| waagrecht | 8 von 10 | 6,1 |
+
+Dabei kam kein Weg näher als 14 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel.
 
 ## Wie der Arm fährt
 

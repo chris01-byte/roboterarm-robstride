@@ -2,7 +2,7 @@
 
 So ruft das Programm des Roboters den Arm: einen Gegenstand holen, ihn abstellen, eine Haltung zum Fahren einnehmen (Meilenstein D5, 29.12.2026). Jeder Arm nimmt seine Aufträge selbst an. Wohin der Roboter fährt und was er als Nächstes tut, entscheidet der Roboter.
 
-**Stand:** vorgeschlagen. Die Attrappe ist gebaut und geprüft, der Arm selbst folgt, zuerst in der Simulation.
+**Stand:** vorgeschlagen. Die Attrappe und der Arm selbst sind gebaut und in der Simulation geprüft, auch mit Kontaktphysik. Am echten Arm lief noch nichts davon.
 
 ## Aktionen
 
@@ -50,7 +50,7 @@ Bei allen drei gleich, `Ergebnis.msg`. Es sagt nicht nur, ob es ging, sondern au
 | `zugestellt` | holen | `ANDERS_STEHEN` | kein Weg, auf dem der Arm sicher nichts anderes berührt. Beim zweiten Mal muss jemand Platz machen |
 | `nicht_erreichbar` | holen, abstellen | `ANDERS_STEHEN`, ohne `ort` `PERSON` | von hier aus kommt der Arm nicht hin |
 | `kein_platz` | abstellen | `ANDERS_STEHEN` | vor dem Arm ist kein freier Platz. Er behält den Gegenstand |
-| `zu_nah` | haltung | `ANDERS_STEHEN` | am Tisch ist für die Fahrhaltung kein Platz: erst gerade zurückfahren, dann noch einmal |
+| `zu_nah` | haltung, abstellen | `ANDERS_STEHEN` | am Tisch ist für die Fahrhaltung kein Platz: erst gerade zurückfahren, dann noch einmal. Beim Abstellen: Der Roboter steht näher als 39 cm vor der Kante |
 | `kein_weg` | alle | `ANDERS_STEHEN` | der Arm findet von hier keinen freien Weg |
 | `keine_flaeche` | alle | `NOCHMAL` | der Roboter misst die Fläche gerade nicht oder zu ungenau ([`flaeche.md`](flaeche.md)) |
 | `besetzt` | alle | `NOCHMAL` | der Arm hat schon einen Auftrag. Der läuft weiter |
@@ -90,9 +90,36 @@ Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `we
 2. `arm/holen`.
 3. Gerade zurück, bis der Roboter sich drehen kann. Der Arm hält still.
 4. `arm/haltung`: Der Arm nimmt den Gegenstand in die Fahrhaltung. Dafür misst der Roboter die Kante noch einmal.
-5. Zum Ziel fahren und **42 cm** vor die Kante. Weiter weg als beim Holen, denn der Gegenstand steht 30 cm vor der Mitte des Roboters, und der Arm muss ihn vor der Kante hochheben.
+5. Zum Ziel fahren und **42 cm** vor die Kante, von der Mitte des Roboters aus wie immer, an jeder Fläche gleich ([`standplatz.abstellen`](../src/roboterarm_planning/roboterarm_planning/standplatz.py)). Weiter weg als beim Holen, denn der Gegenstand steht 30 cm vor der Mitte des Roboters, und der Arm muss ihn vor der Kante hochheben.
 6. `arm/abstellen`. Danach hängt der Arm.
 7. Gerade zurück.
+
+**Wie genau:** 39 bis 44 cm sind recht. Näher stößt der Gegenstand vorn an, dann sagt der Arm `zu_nah`, bevor er sich bewegt. Weiter weg reicht er nicht so tief.
+
+**Wohin:** auf Flächen von 0,60 bis 0,95 m Höhe. Ohne `ort` sucht der Arm den besten freien Platz vor sich. Wer einen Ort nennt, stellt den Roboter so hin, dass der Ort wie beim Holen 5 cm außen neben der Schulter liegt. So tief hinter der Kante geht es dann überall:
+
+| Höhe der Fläche | hinter der Kante |
+| --- | --- |
+| 0,65 bis 0,70 m | 5 bis 11 cm |
+| 0,75 m | 5 bis 14 cm |
+| 0,80 m | 8 bis 14 cm |
+| 0,85 bis 0,90 m | 8 bis 17 cm |
+| 0,95 m | 8 bis 11 cm |
+
+Auf 0,60 m sind es nur 5 cm, darunter geht es nicht.
+
+**Wie lange:** Ein Auftrag dauert Minuten. In der Simulation braucht Holen 2 bis 3 Minuten und Abstellen 2,5 bis 3,5, das meiste davon sieht sich der Arm um und rechnet. Wer wartet, setzt also keine kurze Frist, sondern verlässt sich auf `schritt` und `arm/auftrag`, das sich jede Sekunde meldet.
+
+## Wie er abstellt
+
+Hinter der Kante gilt alles als belegt, bis die Handkamera es frei gesehen hat, genau wie beim Greifen ([`flaeche.md`](flaeche.md)). Nur steht ihr jetzt der Gegenstand im Weg. Deshalb greift der Arm beim Holen am liebsten 20 Grad schräg von oben: Dann sieht die Kamera an ihm vorbei.
+
+1. Er sieht sich mit dem Gegenstand in der Hand um, meist drei- bis viermal, höchstens zwölfmal. Der Gegenstand bleibt dabei senkrecht.
+2. Er wählt die Stelle, an der am wenigsten unbekannt ist: Platz für Gegenstand und Hand, und darunter muss die Platte selbst zu sehen gewesen sein. Neben einem runden Tisch ist auch alles frei.
+3. Bevor sich etwas über die Fläche bewegt, sind alle Fahrten bis zum Zurückziehen der Hand geplant und geprüft.
+4. Senkrecht über den Platz, gerade hinunter, loslassen, die Hand gerade zurück, vor die Fläche, hängen.
+
+Findet er keinen Platz, bringt er den Gegenstand auf dem Weg zurück, auf dem er kam, und steht wieder in der Fahrhaltung.
 
 ## Attrappe
 
@@ -101,6 +128,7 @@ Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `we
 | | |
 | --- | --- |
 | Parameter `tempo` | so viel schneller als der wirkliche Arm |
+| Parameter `blick_s` | so lange dauert einer der beiden Blicke, s, mit allem Rechnen. Vorgabe 40 |
 | Parameter `ausgaenge` | Liste von Gründen für die ersten Aufträge, leer heißt: gelingt |
 | Thema `sim/ausgang`, `std_msgs/String` | Grund für den nächsten Auftrag |
 | Parameter `freigegeben`, Dienst `arm/freigeben` | wie beim wirklichen Arm |

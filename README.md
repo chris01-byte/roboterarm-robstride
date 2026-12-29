@@ -44,7 +44,7 @@ Kalibrierdaten eines einzelnen Roboters bleiben auf dem Roboter. Im Repo liegen 
 | `src/roboterarm_planning/` | Prüfszene, Griffe, unabhängige Kollisionsprüfung | vorhanden |
 | `src/roboterarm_kalibrierung/` | Kalibrierung mit der Gemini: Lagen, Ausgleichsrechnung, künstliche Bilder | vorhanden |
 | `src/roboterarm_nachmessen/` | Nachmessen mit der Gemini an einer gemeldeten Stelle, Blickstellungen, künstliche Tiefenbilder | vorhanden |
-| `src/roboterarm_interfaces/`, `src/roboterarm_auftrag/` | Aufträge an den Arm: holen, abstellen, Haltung. Vertrag, Aktionen und eine Attrappe für das Programm des Roboters | Attrappe vorhanden, der Arm folgt |
+| `src/roboterarm_interfaces/`, `src/roboterarm_auftrag/` | Aufträge an den Arm: holen, abstellen, Haltung. Dazu eine Attrappe für das Programm des Roboters | vorhanden |
 | `src/homemy_gripper/` | Treiber des Greifers mit Griffprüfung und Kraftschätzung, aus dem HomeMy-Repo | vorhanden |
 | `src/roboterarm_greifer/` | Knoten `greifer`, Anbindung von `homemy_gripper`, Attrappe des Servos | vorhanden |
 | `tools/cad/` | Werkzeuge von der STEP-Datei zum Armmodell | vorhanden |

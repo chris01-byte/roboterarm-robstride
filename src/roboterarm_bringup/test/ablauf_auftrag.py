@@ -7,8 +7,10 @@ Vorher in einem zweiten Fenster starten:
 
 Das Skript spielt den Roboter und eine anwesende Person: Es gibt Arm und Greifer frei, meldet die Kante der Fläche wie der L2
 des HomeMY und schickt Aufträge. Der Arm holt einen Gegenstand, der Roboter „fährt zurück“, der Arm geht in die
-Fahrhaltung und stellt ihn auf einer anderen Fläche ab. Mit --abbruch: Abbrüche an verschiedenen Stellen: Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den
-nächsten Auftrag hin wieder herausfinden.
+Fahrhaltung und stellt ihn auf einer anderen Fläche ab.
+
+Mit --abbruch nimmt der Roboter das Holen an einer Stelle zurück, mit --stoerungen geht beim Abstellen erst alles Mögliche schief.
+Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den nächsten Auftrag hin wieder herausfinden.
 
 Die ganze Zeit misst es mit, was wirklich geschieht: Wie schief steht der Gegenstand, hält ihn der Greifer, stößt etwas an?
 Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
@@ -206,6 +208,48 @@ def abstellen(c, art, hoehe, report):
     report['faelle'].append(eintrag)
 
 
+def stoerungen(c, art, hoehe, report):
+    """Zu nah heran, kein Platz, zweimal zurückgenommen: Jedes Mal behält er den Gegenstand und kommt zurück in die Fahrhaltung."""
+    print(f'\n{art.capitalize()}: beim Abstellen auf {hoehe:.2f} m geht etwas schief', flush=True)
+    c.kippt, stoesse, eintrag = [], list(c.stoesse), {'fall': f'Störungen {art}', 'hoehe': hoehe}
+
+    def in_fahrhaltung():
+        soll = np.degrees(aufrecht.fahrhaltung(c.neigung or 0.0))
+        return float(np.abs(np.degrees(c.truth) - soll).max()) < 1.5 and c.gripper_truth.get('gehalten') == 'ziel'
+    c.fahren(1.20, tempo=0.5)
+    c.fahren(1.20, hoehe, tempo=0.5)
+    c.fahren(0.365, hoehe)
+    _, e = c.auftrag('abstellen', Abstellen.Goal())
+    c.ok(e.grund == 'zu_nah' and e.fahren == Ergebnis.UEBERALL and in_fahrhaltung(), 'zu nah an der Kante: Er bewegt sich gar nicht erst')
+    c.fahren(ZUM_ABSTELLEN, hoehe)
+    ziel = Abstellen.Goal(umkreis=0.02)                         # genau dort steht schon etwas, sonst sucht er vergeblich zu tief
+    dort = next(((d.x, d.y) for d in umgebung.vorhanden() if hasattr(d, 'radius') and d.x < c.scene.table_front_x + 0.20
+                 and abs(d.y + 0.05) < 0.12), (c.scene.table_front_x + 0.30, -0.05))
+    ziel.ort.header.frame_id = flaeche.RAHMEN
+    ziel.ort.point.x, ziel.ort.point.y, ziel.ort.point.z = flaeche.zum_roboter(c.scene, (dort[0] + c.steht[0], dort[1], c.scene.table_top_z + c.steht[1]))
+    _, e = c.auftrag('abstellen', ziel)
+    c.ok(e.grund in ('kein_platz', 'nicht_erreichbar') and e.fahren == Ergebnis.UEBERALL and e.in_der_hand and in_fahrhaltung(),
+         'kein Platz, wo er hin soll: zurück in die Fahrhaltung', c.dauern())
+    for schritt, sekunden in (('umsehen', 45.0), ('absetzen', 3.0)):
+        griff = c.schicken('abstellen', Abstellen.Goal())
+        if not c.ok(c.warten(lambda: nach(schritt, sekunden)(c)), f'zurückgenommen {sekunden:.0f} s nach „{schritt}“', c.dauern()):
+            return
+        hielt = c.gripper_truth.get('gehalten') == 'ziel'
+        status, e, dauer = c.abbrechen(griff)
+        haelt = c.gripper_truth.get('gehalten') == 'ziel'
+        c.ok(status == GoalStatus.STATUS_CANCELED and e.grund == 'abgebrochen' and e.in_der_hand == haelt == hielt, 'er behält, was er hat',
+             f'Antwort nach {dauer:.1f} s')
+        c.ok(c.steht_still() < 0.2, 'der Arm steht')
+        _, e = c.auftrag('haltung', Haltung.Goal())
+        c.ok(e.grund == 'eingenommen' and e.fahren == Ergebnis.UEBERALL and in_fahrhaltung(), 'danach zurück in die Fahrhaltung')
+    schief = max(c.kippt, default=0.0)
+    c.ok(schief < SCHIEF, 'der Gegenstand blieb senkrecht', f'höchstens {schief:.1f} Grad')
+    neu = neue_stoesse(stoesse, c.stoesse)
+    c.ok(not neu, 'nichts angestoßen', '; '.join(neu))
+    eintrag.update(schief_grad=round(schief, 2), stoesse=neu)
+    report['faelle'].append(eintrag)
+
+
 def abbruch(c, art, x, y, wann, report):
     """Der Roboter nimmt den Auftrag zurück, sobald wann(c) stimmt. Der Arm hält an, und die Haltung danach gelingt."""
     name, bedingung = wann
@@ -254,6 +298,7 @@ def main():
     parser.add_argument('--hoehen', type=lambda t: [float(v) for v in t.split(',')], default=[0.80],
                         help='so hoch ist die Fläche, auf die er jeweils abstellt, m')
     parser.add_argument('--abbruch', help='statt eines ganzen Auftrags: Schritt und Sekunden danach, zum Beispiel tragen:2.5')
+    parser.add_argument('--stoerungen', action='store_true', help='vor dem Abstellen geht erst einiges schief')
     args = parser.parse_args()
     netz.nur_dieser_rechner()
     rclpy.init()
@@ -277,6 +322,8 @@ def main():
             c.fahren(c.am_tisch[0], tempo=1.0)
             if not ganz(c, art, *ort, report):
                 break
+            if args.stoerungen:
+                stoerungen(c, art, hoehe, report)
             abstellen(c, art, hoehe, report)
     report['bestanden'] = c.failed == 0
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')

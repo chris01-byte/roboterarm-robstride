@@ -33,7 +33,7 @@ class Roboter:
         fertig = threading.Event()
 
         def laufen():
-            self.arm = attrappe.Attrappe(parameter_overrides=[Parameter(k, value=v) for k, v in {'tempo': 60.0, **parameter}.items()])
+            self.arm = attrappe.Attrappe(parameter_overrides=[Parameter(k, value=v) for k, v in {'tempo': 60.0, 'blick_s': 2.0, **parameter}.items()])
             fertig.set()
             while not self.schluss:
                 auftrag = self.arm.annahme.naechster()

@@ -18,7 +18,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from roboterarm_nachmessen.ablauf import ABSTAND, Steckengeblieben
 from roboterarm_nachmessen.platz import UMKREIS
-from roboterarm_planning import aufrecht, flaeche, gewicht, griffablauf, griffmeldung, karte, szene
+from roboterarm_planning import aufrecht, flaeche, gewicht, griff, griffablauf, griffmeldung, karte, szene
 from roboterarm_planning.flaeche_lesen import Flaechenleser
 from roboterarm_planning.planer import Abgebrochen
 from roboterarm_planning.pruefung import held_surface
@@ -34,6 +34,7 @@ KRAFT = 20.0                    # N je Finger
 # vorbei auf die Fläche: 2 bis 4 statt 5 bis 7 Blicke für eine Dose, und er reicht bis auf Tische von 0,55 m hinunter (29.12.2026).
 NEIGUNG = 20
 HEBEN = 0.03                    # m, so hoch hebt er zuerst, um zu wiegen
+AUFGESETZT, HOCH = 0.015, 0.04  # m: Näher über der Fläche hebt er den Gegenstand erst so hoch, bevor er einen Weg sucht
 SPIEL = 0.020                   # m, so viel weiter als der Gegenstand öffnet der Greifer vor dem Zustellen
 ANDERS = 0.010                  # m: Schließt der Greifer so viel weiter oder enger als gemessen, hat er etwas anderes
 HOEHE_ANDERS = 0.07             # m: Misst der Roboter die Fläche so viel höher oder tiefer als gemeldet, ist es eine andere
@@ -314,6 +315,7 @@ class Arbeit:
         """Mit dem Gegenstand, nachdem der Roboter gerade zurückgefahren ist. Zum Abstellen steht er weit genug weg, dann geht es auch dort."""
         g = self.gehalten
         scene = self.messen(platz=False).in_szene(self.ausgangsszene)
+        self._abheben()
         if self._steht_noch(scene) and self._gleich_hier():
             return
         if scene.table_front_x < NAH:                           # noch am Tisch: höchstens so, dass er wegfahren darf
@@ -325,6 +327,19 @@ class Arbeit:
             self.log.warning(f'in die Fahrhaltung: {text}')
             raise Ende(ausgang.KEIN_WEG)
         self._da()
+
+    def _abheben(self):
+        """Steht der Gegenstand nach einem Abbruch noch fast auf der Fläche, geht es zuerst gerade nach oben: Von dort kam er."""
+        g, eng = self.gehalten, self.looker.eng_hier(self.gehalten.traegt, AUFGESETZT)
+        if eng is None or eng[:2] != ('ziel_gehalten', 'tisch'):
+            return
+        start = self.planer.start(self.looker.joints)
+        hand = self.world.arm.links(start)[-1].reshape(4, 4) @ self.world.arm.grasp
+        self.planer.allow('ziel', 'tisch', True)
+        hoch = self.planer.pose(hand[:3, 3] + [0.0, 0.0, HOCH], griff.quat_from_matrix(hand[:3, :3]), start=start, linear=True)
+        self.fahre(hoch, 'abheben', skip={('ziel_gehalten', 'tisch')}, attached=g.traegt)
+        self.planer.allow('ziel', 'tisch', False)
+        self.looker.spin(0.5)
 
     def _da(self):
         """In der Fahrhaltung angekommen."""
@@ -531,6 +546,7 @@ class Arbeit:
         if not self._steht_noch(scene):
             self.looker.use(scene)
         self.kennt_umgebung = True
+        self._abheben()
         eng = self.looker.eng_hier(g.traegt)
         if eng is not None:
             self.log.info(f'zu nah: {eng[0]} ist {eng[2] * 1000:.0f} mm von {eng[1]} weg')
@@ -551,7 +567,10 @@ class Arbeit:
         if platz.stelle is None:
             self.log.info(f'kein Platz: {platz.grund}')
             self._zurueck_in_fahrhaltung()
-            raise Ende(ausgang.KEIN_PLATZ if platz.erreichbar or ort is None else griffmeldung.NICHT_ERREICHBAR, ort=ort)
+            if platz.erreichbar or ort is None:
+                raise Ende(ausgang.KEIN_PLATZ, ort=ort)
+            raise Ende(griffmeldung.NICHT_ERREICHBAR, 'Die Stelle zum Abstellen ist für den Arm von hier nicht erreichbar. '
+                                                      f'{f"„{g.name}“" if g.name else "Der Gegenstand"} ist noch im Greifer.', ort)
         self.schritt('hinfahren', 'Der Arm fährt über den Platz.')
         self.fahre(platz.bahn, 'über den Platz', attached=g.traegt)
         return self._absetzen(platz)
