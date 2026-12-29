@@ -1,0 +1,14 @@
+# Einen Gegenstand von der Flaeche nehmen, vor der der Roboter steht. Vertrag: contracts/auftrag.md
+
+string gegenstand                   # Name fuer die Person, etwa "Dose". Darf leer sein
+string DOSE=dose                    # rund, oben zu: Dose, Flasche
+string BECHER=becher                # rund, oben offen: Becher, Glas, Tasse
+string SCHACHTEL=schachtel          # eckig
+string form
+geometry_msgs/PointStamped ort      # wo er steht, seine Mitte. z: Hoehe der Flaeche, auf der er steht
+float32 ungenau                     # m, so weit liegt ort hoechstens daneben. 0: 0,05
+---
+Ergebnis ergebnis
+---
+string schritt                      # ein Wort, etwa "umsehen". Alle stehen im Vertrag
+string text                         # ein Satz fuer die Person

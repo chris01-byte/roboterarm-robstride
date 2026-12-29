@@ -87,6 +87,9 @@ Die Haltungen stehen im SRDF `src/roboterarm_moveit_config/config/roboterarm.srd
 | Tragen | `tragen` | 0, 0, 0, 90, 90, 0 | mit Gegenstand fahren, nicht am Tisch |
 | Bereit | `bereit` | 0, 35, 0, 90, 90, −20 | vor der Arbeit am Tisch |
 | Tragen am Tisch | `tragen_am_tisch` | −55, 88, 134, 107, 161, 41 | nach dem Anheben, solange der Roboter am Tisch steht |
+| Fahren | `fahren` | 0, 0, 5, 25, 90, 65 | mit Gegenstand durch die Wohnung fahren (HomeMY) |
+
+In „Fahren“ hängt der Arm, nur die Hand ist nach vorn gebogen (Fahr-Sitzung des HomeMY, 29.12.2026): Der Roboter bleibt so schmal wie mit hängenden Armen und dreht sich im selben Kreis. Zeigte der Greifer beim Greifen um n Grad nach unten, sind es J4 = 25 + n/4 und J6 = 90 − n − J4, dann steht der Gegenstand senkrecht. Nachgerechnet für n von 0 bis 40 mit Dose, Becher, Schachtel und einer 30 cm hohen Flasche: Der Arm bleibt mindestens 3 cm vom Körper des HomeMY weg, der Gegenstand 3,9 cm. MoveIts gröbere Hülle hat bei n = 40 noch 1 mm. „Tragen“ steht 9 cm weiter vor und ist die Haltung zum Warten vor einem Tisch.
 
 Aus der Ruhe hebt der Arm erst J4 auf 50° an und dreht dann J5 auf 90°, zurück umgekehrt (Entscheidung vom 21.12.2026). J5 dreht sich nie, solange der Arm hängt: Die Finger stehen offen bis 7 cm nach jeder Seite und kommen der Glocke des Roboters bis auf 2 mm nahe, auch der schlankeren. MoveIt rechnet mit gröberen Hüllen und lehnt das ab. Am HomeMy bleiben mit offenem Greifer, gerechnet mit diesen Hüllen:
 

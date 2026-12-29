@@ -504,7 +504,7 @@ def test_the_checker_passes_the_example_and_leaves_the_environment_as_it_was(pru
     monkeypatch.delenv(szene.KOERPER_ENV, raising=False)
     bericht = pruefer.pruefen(BEISPIEL, arbeit=False)
     assert bericht['fehler'] == []
-    assert len(bericht['gruppen']['feste Haltungen']) == 5
+    assert len(bericht['gruppen']['feste Haltungen']) == 6
     assert len(bericht['gruppen']['Kalibrierlagen']) == 24
     assert not any('ruhe:' in h for h in bericht['hinweise']), 'die Ruhe hängt mit Absicht nah am Körper'
     for gruppe in bericht['gruppen'].values():

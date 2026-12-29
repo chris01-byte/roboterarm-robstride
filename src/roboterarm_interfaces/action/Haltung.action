@@ -1,0 +1,9 @@
+# Eine Haltung einnehmen, nach der der Roboter fahren darf. Vertrag: contracts/auftrag.md
+
+string FAHREN=fahren                # mit leerer Hand haengt der Arm, sonst haelt er den Gegenstand senkrecht vor sich
+string haltung
+---
+Ergebnis ergebnis
+---
+string schritt
+string text

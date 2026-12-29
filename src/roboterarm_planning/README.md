@@ -19,6 +19,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `roboterarm_planning/pruefung.py` | Prüft Bahnen mit der genauen Oberfläche der Glieder gegen die Szene und misst ihre Abstände, ohne ROS. |
 | `roboterarm_planning/planer.py` | Zugang zu MoveIt: planen, ausführen, Szene ändern. Neue Bahnen beginnen am Sollwert des Bahnreglers. Startstellungen bis 2° jenseits einer Grenze setzt er auf die Grenze. Mit `extra` stehen Körper nur für diese eine Planung im Weg. Vor jeder Fahrt hört der Wächter, wo der Arm unterwegs Luft hat (`announce`, [Vertrag](../../contracts/frei.md)). |
 | `roboterarm_planning/griffablauf.py` | Plant einen Griff Schritt für Schritt und fährt auf Wunsch genau die geprüften Bahnen. |
+| `roboterarm_planning/aufrecht.py` | Sucht Wege, auf denen der Gegenstand im Greifer senkrecht bleibt, und die Fahrhaltung: [Senkrecht tragen](#senkrecht-tragen). Ohne ROS. |
 | `roboterarm_planning/gewicht.py`, `config/gewicht.yaml` | Wiegt beim Anheben, was im Greifer ist: aus den Momenten der Gelenke, einmal ohne und einmal mit Gegenstand. Ohne ROS. |
 | `roboterarm_planning/griffmeldung.py` | Meldet auf `arm/griff`, wie ein Griff ausging, mit einem Satz für die Person ([Vertrag](../../contracts/griff.md)). |
 | `roboterarm_planning/szene_node.py` | Lädt die Szene in MoveIt, Knoten `pruefszene`, Parameter `koerpermodell` und `arm`. |
@@ -26,6 +27,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `test/test_flaeche.py` | 40 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
 | `test/test_flaeche_lesen.py` | 12 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 24 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
+| `test/test_aufrecht.py` | 12 Prüfungen der senkrechten Wege, ohne ROS. |
 | `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht, wie der Arm sich nach dem Durchhang einstellt, und was der Wächter vor jeder Fahrt hört. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
@@ -87,6 +89,20 @@ Pilz lehnt knapp 1 % der geraden Bahnen ab, weil ein Gelenk seine Beschleunigung
 Der Vorgriff bleibt mindestens 1° vor jeder Gelenkgrenze (`LIMIT_MARGIN`). Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Läge ein Gelenk auf seiner Grenze, lehnte MoveIt das ab. Mit 2° fiel die vorderste Reihe der Griffkarte weg, dort steht J3 im Vorgriff bei 148° bis 149°.
 
 **Wiegen:** Der Arm hebt zuerst nur 3 cm und wiegt dabei. Was über 0,85 kg liegt, mit 0,10 kg Spielraum für die Messung, stellt er denselben Weg gerade wieder ab: Ab 1,27 kg gäbe J4 in der ungünstigsten Stellung nach. In der Simulation liegt die Messung höchstens 0,03 kg daneben, mit dreifacher Reibung 0,05 kg. J2 allein läge wegen seines Getriebes bis 0,5 kg daneben, deshalb zählt jedes Gelenk nach Hebel und Reibung. Am echten Arm sind Reibung und Eichung noch zu bestimmen.
+
+## Senkrecht tragen
+
+Auf freien Fahrten dreht MoveIt alle sechs Gelenke gleichmäßig. Eine Tasse kippte dabei: vom angehobenen Griff nach „Tragen am Tisch“ im Mittel um 25, höchstens um 54 Grad, von dort nach „Tragen“ um 46 bis 63 Grad (20 Griffe, gerechnet am 29.12.2026).
+
+`aufrecht.py` sucht den Weg deshalb nur in J1 bis J4. J5 und J6 folgen daraus: Zu zwei von drei Stellungen der ersten vier Gelenke gibt es eine Hand, in der der Gegenstand senkrecht steht, fast nie zwei. So steht er auf dem ganzen Weg genau senkrecht, nicht nur ungefähr.
+
+1. **Gerade** in J1 bis J4, das reicht am Tisch immer.
+2. **Über einen Zwischenhalt** wie in „Tragen“: erst zurück, dann hinunter. Das braucht er über einer Küchenzeile, wo der gerade Weg durch die Platte führte.
+3. **Gesucht** mit zwei Bäumen, die aufeinander zuwachsen (RRT-Connect), wenn beides nicht geht.
+
+Danach rundet er die Ecken und gibt jedem Punkt seine Zeit, mit denselben Grenzen wie MoveIt. Geprüft wird unterwegs die genaue Oberfläche des Arms, die Hülle, mit der MoveIt plant, und ob der Gegenstand den eigenen Arm trifft. Wie jede Bahn geht der Weg danach noch durch die unabhängige Prüfung.
+
+Gerechnet an Flächen von 0,55 bis 0,92 m, 39 Griffe, der Roboter 68 und 60 cm vor der Kante: Alle 78 Wege in die Fahrhaltung gelingen, gefunden in höchstens 2,6 s, gefahren in 4 bis 10 s.
 
 ## Unabhängige Prüfung
 

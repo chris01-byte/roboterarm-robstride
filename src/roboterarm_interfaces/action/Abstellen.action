@@ -1,0 +1,9 @@
+# Was der Arm haelt, auf die Flaeche stellen, vor der der Roboter steht. Vertrag: contracts/auftrag.md
+
+geometry_msgs/PointStamped ort      # wohin, seine Mitte. z: Hoehe der Flaeche. Ohne frame_id: der beste freie Platz vor dem Arm
+float32 umkreis                     # m, so weit daneben ist auch recht. 0: 0,15
+---
+Ergebnis ergebnis
+---
+string schritt
+string text
