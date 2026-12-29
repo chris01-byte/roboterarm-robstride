@@ -145,6 +145,48 @@ def test_a_strip_of_wall_is_no_table(world):
     assert n[2] > 0.999 and off == pytest.approx(-0.27, abs=0.002), 'ein Boden 3 cm höher als gemeldet fällt weiter auf'
 
 
+def aufrecht(rng, x, y, z, anzahl, rauschen=0.0015):
+    """Punkte einer senkrechten Vorderseite bei x, von bis quer und hoch."""
+    return np.column_stack([np.full(anzahl, x), rng.uniform(*y, anzahl), rng.uniform(*z, anzahl)]) + rng.normal(0, rauschen, (anzahl, 3))
+
+
+@pytest.mark.parametrize('von, bis', [(-0.025, 0.0), (-0.026, -0.010)])
+def test_the_front_of_a_board_is_no_table(von, bis):
+    """Die Kamera sieht ein 2,5 cm dickes Brett von vorn, ganz oder nur unten, daneben eine Wand, aber nicht seine Oberseite.
+
+    Am runden Tisch neben einem Stuhl und in einem 1,02 m hohen Fach blieb der Arm deshalb stehen: „2,1 cm tiefer, als der
+    Roboter gemessen hat“ (29.12.2026).
+    """
+    rng = np.random.default_rng(1)
+    brett = aufrecht(rng, 0.40, (-0.3, 0.3), (von, bis), 6000)
+    wand = aufrecht(rng, 0.60, (0.2, 0.4), (-0.3, 0.3), 12000)
+    for punkte in (brett, np.vstack([brett, wand])):
+        assert messen.table_plane(punkte, 0.0) is None
+
+
+def test_a_thin_board_on_the_table_changes_nothing():
+    """Es liegt auf der Fläche und füllt die Hälfte des Bilds. Senkrecht ist daran nur sein Rand."""
+    rng = np.random.default_rng(4)
+    platte = np.column_stack([rng.uniform(0.4, 0.8, 9000), rng.uniform(-0.3, 0.0, 9000), rng.normal(0, 0.0012, 9000)])
+    brett = np.column_stack([rng.uniform(0.4, 0.8, 9000), rng.uniform(0.0, 0.3, 9000), 0.008 + rng.normal(0, 0.0012, 9000)])
+    rand = aufrecht(rng, 0.40, (0.0, 0.3), (0.0, 0.008), 600)
+    gefunden = messen.table_plane(np.vstack([platte, brett, rand]), 0.0)
+    assert gefunden is not None and abs(gefunden[1]) < 0.009
+
+
+@pytest.mark.parametrize('daneben', [-0.03, 0.03])
+def test_a_table_at_the_wrong_height_is_still_noticed(daneben):
+    """Beim ersten Blick muss er merken, wenn der Roboter sich um 3 cm vermessen hat, auch mit einer Wand im Bild."""
+    rng = np.random.default_rng(2)
+    n = 8000
+    tisch = np.column_stack([rng.uniform(0.4, 0.8, n), rng.uniform(-0.3, 0.3, n), daneben + rng.normal(0, 0.0015, n)])
+    wand = aufrecht(rng, 0.80, (-0.4, 0.4), (-0.3, 0.3), 12000)
+    gefunden = messen.table_plane(np.vstack([tisch, wand]), 0.0)
+    assert gefunden is not None and gefunden[1] == pytest.approx(daneben, abs=0.002)
+    assert messen.table_plane(np.vstack([tisch, wand]), 0.0, sure=True) is None         # später nicht mehr: Da kennt er die Höhe
+    assert messen.table_plane(np.vstack([tisch, wand]), daneben, sure=True)[1] == pytest.approx(daneben, abs=0.002)
+
+
 def test_nothing_there(world):
     x, y = spot(world)
     cam = look(world, x, y)

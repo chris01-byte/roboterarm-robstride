@@ -22,6 +22,10 @@ from scipy import ndimage
 
 KINDS_ROUND = ('dose', 'becher')
 NEAR_GUESS = 0.010              # m, so well the height of the table is known beforehand (flaeche.KAMERA)
+THIN = 0.75                     # share of the points within 8 mm of a table that lie within 4 mm, half in a slice of a wall
+# Upright: seen from above, more than this share of its places of 1 cm have points further than 12 mm above or below as well.
+# In 140 calculated views of tables and shelves 0.38 at most, at the front of a board 0.99 (2026-12-29).
+UPRIGHT, PLACE, BESIDE = 0.6, 0.01, (0.012, 0.05)
 SMALL_REST = 0.17               # m: Of a table seen less wide than that, the tilt is not to be trusted, see _layer
 LEVEL = math.cos(math.radians(4.0))     # tables stand level, and the calibrated camera adds less than a degree
 
@@ -48,19 +52,22 @@ def median_of(results):
                    height=middle('height'), table_z=middle('table_z'))
 
 
-def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
+def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None, sure=False):
     """Horizontal-ish plane with the most points near it: (normal, offset) with normal . p = offset.
 
     z_guess: where the table should be. A large plate or board on it can fill more of the image than the table itself, so
     a plane right there wins, if it has a fair share of the points. Only without one the search goes up to 5 cm away.
+    sure: an earlier view has shown the table there. A view without it, of the rim or of a chair, then says nothing about it.
     """
     if z_guess is not None:
         close = np.abs(points[:, 2] - z_guess)
         near = points[close < NEAR_GUESS]
         if len(near) >= max(300, 0.2 * np.sum(close < 0.05)):
             found = _layer(near, tol)
-            if found is not None:
+            if found is not None and not _upright(points, *found):
                 return found
+        if sure:
+            return None
     rng = rng or np.random.default_rng(0)
     pts = points if z_guess is None else points[np.abs(points[:, 2] - z_guess) < 0.05]
     if len(pts) < 50:
@@ -82,12 +89,22 @@ def table_plane(points, z_guess=None, tol=0.004, iterations=200, rng=None):
     if best[1] is None:
         return None
     n, off = best[1]
-    near = pts[np.abs(pts @ n - off) < tol]
+    away = np.abs(pts @ n - off)
+    if z_guess is not None and (np.sum(away < tol) < THIN * np.sum(away < 2 * tol) or _upright(points, n, off)):
+        return None
+    near = pts[away < tol]
     # least squares refinement on the inliers
     centroid = near.mean(axis=0)
     _, _, vt = np.linalg.svd(near - centroid, full_matrices=False)
     n = vt[-1] if vt[-1][2] > 0 else -vt[-1]
     return (n, float(n @ centroid)) if n[2] >= LEVEL else None        # a strip of wall in a cupboard is no table
+
+
+def _upright(points, n, off, tol=0.004):
+    """Is this plane only a slice of something upright, the front of a board or the back of a chair? It goes on above and below."""
+    away, places = np.abs(points @ n - off), np.floor(points[:, :2] / PLACE).astype(np.int64) @ [1, 1 << 20]
+    beside = np.unique(places[(away > BESIDE[0]) & (away < BESIDE[1])])
+    return bool(np.isin(np.unique(places[away < tol]), beside).mean() > UPRIGHT)
 
 
 def _layer(points, tol):
@@ -117,18 +134,19 @@ def _layer(points, tol):
     return n, off
 
 
-def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_error=None):
+def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_error=None, sure=False):
     """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame.
 
     hint_error: how far off the hint can be at most, m, if that is known. Then only a second object that close is a reason
     for doubt, and what begins further away is a neighbour: In a cupboard one was taken for the cup hidden behind it.
     None: as the OAK reports it, see suchradius and zweifel_abstand in nachmessen.yaml.
+    sure: the camera has seen the table at z_guess before (table_plane).
     """
     m = cfg['messen']
     far = m['suchradius'] if hint_error is None else min(m['suchradius'], hint_error + m['halb'])
     if gripper_filter is not None:
         points = points[~gripper_filter(points)]
-    plane = table_plane(points, z_guess)
+    plane = table_plane(points, z_guess, sure=sure)
     if plane is None:
         return Measurement(False, 'keine Tischebene')
     n, off = plane

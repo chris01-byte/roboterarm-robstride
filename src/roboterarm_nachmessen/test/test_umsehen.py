@@ -729,6 +729,24 @@ def test_a_round_table_lies_behind_its_line(welt, monkeypatch):
     assert 'tisch' not in gezeichnet and {'tisch_platte', 'tisch_fuss', 'boden'} <= set(gezeichnet)
 
 
+def test_once_the_camera_has_seen_the_surface_a_view_without_it_changes_nothing(welt, monkeypatch):
+    """Spätere Blicke zeigen oft nur den Rand der Platte oder eine Stuhllehne. Bis dahin muss er jede andere Höhe melden."""
+    scene, ort = vor(welt, 0.75, 0.14)
+    gefragt, messe = [], messen.measure
+
+    def mitschreiben(*args, **mehr):
+        gefragt.append((args[7], messe(*args, **mehr)))
+        return gefragt[-1][1]
+    monkeypatch.setattr(messen, 'measure', mitschreiben)
+    fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort)], gemeldet=ort + [0.01, -0.01])
+    assert fund.wahl and len(gefragt) >= 2
+    gesehen = False
+    for sicher, messung in gefragt:
+        assert sicher is gesehen
+        gesehen = gesehen or bool(messung.table_z)
+    assert gesehen
+
+
 def test_what_only_the_coarse_hull_touches_may_stay_unseen(welt):
     """MoveIts Finger sind größer als die wirklichen. Eine einzige ungesehene Zelle dort hielt den Arm am leeren Tisch auf."""
     scene, ort = vor(welt, 0.75)
