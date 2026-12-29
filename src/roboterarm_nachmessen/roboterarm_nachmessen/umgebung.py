@@ -199,12 +199,20 @@ def runder_tisch(scene, ort, durchmesser, versetzt=0.0, dick=0.025):
 
 
 def stuehle(rng, scene, tisch):
-    """Ein oder zwei Stühle links und rechts an einem runden Tisch aus runder_tisch(), die Lehne außen. Als Körper aus tiefe."""
+    """Bis zu zwei Stühle links und rechts an einem runden Tisch aus runder_tisch(), die Lehne außen. Als Körper aus tiefe.
+
+    Wo der Roboter steht, ist keiner: 40 cm nach jeder Seite seiner Mitte, bis zur Kante der Fläche.
+    """
     platte, zum_roboter = tisch[0], next(b for b in scene.obstacles if b.name == 'tisch').yaw + math.pi
-    aus = []
+    aus, (_, _, _, (kante, c, s)) = [], _von_der_kante(scene, (0.0, 0.0))
     for seite in rng.permutation([-1, 1])[:rng.integers(1, 3)]:
         gier = zum_roboter + seite * rng.uniform(1.0, 2.0)                      # rad, von der Tischmitte aus
         weit, hoch, wo = platte.radius + rng.uniform(0.03, 0.25), rng.uniform(0.82, 0.95), 'links' if seite > 0 else 'rechts'
+        ecken = np.array([[platte.x, platte.y] + x * np.array([math.cos(gier), math.sin(gier)])
+                          + y * np.array([-math.sin(gier), math.cos(gier)]) for x in (weit - 0.40, weit + 0.02) for y in (-0.21, 0.21)])
+        vorn, quer = ecken @ [c, s] - kante, ecken @ [-s, c] - abs(scene.foot[1])
+        if ((vorn < 0.0) & (np.abs(quer) < 0.40)).any():
+            continue
         for name, x, tief, von, bis in (('lehne', weit, 0.04, 0.47, hoch), ('sitz', weit - 0.20, 0.40, 0.0, 0.47)):
             mitte = platte.x + x * math.cos(gier), platte.y + x * math.sin(gier), scene.floor_z + (von + bis) / 2
             aus.append(tiefe.Box(f'stuhl_{wo}_{name}', mitte, (tief, 0.42, bis - von), gier))

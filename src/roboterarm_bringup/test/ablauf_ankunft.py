@@ -17,8 +17,9 @@ Der Roboter steht vor einer Fläche, der Arm hängt. Wie hoch und wie weit weg s
   fronten   Unter der Kante und daneben ist geschlossen (D2d): 40 Fächer zwischen Türen und Schubladen, neben jedem zweiten
             steht seine eigene Tür offen, und 20 Arbeitsplatten über Schubladen, über mancher Kante ragt ein Pfannenstiel. Die
             Griffe stehen bis 9 cm vor. Auch davon sagt dem Arm niemand etwas.
-  runde     Runde Tische (D2e), 60 bis 150 cm groß, an jedem hohen ein oder zwei Stühle. Gemeldet wird die Gerade, die den Tisch
-            vorn berührt. Von Rundung und Stühlen sagt dem Arm niemand etwas.
+  runde     Runde Tische (D2e), 60 bis 150 cm groß, an den meisten hohen Stühle. Gemeldet wird die Gerade, die den Tisch vorn
+            berührt. Der Roboter kommt bis 25 oder 40 Grad neben der Richtung zur Tischmitte an. Von Rundung und Stühlen weiß der
+            Arm nichts.
   fehler    Der Roboter misst nichts, misst im Fahren, steht schief, sagt nicht, wie viel Platz neben ihm ist, oder die Höhe
             ist 3 cm falsch: Der Arm muss stehen bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
 
@@ -173,18 +174,27 @@ def fronten(schraenke=40, platten=20):
     return aus
 
 
-def runde(anzahl=40, durchmesser=(0.60, 1.50)):
-    """Runde Tische, die Hälfte kleiner als 83 cm. Der Roboter meldet die Gerade, die sie vorn berührt (contracts/flaeche.md, Regel 11).
+def runde(anzahl=40, durchmesser=(0.60, 1.50), daneben=(-25.0, 40.0)):
+    """Runde Tische, die Hälfte kleiner als 83 cm. Der Roboter meldet die Gerade quer zu sich, die sie vorn berührt (Regel 11).
 
-    Er fährt in der Richtung vom Gegenstand zur Tischmitte heran, der vorderste Punkt liegt bis 8 cm neben dem Gegenstand.
+    Er bleibt in der Richtung, aus der er kommt, wenn sie höchstens daneben Grad neben der vom Gegenstand zur Tischmitte liegt,
+    nach außen und nach innen, und der Arm so hinreicht. Die Gerade liegt wie beim L2 des HomeMy im Mittel 4,5 mm zu weit hinten.
     """
+    from roboterarm_planning import standplatz
     aus = []
     for a in flaechen(anzahl, hoehen=(0.55, 0.80), zufall=34):
         rng = np.random.default_rng(6000 + a['nr'])
-        gross = durchmesser[0] + (durchmesser[1] - durchmesser[0]) * float(rng.random()) ** 2
-        versetzt = float(rng.uniform(-0.08, 0.08))
-        weiter = max(0.0, gross / 2 - math.sqrt((gross / 2 - 0.05) ** 2 - versetzt ** 2) - a['tief'])   # 5 cm vom Rand
-        a |= {'tief': a['tief'] + weiter, 'platte': PLATTE, 'rund': {'durchmesser': gross, 'versetzt': versetzt},
+        radius = (durchmesser[0] + (durchmesser[1] - durchmesser[0]) * float(rng.random()) ** 2) / 2
+        zur_mitte = radius - max(0.05, min(a['tief'], radius))                  # m, mindestens 5 cm vom Rand
+        winkel = math.radians(float(rng.uniform(*daneben)))
+        while standplatz.bester(a['tisch'], radius - zur_mitte * math.cos(winkel)) is None:
+            winkel *= 0.95
+        tief = radius - zur_mitte * math.cos(winkel)
+        kante = a['kante'] + standplatz.bester(a['tisch'], tief) - standplatz.bester(a['tisch'], a['tief'])
+        weiter = kante + tief - a['steht'][0]
+        gemessen = kante + min(0.010, float(rng.normal(0.0045, 0.002))), 0.0, a['gemessen'][2]
+        a |= {'kante': kante, 'tief': tief, 'platte': PLATTE, 'schief_deg': 0.0, 'wahr': (kante, 0.0, a['tisch']), 'gemessen': gemessen,
+              'winkel': math.degrees(winkel), 'rund': {'durchmesser': 2 * radius, 'versetzt': zur_mitte * math.sin(winkel)},
               'stuehle': 100 + a['nr'] if a['tisch'] > 0.66 else None}
         for name in ('steht', 'gemeldet'):
             a[name] = [round(a[name][0] + weiter, 4), a[name][1]]

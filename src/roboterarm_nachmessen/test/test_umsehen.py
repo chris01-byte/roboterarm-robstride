@@ -696,7 +696,7 @@ def test_between_closed_doors_he_looks_before_he_reaches_through(welt, nr):
         assert not any(b.contains(weg, 0.009).any() for b in koerper)
 
 
-@pytest.mark.parametrize('durchmesser, versetzt', [(0.60, 0.0), (0.90, 0.08), (1.40, -0.08)])
+@pytest.mark.parametrize('durchmesser, versetzt', [(0.60, 0.0), (0.90, 0.08), (1.40, -0.08), (1.20, 0.28)])
 def test_at_a_round_table_the_line_in_front_of_it_is_enough(welt, durchmesser, versetzt):
     """Der Roboter meldet die Gerade, die den Tisch vorn berührt (contracts/flaeche.md, Regel 11). Dass der Tisch daneben
     zurückweicht und dort Stühle stehen, weiß der Arm nicht."""
