@@ -36,7 +36,7 @@ WEITE = math.radians(25.0)      # so weit reicht ein Ast beim Suchen
 # Wegenetz: So viele Haltungen würfelt es, so viele Nachbarn bekommt jede, eine später dazugekommene mehr. Ein Weg wird grob an
 # STUFEN Haltungen nachgesehen. Dabei zählt ein Punkt im Ungesehenen wie GROB genaue.
 KNOTEN, NACHBARN, ANSCHLUESSE, STUFEN, GROB = 1500, 10, 30, 8, 10
-PRUEFUNGEN, VIEL = 400, 1000    # so viele Wege werden je Bild höchstens genau geprüft, meist reichen 60, siehe Wegenetz.weg
+PRUEFUNGEN, VIEL = 200, 1000    # so viele Wege werden für ein Ziel höchstens genau geprüft, meist reichen 20, siehe Wegenetz.weg
 UMWEG, HALT = 0.1, 0.01         # so viele Punkte im Ungesehenen wiegt 1 rad Umweg auf, und ein Halt mehr
 DICHTER, STREUUNG = 80, math.radians(6.0)       # siehe Wegenetz.verdichten
 KUERZEN_S = 1.0                 # so lange werden Abkürzungen auf einem gefundenen Weg gesucht
@@ -537,6 +537,7 @@ class Wegenetz:
         Es zählt, durch wie viel Ungesehenes er führt, und was das Ziel selbst noch kostet. Er ist genau geprüft. Führt er durch
         weniger als VIEL Ungesehenes, ist er auch der beste. Sonst muss die Kamera ohnehin erst hinsehen.
         """
+        geprueft = 0
         while True:
             offen = np.flatnonzero(np.isfinite(self.fehlt))
             i, j = self.kanten[offen].T
@@ -552,7 +553,8 @@ class Wegenetz:
             kette.reverse()
             strecken = [self.nummer[min(a, b), max(a, b)] for a, b in zip(kette, kette[1:])]
             offen = [k for k in strecken if not self.genau[k]]
-            if offen and self.genau.sum() > PRUEFUNGEN:         # aus der Enge hier findet er nicht heraus
+            geprueft += len(offen)
+            if geprueft > PRUEFUNGEN:                           # dorthin kommt er wohl nicht, und ein anderes Ziel ist schneller
                 return None
             for k in offen:
                 self._pruefen(k)

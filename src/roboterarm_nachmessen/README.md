@@ -104,11 +104,11 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 
 | Greifer beim Greifen | Platz gefunden | Blicke im Mittel |
 | --- | --- | --- |
-| 20 Grad nach unten | 101 von 104, bei zweien der übrigen war keiner frei oder der Roboter zu nah | 3,7 |
-| 40 Grad nach unten | 9 von 10 | 3,0 |
-| waagrecht | 8 von 10 | 6,1 |
+| 20 Grad nach unten | 59 von 60 | 3,7 |
+| waagrecht | 19 von 20 | 4,8 |
+| 40 Grad nach unten | 14 von 20, über 0,87 m Höhe meist nicht | 3,2 |
 
-Dabei kam kein Weg näher als 14 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel.
+Dabei kam kein Weg näher als 18 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel.
 
 ## Wie der Arm fährt
 
