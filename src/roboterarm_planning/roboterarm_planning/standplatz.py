@@ -3,6 +3,8 @@
 Je höher die Fläche, desto weiter weg: Neben einer Küchenzeile von 0,91 m ist die Schulter nur 15 cm höher als die Platte,
 und nahe Gegenstände lägen im Ellbogen. Die Bereiche stehen in config/standplatz.yaml, gerechnet mit
 tools/greifraum/standplatz.py. Zwischen zwei Höhen zählt nur, was bei beiden geht.
+
+Zum Abstellen gilt eine eigene Regel, siehe abstellen(): config/abstellen.yaml, gerechnet mit tools/greifraum/abstellen.py.
 """
 from functools import lru_cache
 from pathlib import Path
@@ -10,12 +12,12 @@ from pathlib import Path
 import yaml
 
 
-@lru_cache(maxsize=1)
-def tabelle():
-    local = Path(__file__).resolve().parents[1] / 'config' / 'standplatz.yaml'
+@lru_cache(maxsize=2)
+def tabelle(name='standplatz.yaml'):
+    local = Path(__file__).resolve().parents[1] / 'config' / name
     if not local.exists():
         from ament_index_python.packages import get_package_share_directory
-        local = Path(get_package_share_directory('roboterarm_planning')) / 'config' / 'standplatz.yaml'
+        local = Path(get_package_share_directory('roboterarm_planning')) / 'config' / name
     return yaml.safe_load(local.read_text(encoding='utf-8'))
 
 
@@ -62,3 +64,21 @@ def bester(hoehe, tiefe):
         if wahl:
             return -max(wahl)[1]
     return None
+
+
+def abstellen(hoehe):
+    """(Abstand, (von, bis)), um etwas abzustellen, in m: So weit vor der Kante soll der Roboter stehen, und überall dazwischen hinter der
+    Kante geht es dann, von 11 cm außen bis 1 cm innen neben der Schulter. None: Auf dieser Höhe geht es nicht.
+
+    Der Abstand ist an jeder Fläche derselbe. Näher stößt der Gegenstand in der Fahrhaltung vorn an, weiter weg reicht der Arm nicht
+    so tief. Der Bereich gilt auch, wenn der Roboter 3 cm näher oder 2 cm weiter weg steht.
+    """
+    t = tabelle('abstellen.yaml')
+    hoehen = sorted(t['tiefen'])
+    if not hoehen[0] <= hoehe <= hoehen[-1]:
+        return None
+    teile = [t['tiefen'][h] for h in {max(h for h in hoehen if h <= hoehe), min(h for h in hoehen if h >= hoehe)}]
+    if any(b is None for b in teile):
+        return None
+    von, bis = max(b[0] for b in teile), min(b[1] for b in teile)
+    return (t['abstand'], (von, bis)) if von <= bis else None

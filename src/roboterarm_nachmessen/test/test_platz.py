@@ -16,9 +16,22 @@ NEIGUNG, UNTEN, RADIUS, HOCH = math.radians(20), 0.06, 0.0325, 0.115
 VORN = 0.42                     # m vor der Kante steht der Roboter beim Abstellen
 
 
+@pytest.fixture(scope='module', autouse=True)
+def schneller():
+    """Weniger Haltungen als am Arm. Er sieht dann öfter hin, aber die Prüfungen dauern halb so lange."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(aufrecht, 'KNOTEN', 700)
+        m.setattr(platz, 'VORRAT', 20000)
+        m.setattr(platz, 'STELLEN', 6)
+        yield
+
+
 @pytest.fixture(scope='module')
 def umsicht():
-    return umsehen.Umsicht(kuenstlich.World())
+    """Ohne den breitesten Teil der Glocke: An ihm steht die Hand des Beispielkörpers in der Fahrhaltung nur 6 mm. HomeMYs ist schmaler."""
+    world = kuenstlich.World()
+    world.scene = replace(world.scene, obstacles=tuple(b for b in world.scene.obstacles if b.name not in ('koerper_glocke_5', 'koerper_glocke_6')))
+    return umsehen.Umsicht(world)
 
 
 @pytest.fixture(scope='module')
@@ -122,6 +135,18 @@ def test_the_arm_only_goes_where_the_camera_saw_free_space(leer):
     assert leer.bleibt_im_gesehenen(p.weg, scene)
     vor = umsehen.erreichbar.HERAN + 1
     assert leer.bleibt_im_gesehenen(p.stelle.haltungen[vor - 1:], scene) and leer.bleibt_im_gesehenen(p.stelle.haltungen[:vor], scene)
+
+
+def test_after_putting_down_the_empty_hand_finds_the_way_back(leer):
+    """Durch gesehenen Raum, und an dem vorbei, was er gerade abgestellt hat."""
+    s, stelle = leer.suche, leer.platz.stelle
+    steht = szene.Cylinder('ziel', (*stelle.ort, leer.scene.table_top_z + HOCH / 2), RADIUS, HOCH - 0.002)
+    weg = s.heimweg(np.asarray(stelle.haltungen[0]), steht)
+    np.testing.assert_allclose((weg[0], weg[-1]), (stelle.haltungen[0], aufrecht.fahrhaltung(NEIGUNG)), atol=1e-6)
+    assert check_path(leer.world.geometry, replace(leer.scene, obstacles=(steht,)), JOINTS, weg, margin=0.010) is None
+    fuss = {('arm_base_link', b.name) for b in s.mit_karte.obstacles}
+    nah = [d for *_, spot in along(leer.world.geometry, s.mit_karte, JOINTS, weg, 0.01, skip=fuss) for (_, b), d in spot.items() if b == 'karte']
+    assert min(nah, default=1.0) >= karte.ZELLE / 2 - 1e-6
 
 
 def test_for_moveit_only_its_own_bulk_is_free_in_unseen_space(leer):

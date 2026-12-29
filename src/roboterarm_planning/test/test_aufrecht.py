@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import ndimage
 from scipy.spatial import cKDTree
 
 SRC = Path(__file__).resolve().parents[2]
@@ -25,6 +26,15 @@ UNTEN = 0.06
 def world():
     from roboterarm_nachmessen import kuenstlich
     return kuenstlich.World()
+
+
+@pytest.fixture(scope='module')
+def schmal():
+    """Ohne den breitesten Teil der Glocke: An ihm steht die Hand des Beispielkörpers in der Fahrhaltung nur 6 mm. HomeMYs ist schmaler."""
+    from roboterarm_nachmessen import kuenstlich
+    world = kuenstlich.World()
+    world.scene = replace(world.scene, obstacles=tuple(b for b in world.scene.obstacles if b.name not in ('koerper_glocke_5', 'koerper_glocke_6')))
+    return world
 
 
 @pytest.fixture(scope='module')
@@ -168,3 +178,95 @@ def test_the_timetable_keeps_every_joint_within_its_limits(world, huelle):
     # Kein Gelenk könnte schneller: Fast überall ist eines am Anschlag.
     voll = np.maximum(np.abs(tempo).max(axis=1) / aufrecht.TEMPO, np.abs(gas).max(axis=1) / aufrecht.BESCHLEUNIGUNG)
     assert np.mean(voll > 0.9) > 0.8
+
+
+def test_there_is_a_timetable_for_every_path():
+    """Auch mit scharfen Ecken, wenn er auf demselben Weg umkehrt, und mit winzigen Schritten. Einmal kamen 154 500 s heraus."""
+    rng = np.random.default_rng(0)
+    gerade = np.linspace(0.0, 1.0, 40)[:, None] * [0.8, 0.0, -0.5, 0.3, 0.0, 0.1]
+    hin_und_her = np.vstack([gerade, gerade[-2::-1]])
+    ecke = np.vstack([gerade, gerade[-1] + gerade[1:, [2, 0, 1, 4, 3, 5]]])
+    winzig = np.vstack([gerade[:20], gerade[19] + 1e-4 * gerade[1:5], gerade[20:]])
+    zittert = gerade + rng.normal(0.0, 0.002, gerade.shape)
+    for weg in (gerade, hin_und_her, ecke, winzig, zittert, gerade[:2], gerade[[0, -1]], gerade[:3], ecke[::3]):
+        zeiten, tempo, gas = aufrecht.fahrplan(weg)
+        lang = np.abs(np.diff(weg, axis=0)).max(axis=1).sum()
+        assert len(zeiten) == len(weg) and np.all(np.diff(zeiten) > 0) and zeiten[-1] < 4.0 + 8.0 * lang / aufrecht.TEMPO
+        assert np.abs(tempo).max() <= aufrecht.TEMPO * 1.001 and np.isfinite(gas).all() and not tempo[0].any() and not tempo[-1].any()
+
+
+def test_moveit_has_nothing_against_the_paths_found(schmal, huelle):
+    """MoveIt plant mit gröberen Körpern. Vor der Fläche streifte ihre Hülle oft gerade so die Vorderseite."""
+    scene, rng = vor(schmal, 0.42, 0.88), np.random.default_rng(1)
+    dicht = erreichbar.Pruefer(schmal, raster=0.004).huelle
+    suche, start, n, gefunden = aufrecht.Wegsuche(raum(schmal, scene, huelle, 0.35), rng), aufrecht.fahrhaltung(0.35), 0.35, 0
+    arm, fuss = schmal.arm, {('arm_base_link', b.name) for b in scene.obstacles}
+    while gefunden < 5:
+        ziel = aufrecht.mit_hand(arm, arm.lower[:4] + rng.random(4) * (arm.upper[:4] - arm.lower[:4]), n, math.pi / 2)[0]
+        hoch = np.isfinite(ziel).all() and (arm.links(ziel)[-1][0] @ arm.grasp)[2, 3] > scene.table_top_z + 0.15
+        suche.raum.anpassen()
+        if not hoch or not suche.raum.frei(ziel)[0]:
+            continue
+        weg = suche.suchen(start, ziel)
+        if weg is not None:
+            gefunden += 1
+            assert check_path(dicht, scene, JOINTS, weg, skip=fuss) is None
+
+
+@pytest.fixture(scope='module')
+def netz(schmal, huelle):
+    """Ein Wegenetz vor einem Tisch, den noch niemand gesehen hat, dazu eine Haltung über der Platte."""
+    scene = vor(schmal, 0.42, 0.75)
+    k = karte.Karte(scene)
+    leer, rng = raum(schmal, scene, huelle, 0.35), np.random.default_rng(0)
+    n = aufrecht.Wegenetz(leer, k, aufrecht.fahrhaltung(0.35), rng)
+    arm = schmal.arm
+    q = aufrecht.mit_hand(arm, arm.lower[:4] + rng.random((40000, 4)) * (arm.upper[:4] - arm.lower[:4]), 0.35, math.pi / 2)
+    q = q[np.isfinite(q).all(axis=1)]
+    ort = (arm.links(q)[-1] @ arm.grasp)[:, :3, 3] - [scene.table_front_x, -0.05, scene.table_top_z]
+    q = q[np.all(np.abs(ort - [0.11, 0.0, 0.14]) < [0.03, 0.05, 0.03], axis=1)]
+    return n, scene, int(n.dazu(q[leer.frei(q)][0])[0])
+
+
+def neues_bild(netz_, scene, schmal, huelle):
+    netz_.neues_bild(raum(schmal, replace(scene, obstacles=scene.obstacles + (netz_.karte,)), huelle, 0.35))
+
+
+def test_what_the_network_wants_to_see_is_enough(schmal, huelle, netz):
+    """Sieht er frei, was auf dem besten Weg noch fehlte, geht er dort entlang, und die unabhängige Prüfung ist einverstanden."""
+    n, scene, ziel = netz
+    n.karte.zustand[:] = karte.UNBEKANNT
+    n.karte.zustand[karte.KANTE:, :, :karte.OBEN] = karte.FREI
+    n.karte.bilder += 1
+    neues_bild(n, scene, schmal, huelle)
+    _, kette, fehlt = n.weg(n.start, [ziel])
+    assert kette[0] == n.start and kette[-1] == ziel and fehlt > 1000
+    maske = n.ungesehen(kette)
+    assert 1000 < maske.sum() < 0.1 * maske.size
+    n.karte.zustand[ndimage.binary_dilation(maske, iterations=2)] = karte.FREI      # die Kamera sieht nie nur einzelne Zellen
+    neues_bild(n, scene, schmal, huelle)
+    _, kette, fehlt = n.weg(n.start, [ziel])
+    assert fehlt == 0
+    weg = n.fertig(kette)
+    pruefen(schmal, replace(scene, obstacles=scene.obstacles + (n.karte,)), weg, 0.35, n.q[n.start], n.q[ziel], luft=karte.ZELLE / 2 - 1e-6)
+
+
+def test_the_network_goes_around_what_was_seen(schmal, huelle, netz):
+    n, scene, ziel = netz
+    n.karte.zustand[:] = karte.FREI
+    neues_bild(n, scene, schmal, huelle)
+    _, kette, _ = n.weg(n.start, [ziel])
+    vorher = n.fertig(kette)
+    hand = (schmal.arm.links(vorher)[-1] @ schmal.arm.grasp)[:, :3, 3]
+    mitte = next(z[0] for z, _ in (n.karte.zellen(p[None]) for p in hand[:-1]) if len(z) and z[0][0] > karte.KANTE)
+    n.karte.zustand[tuple(slice(max(0, m - 3), m + 4) for m in mitte)] = karte.BELEGT     # dort schwebt jetzt etwas von 3 cm
+    n.karte._weg = None
+    neues_bild(n, scene, schmal, huelle)
+    _, kette, fehlt = n.weg(n.start, [ziel])
+    assert fehlt == 0
+    voll = replace(scene, obstacles=scene.obstacles + (n.karte,))
+    pruefen(schmal, voll, n.fertig(kette), 0.35, n.q[n.start], n.q[ziel])
+    n.sperren(*kette[-2:])                                      # MoveIt mag diesen nicht: Dann kommt ein anderer, bis zum nächsten Bild
+    assert n.weg(n.start, [ziel])[1][-2:] != kette[-2:]
+    neues_bild(n, scene, schmal, huelle)
+    assert n.weg(n.start, [ziel])[1][-2:] == kette[-2:]

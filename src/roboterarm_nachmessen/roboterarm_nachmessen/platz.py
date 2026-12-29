@@ -31,7 +31,7 @@ RUNDUM = 0.010                  # m um ihn herum muss die Platte zu sehen sein, 
 GENUG = 0.90
 RASTER = 0.03                   # m zwischen zwei Stellen
 HOCH = 0.04                     # m, so hoch hält er ihn über dem Platz, bevor er gerade hinuntergeht
-BLICKE = 12                     # öfter sieht er nicht hin, meist reichen fünf bis sieben
+BLICKE, AUFGEBEN = 12, 10       # öfter sieht er nicht hin, meist reichen drei bis fünf. Und so viele Stellen, die kein Blick zeigt
 STELLEN = 12                    # so viele mögliche Stellen vergleicht er: Welcher fehlt am wenigsten?
 VORRAT, IM_BILD, GENAU, VERSUCHE = 60000, 1500, 100, 4      # gewürfelte Haltungen, davon grob geschätzt, genau geschätzt, angefahren
 PROBEN = 300                    # Zellen zum Schätzen
@@ -207,15 +207,28 @@ class Suche:
 
     def _einrichten(self, stelle):
         """Welchen Raum braucht er am Platz selbst? '' oder warum es dort nicht geht."""
+        vor = erreichbar.HERAN + 1
+        if self.netz.trifft(stelle.haltungen[vor - 1:]) or self.netz.trifft(stelle.haltungen[:vor], mit_ding=False):
+            return BESETZT                                      # auf einer vollen Fläche sind das die meisten, und genau dauert lange
         grund = self.umsicht.pruefer.stoesst(self.scene, stelle.haltungen, self._koerper(stelle))
         if grund:
             return grund
-        vor = erreichbar.HERAN + 1
         stelle.masken = self.umsicht.raum(self.karte, ((stelle.haltungen[vor - 1:], self.grob), (stelle.haltungen[:vor], None)))
         if stelle.masken is None:
             return 'der Platz liegt am Rand dessen, was er überblickt'
         stelle.knoten = int(self.netz.dazu(stelle.darueber)[0])
         return ''
+
+    def erreicht(self, orte):
+        """Zu welchen dieser Stellen (x, y) käme er, wenn nur da ist, was jemand gesehen hat? Zum Rechnen, nicht zum Fahren."""
+        gehen = []
+        self.netz.neues_bild(self._raum(self.mit_karte))
+        alle, _ = self.kandidaten(orte)
+        for ort in orte:
+            wege = (s for s in alle if s.ort == ort and not self._einrichten(s))
+            if any(self.netz.weg(self.hier, [s.knoten]) is not None for s in wege):
+                gehen.append(ort)
+        return gehen
 
     def _fehlt(self, stelle):
         """Maske der Zellen am Platz, die er noch sehen muss, None, wenn dort etwas steht oder keine Platte ist."""
@@ -253,7 +266,7 @@ class Suche:
         """
         out = Platz(karte=self.karte)
         offen, gruende = self.kandidaten(stellen(self.scene, self.ding, wunsch, umkreis))
-        im_rennen, bestaetigt, raum = [], False, None
+        im_rennen, bestaetigt, raum, ohne_blick = [], False, None, 0
         while True:
             if raum is None:
                 raum = self._raum(self.mit_karte)
@@ -307,11 +320,13 @@ class Suche:
                 out.grund = out.grund or f'nach {BLICKE} Blicken fehlen für die beste Stelle noch {out.unbekannt[-1]} Zellen'
                 return out
             if self._hinfahren(fahren, raum, fehlt[id(s)], kette):
-                bestaetigt, raum = self._ansehen(aufnehmen, bestaetigt), None
+                bestaetigt, raum, ohne_blick = self._ansehen(aufnehmen, bestaetigt), None, 0
                 out.blicke += 1
             else:                                               # diese Stelle ist nicht einzusehen, eine andere vielleicht
-                out.grund = 'kein Blick zeigt, was für eine Stelle noch fehlt'
+                out.grund, ohne_blick = 'kein Blick zeigt, was für eine Stelle noch fehlt', ohne_blick + 1
                 im_rennen.remove(s)
+                if ohne_blick == AUFGEBEN:
+                    return out
 
     def heimweg(self, von, steht=None):
         """Durch gesehenen Raum zurück in die Haltung, in der die Suche begann, senkrecht: Winkel (n, 6), oder None.
@@ -324,7 +339,7 @@ class Suche:
             ding, haut = aufrecht.Ding(0.001, 0.002, 0.001, ding.neigung), np.zeros((1, 3))
         self.netz.neues_bild(aufrecht.Raum(self.world, scene, ding, haut, self.huelle))
         hier = int(self.netz.dazu(von)[0])
-        for _ in range(DICHTER):
+        for _ in range(2 * DICHTER):
             bestes = self.netz.weg(hier, [self.netz.start])
             if bestes is None:
                 break

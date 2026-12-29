@@ -384,7 +384,8 @@ class Wegsuche:
                 break
             dicht = [(k, q) for k in range(len(weg) - 1) for q in self.strecke(weg[k], weg[k + 1])[:-1]] + [(len(weg) - 1, weg[-1])]
             (i, a), (j, b) = (dicht[n] for n in sorted(self.zufall.choice(len(dicht), 2, replace=False)))
-            if j > i and self.geht(a, b) is not None:
+            kurz = self.geht(a, b) if j > i else None
+            if kurz is not None and self.raum.frei(_dichter(kurz), fertig=True).all():
                 neu = weg[:i + 1] + [a, b] + weg[j + 1:]
                 weg = [q for k, q in enumerate(neu) if k == 0 or np.abs(q - neu[k - 1]).max() > 1e-9]
         return weg
@@ -552,10 +553,16 @@ class Wegenetz:
                 return bestes, kette, int(summe)
         return None
 
+    def trifft(self, q, mit_ding=True):
+        """Kommt er in einer dieser Haltungen etwas Gesehenem näher als eine Zelle? Nur grob, mit wenigen Punkten."""
+        glieder, hand = self.raum._lagen(np.asarray(q))
+        teile = [_bewegt(glieder[k - 1], p) for k, p in self.raum.huelle.wenig.items()] + ([_bewegt(hand, self.raum.wenig)] if mit_ding else [])
+        return any(self._belegt[self.karte.stellen(p)].any() for p in teile)
+
     def ungesehen(self, kette):
         """Maske der Zellen, die auf diesem Weg noch jemand sehen muss."""
         suche = Wegsuche(self.raum)
-        q = np.vstack([suche.strecke(self.q[a], self.q[b]) for a, b in zip(kette, kette[1:])])
+        q = _dichter(np.vstack([suche.strecke(self.q[a], self.q[b]) for a, b in zip(kette, kette[1:])]), math.radians(1.0))
         return self.karte.ungesehen_um(np.concatenate([self.karte.stellen(p).ravel() for p in self.raum.oberflaeche(q)]))
 
     def verdichten(self, kette, streuung=STREUUNG):
@@ -579,8 +586,10 @@ class Wegenetz:
     def fertig(self, kette):
         """Haltungen entlang dieser Nummern, abgekürzt und mit runden Ecken, zum Fahren (n, 6), oder None."""
         suche, weg = Wegsuche(self.raum, self.zufall), [self.q[k] for k in kette]
-        geht = self.raum.anpassen(weg[0], weg[-1])
-        return suche._rund(suche._kuerzen(weg, time.monotonic() + KUERZEN_S)) if geht else None
+        if not self.raum.anpassen(weg[0], weg[-1]):
+            return None
+        kurz = suche._rund(suche._kuerzen(weg, time.monotonic() + KUERZEN_S))
+        return kurz if kurz is not None else suche._rund(weg)
 
 
 def _dichter(q, schritt=math.radians(0.5)):

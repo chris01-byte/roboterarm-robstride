@@ -121,6 +121,32 @@ def test_a_flat_board_seen_from_afar_is_not_taken_for_the_table_top(world):
     assert drin.sum() > 3000 and k.gesperrt().ravel()[drin].all()
 
 
+def test_a_wrong_height_does_not_turn_noise_into_things(world):
+    """Der Roboter misst die Fläche auf wenige mm. Was die Handkamera selbst als Platte sieht, gilt für dieses Bild."""
+    scene = tisch(world)
+    gemessen = replace(scene, table_top_z=scene.table_top_z - 0.004)
+    brett = tiefe.Box('brett', (KANTE + 0.10, 0.08, scene.table_top_z + 0.008), (0.06, 0.06, 0.016))
+    eben = (np.array([0.0, 0.0, 1.0]), scene.table_top_z)
+    falsch, richtig = [], []
+    for ebene, aus in ((None, falsch), (eben, richtig)):
+        k = karte.Karte(gemessen)
+        lage = world.look_at([KANTE + 0.12, 0.0, scene.table_top_z], 0.42, 55, 180)
+        koerper = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in scene.obstacles if b.name in ('tisch', 'boden')]
+        bild = tiefe.render(replace(world.camera, noise_02=world.camera.noise_02 / 2), lage, koerper + [brett], rng=np.random.default_rng(1))
+        k.sehen(world.camera, lage, bild, 4, ebene=ebene)
+        belegt = k.mitten()[(k.zustand == karte.BELEGT).ravel()]
+        belegt = belegt[belegt[:, 0] > KANTE]                   # davor ist es die Vorderseite der Platte
+        am_brett = brett_abstand(belegt, brett) < 0.012
+        aus += [int((~am_brett).sum()), int(am_brett.sum()), float(k.platte[A:A + 40, 80:160].mean())]
+    assert falsch[0] > 50 and richtig[0] == 0, 'neben dem Brett liegt nichts'
+    assert richtig[1] > 100, 'das Brett sieht er weiter'
+    assert richtig[2] > falsch[2], 'und mehr von der Platte'
+
+
+def brett_abstand(p, b):
+    return np.linalg.norm(np.maximum(np.abs(p - b.center) - np.array(b.size) / 2, 0.0), axis=1)
+
+
 def test_a_near_view_outweighs_hits_from_afar(world):
     """Das Rauschen aus der Ferne legt Treffer bis 1 cm vor eine Fläche. Aus der Nähe verschwinden sie wieder."""
     scene = tisch(world)
@@ -244,6 +270,27 @@ def test_distance_and_thicker_map_agree(world):
     platte[A:, :, :O] = True                                            # darin ist die Karte nie zuständig
     assert np.array_equal(dick.gesperrt(), (k._entfernung() <= 0.02) & ~platte)
     assert szene.grown(k, 0.02).name == 'luft_karte' and k.name == 'karte'
+
+
+def test_looking_up_many_points_agrees_with_the_independent_check(world):
+    """sperre ist schnell und fürs Suchen. Sie sagt überall gesperrt, wo die Prüfung vor der Fahrt es sagt, und kaum irgendwo sonst."""
+    rng, k = np.random.default_rng(0), karte.Karte(tisch(world, 0.05))
+    k.zustand[:] = np.where(rng.random(k.form) < 0.03, karte.BELEGT, karte.FREI)
+    k.zustand[A:, :, :O] = karte.FREI
+    p = rng.uniform((-0.3, -1.0, -1.1), (1.2, 1.0, 0.8), (200000, 3))
+    zu = k.distance(p) < karte.ZELLE / 2 + 1e-9
+    schnell, ueber_eck = k.sperre()(p), k.sperre(ueber_eck=True)(p)
+    assert not (zu & ~schnell).any() and (schnell & ~zu).mean() < 0.02 and not (schnell & ~ueber_eck).any()
+
+
+def test_what_is_still_to_be_seen_around_a_point(world):
+    k = karte.Karte(tisch(world))
+    ort = k.ort(np.array([[A + 20, 100, O + 10]]))
+    um = k.ungesehen_um(k.stellen(ort))
+    assert um.sum() == 27 and um[A + 19:A + 22, 99:102, O + 9:O + 12].all()
+    k.zustand[A + 20] = karte.FREI
+    assert k.ungesehen_um(k.stellen(ort)).sum() == 18
+    assert not k.ungesehen_um(k.stellen(ort - [KANTE, 0.0, 0.0])).any(), 'vor der Karte ist nichts mehr zu sehen'
 
 
 def test_the_thicker_map_reaches_out_in_front(world):

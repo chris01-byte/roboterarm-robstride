@@ -46,3 +46,13 @@ def test_the_table_is_complete():
         for waagrecht, geneigt in zip(arten['waagrecht'], arten['geneigt'], strict=True):
             assert waagrecht is None or geneigt is not None, hoehe
         assert len(arten['waagrecht']) == len(t['abstaende'])
+
+
+@pytest.mark.parametrize('hoehe, bereich', [(0.65, (0.05, 0.11)), (0.75, (0.05, 0.14)), (0.77, (0.08, 0.14)), (0.90, (0.08, 0.17)), (0.60, (0.05, 0.05))])
+def test_for_putting_down_it_stands_at_the_same_distance_everywhere(hoehe, bereich):
+    assert standplatz.abstellen(hoehe) == (0.42, bereich)
+
+
+@pytest.mark.parametrize('hoehe', [0.45, 0.55, 0.58, 1.10])
+def test_too_low_or_too_high_it_cannot_put_down(hoehe):
+    assert standplatz.abstellen(hoehe) is None
