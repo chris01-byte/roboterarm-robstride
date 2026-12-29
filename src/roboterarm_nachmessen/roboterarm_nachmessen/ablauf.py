@@ -32,6 +32,7 @@ MIT_LUFT, OHNE_LUFT = 3, 12  # so oft wird geplant: erst mit um ABSTAND dickerem
 # So weit vor der Kante beginnt der Arm eine freie Fahrt, 1 cm mehr als MoveIts Hülle an den Fingern zu groß ist.
 GERADE, DAVOR = (np.radians(3.0), 0.02), 0.022
 BLICK = 2, 1                 # beim Umsehen seltener: Geht es zu einem Blick nicht, gibt es noch andere
+LAENGSTENS = 60.0            # s: So lange dauert keine Fahrt. Käme mehr heraus, stimmte der Zeitplan nicht
 GRIFF = 3, 3                 # zu einem Griff auch: Ist es dort zu eng, nimmt er einen anderen oder sieht noch einmal hin
 
 
@@ -40,6 +41,10 @@ def depth_of(msg):
         raise ValueError(f'Tiefenbild im Format {msg.encoding} wird nicht unterstützt')
     raw = np.frombuffer(msg.data, np.uint16).reshape(msg.height, msg.step // 2)[:, :msg.width]
     return raw.astype(float) / 1000.0
+
+
+class Steckengeblieben(RuntimeError):
+    """A checked path was not driven to its end, for example because a motor stopped."""
 
 
 class Looker:
@@ -57,6 +62,7 @@ class Looker:
         self.huelle = None                              # points on the arm for aufrecht(), made once
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
         node.create_subscription(JointState, 'joint_states', self._on_joints, 20)
+        self.suche = None                       # the last platz.Suche, see heim()
         self._scene_changed()
 
     def _scene_changed(self):
@@ -162,10 +168,12 @@ class Looker:
                 return self.run(result, attached=attached)
         return False, grund
 
-    def check(self, weg, attached=(), margin=ABSTAND, seen_only=False):
+    def check(self, weg, attached=(), margin=ABSTAND, seen_only=False, extra=()):
         """Is a path found without MoveIt, (n, 6), good enough to drive? (Result, '') for run(), or (None, why not)."""
         result = planned(weg)
-        near = self.near(result, attached=attached, margin=margin)
+        if not result.duration < LAENGSTENS:
+            return None, f'der Zeitplan kommt auf {result.duration:.0f} s'
+        near = self.near(result, extra, attached=attached, margin=margin)
         if near is not None and not (seen_only and result.clear and all(result.clear)):
             return None, f'{near[0]} käme bis auf {near[2] * 1000:.0f} mm an {near[1]}'
         text = self.planer.in_the_way(weg)
@@ -184,16 +192,18 @@ class Looker:
         self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
         # What was seen from here before still holds, if the robot has not moved: The arm may stand over the surface.
         alt = next((b for b in self.tables if b.name == karte.Karte.name), None)
-        suche = platz.Suche(self.umsicht, scene, ding, attached[0][2], self.planer.start(self.joints), self.huelle, alt)
-
+        self.suche = suche = platz.Suche(self.umsicht, scene, ding, attached[0][2], self.planer.start(self.joints), self.huelle, alt)
         log = self.node.get_logger()
 
         def drive(weg, mapped):
             self.use(mapped, self.umsicht.fuer_moveit(mapped.obstacles[-1], ((weg, attached[0][2]),)))
             result, text = self.check(weg, attached, margin, seen_only=True)
-            done, text = (False, text) if result is None else self.run(result, attached=attached)
+            if result is not None:
+                done, text = self.run(result, attached=attached)
+                if not done:                            # nobody knows now where on this path the arm stands
+                    raise Steckengeblieben(text)
             log.info(f'Blick: {text}')
-            return done
+            return result is not None
 
         def good(found):
             self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
@@ -202,6 +212,27 @@ class Looker:
                 log.info(f'Weg über den Platz abgelehnt: {text}')
             return found.bahn is not None and plan(found)
         return suche.suchen(drive, self.pictures, wunsch, umkreis, good, log.info)
+
+    def heim(self, attached=(), margin=ABSTAND, steht=None):
+        """Back to where platz_suchen() began, through what it saw there: (done, text). The robot must not have moved since.
+
+        steht: the body the arm has just put down, the hand is empty then. In narrow surroundings MoveIt often finds no way out.
+        """
+        if self.suche is None:
+            return False, 'er hat sich hier nicht umgesehen'
+        weg, extra = self.suche.heimweg(self.planer.start(self.joints), steht), () if steht is None else (steht,)
+        if weg is None:
+            return False, 'kein Weg zurück durch gesehenen Raum'
+        ding = np.zeros((1, 3)) if steht is not None else attached[0][2]
+        self.use(self.suche.mit_karte, self.umsicht.fuer_moveit(self.suche.karte, ((weg, ding),)))
+        result, text = self.check(weg, attached, margin, seen_only=True, extra=extra)
+        return (False, text) if result is None else self.run(result, extra, attached=attached)
+
+    def eng_hier(self, attached=(), margin=ABSTAND):
+        """(link, body, distance in m) if the arm stands nearer than margin to something measured, else None. The map does not count."""
+        near = clearances(self.world.geometry, self.ohne_karte(), JOINTS, self.planer.start(self.joints), margin, skip=self.skip,
+                          attached=attached)
+        return min(((*wer, d) for wer, d in near.items()), key=lambda n: n[2], default=None)
 
     def tragen_am_tisch(self, attached, margin=ABSTAND, ding=None):
         """Take the held object to „Tragen am Tisch“ if there is room and the robot can drive back from there: (done, text).

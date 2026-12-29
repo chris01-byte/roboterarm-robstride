@@ -47,7 +47,7 @@ class Looker:
     def __init__(self, node):
         from roboterarm_nachmessen import kuenstlich
         self.node, self.planer, self.world, self.joints, self.moveit_map, self.huelle = node, Planer(), kuenstlich.World(), np.zeros(6), None, None
-        self.fahrten, self.antworten = [], []
+        self.fahrten, self.antworten, self.suche, self.eng = [], [], None, None
 
     def _faehrt(self, name, ziel=None):
         self.planer.check_abbruch()
@@ -65,6 +65,12 @@ class Looker:
 
     def run(self, bahn, **_):
         return self._faehrt('gerade')
+
+    def heim(self, traegt=(), luft=0.0, steht=None):
+        return self._faehrt('heim', self.suche)
+
+    def eng_hier(self, traegt):
+        return self.eng
 
     def tragen(self, scene, traegt, luft, ding):
         return self._faehrt('tragen', aufrecht.fahrhaltung(ding.neigung))
@@ -245,20 +251,95 @@ def test_if_the_object_slips_out_the_arm_stops_and_a_person_has_to_look(a):
     assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
 
 
-def test_a_program_that_fails_does_not_take_the_arm_with_it(a, monkeypatch):
+@pytest.mark.parametrize('fehler', [RuntimeError('Planungsszene nicht übernommen'), NameError('ein Tippfehler')])
+def test_a_program_that_fails_still_knows_what_it_holds(a, monkeypatch, fehler):
     def kaputt(ziel):
-        raise RuntimeError('Planungsszene nicht übernommen')
-    monkeypatch.setattr(a, 'holen', kaputt)
-    e = a.ausfuehren('holen', holen())
-    assert (e.grund, e.weiter) == (ausgang.STOERUNG, ausgang.PERSON) and 'Planungsszene' in e.text
+        raise fehler
+    monkeypatch.setattr(a, 'haltung', kaputt)
+    a.gehalten, a.wo = dose(), HAELT
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.weiter, e.in_der_hand) == (ausgang.STOERUNG, ausgang.PERSON, True) and str(fehler) in e.text
+    monkeypatch.undo()
+    assert a.ausfuehren('holen', holen()).grund in (ausgang.HAND_VOLL, ausgang.NICHT_FREIGEGEBEN) and a.gehalten is not None
 
 
-def test_without_a_place_it_takes_the_object_back(a):
-    a.gehalten, a.wo, a.looker.joints, a.vor = dose(), IN_FAHRHALTUNG, aufrecht.fahrhaltung(), 0.42
-    a.looker.platz_suchen = lambda *_: SimpleNamespace(stelle=None, erreichbar=True, grund='voll')
-    e = a.ausfuehren('abstellen', Abstellen.Goal())
+def test_the_program_ends_even_with_an_order_running():
+    """Sonst bliebe es nach einem Fehler hängen, und niemand startete es neu."""
+    from rclpy.action import ActionClient
+    from roboterarm_auftrag.annahme import Annahme
+    annahme, node = Annahme(lambda: (0, False, ''), 'annahme_zu'), rclpy.create_node('kunde')
+    kunde = ActionClient(node, Haltung, 'arm/haltung')
+    assert kunde.wait_for_server(timeout_sec=5.0)
+    kunde.send_goal_async(Haltung.Goal())
+    ende = time.time() + 5.0
+    while annahme.laeuft is None and time.time() < ende:
+        rclpy.spin_once(node, timeout_sec=0.05)
+    anfang = time.time()
+    annahme.schliessen()
+    assert annahme.laeuft is not None and time.time() - anfang < 4.0
+    node.destroy_node()
+
+
+@pytest.fixture
+def am_ziel(a):
+    """Mit einer Dose in der Fahrhaltung, 42 cm vor der Fläche. Bei der Suche nach einem Platz fährt er in blick."""
+    a.gehalten, a.wo, a.looker.joints, a.vor, a.blick = dose(), IN_FAHRHALTUNG, aufrecht.fahrhaltung(), 0.42, np.full(6, 0.5)
+    a.platz = SimpleNamespace(stelle=None, erreichbar=True, grund='voll')
+
+    def suchen(*_):
+        a.looker.suche, a.looker.joints = aufrecht.fahrhaltung(), a.blick
+        a.planer.check_abbruch()
+        return a.platz
+    a.looker.platz_suchen = suchen
+    return a
+
+
+def test_without_a_place_it_takes_the_object_back(am_ziel):
+    e = am_ziel.ausfuehren('abstellen', Abstellen.Goal())
     assert (e.grund, e.weiter, e.fahren, e.in_der_hand) == (ausgang.KEIN_PLATZ, ausgang.ANDERS_STEHEN, ausgang.UEBERALL, True)
-    assert 'noch im Greifer' in e.text and a.looker.fahrten == ['aufrecht']
+    assert 'noch im Greifer' in e.text and am_ziel.looker.fahrten == ['heim'] and am_ziel.looker.suche is None
+
+
+def test_if_the_way_it_came_is_gone_it_searches_another(am_ziel):
+    am_ziel.looker.antworten = [False, True]
+    e = am_ziel.ausfuehren('abstellen', Abstellen.Goal())
+    assert (e.grund, e.fahren) == (ausgang.KEIN_PLATZ, ausgang.UEBERALL) and am_ziel.looker.fahrten == ['heim', 'aufrecht']
+    am_ziel.looker.antworten = [False, False]                   # auch der nicht: Dann ist der Arm im Weg, und der Roboter bleibt stehen
+    e = am_ziel.ausfuehren('abstellen', Abstellen.Goal())
+    assert (e.grund, e.fahren, e.in_der_hand) == (ausgang.KEIN_PLATZ, ausgang.STEHEN, True)
+
+
+def test_too_near_to_put_it_down_it_does_not_even_begin(am_ziel):
+    am_ziel.looker.eng = 'arm_link6', 'front', 0.004
+    e = am_ziel.ausfuehren('abstellen', Abstellen.Goal())
+    assert (e.grund, e.weiter, e.fahren, e.in_der_hand) == (ausgang.ZU_NAH, ausgang.ANDERS_STEHEN, ausgang.UEBERALL, True)
+    assert 'zurück' in e.text and am_ziel.looker.fahrten == [] and am_ziel.looker.suche is None
+
+
+def test_called_off_while_it_looks_around_it_comes_back_the_way_it_came(am_ziel):
+    e = am_ziel.ausfuehren('abstellen', Abstellen.Goal(), lambda: am_ziel.looker.suche is not None)
+    assert (e.grund, e.fahren, e.in_der_hand) == (griffmeldung.ABGEBROCHEN, ausgang.STEHEN, True) and 'noch im Greifer' in e.text
+    am_ziel._steht_noch = lambda scene: True
+    e = am_ziel.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.fahren, e.in_der_hand) == (ausgang.EINGENOMMEN, ausgang.UEBERALL, True) and am_ziel.looker.fahrten == ['heim']
+
+
+def test_if_the_robot_moved_meanwhile_it_does_not_hold_it_where_it_once_grasped(am_ziel):
+    """„Still über der Fläche“ gilt nur dort, wo er gegriffen hat."""
+    am_ziel._halten = SimpleNamespace(end=np.full(6, 0.3), positions=[[0.3] * 6])
+    am_ziel._da()
+    am_ziel.wo, am_ziel.looker.joints, am_ziel.looker.antworten = HAELT, am_ziel.blick, [False]
+    e = am_ziel.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.fahren) == (ausgang.KEIN_WEG, ausgang.STEHEN) and am_ziel.looker.fahrten == ['am tisch']
+
+
+@pytest.mark.parametrize('heim', [True, False])
+def test_after_putting_down_it_first_goes_back_as_it_came(a, heim):
+    a.kennt_umgebung, a.wo, a.looker.joints, a.looker.suche = True, UNTERWEGS, np.full(6, 0.5), aufrecht.fahrhaltung()
+    a._ziel = szene.Cylinder('ziel', (0.4, 0.0, -0.25), 0.03, 0.1)
+    a.looker.antworten = [heim]
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
+    assert a.looker.fahrten == ['heim', 'frei'] and a.wo == IN_RUHE and a.looker.suche is None
 
 
 def test_the_message_says_the_same(a):

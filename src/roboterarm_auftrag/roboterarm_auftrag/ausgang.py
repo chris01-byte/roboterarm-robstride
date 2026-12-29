@@ -48,8 +48,11 @@ class Ausgang:
         return FOLGT[self.grund]
 
 
-def satz(grund, gegenstand='', gewicht=None):
+def satz(grund, gegenstand='', gewicht=None, in_der_hand=False):
     """Was die Person liest."""
+    if grund == griffmeldung.ABGEBROCHEN:
+        wo = f'{f"„{gegenstand}“" if gegenstand else "Der Gegenstand"} ist noch im Greifer.' if in_der_hand else 'Der Greifer ist leer.'
+        return f'Der Auftrag wurde abgebrochen. {wo}'
     if grund in griffmeldung.ERGEBNISSE and (grund != griffmeldung.ZU_SCHWER or gewicht is not None):
         return griffmeldung.satz(grund, gegenstand or None, gewicht)
     name = f'„{gegenstand}“' if gegenstand else 'Der Gegenstand'

@@ -364,12 +364,18 @@ class Planer:
         return done is not None and done.status == GoalStatus.STATUS_SUCCEEDED
 
     def _drive(self, handle, path, timeout):
-        """Wait until this path is driven: its result, or None if that takes too long."""
-        self._driving = path, self._now()
+        """Wait until this path is driven: its result, or None if that takes too long.
+
+        Then the arm stops, and also if this program fails meanwhile: Nobody waits for it any more.
+        """
+        self._driving, done = (path, self._now()), None
         try:
-            return self._spin(handle.get_result_async(), timeout)
+            done = self._spin(handle.get_result_async(), timeout)
+            return done
         finally:
-            self._driving = None
+            driving, self._driving = self._driving, None        # None already, if check_abbruch() has stopped it
+            if done is None and driving is not None and self.node.context.ok():
+                self.brake(*driving)
 
     # ---- scene -------------------------------------------------------------------------
 

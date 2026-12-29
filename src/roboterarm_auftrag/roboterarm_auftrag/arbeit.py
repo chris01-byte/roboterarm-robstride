@@ -8,13 +8,15 @@ Abbruch an beliebiger Stelle wieder heraus.
 """
 import json
 import math
+import traceback
 from dataclasses import dataclass, replace
 
 import numpy as np
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
-from roboterarm_nachmessen.ablauf import ABSTAND
+from roboterarm_nachmessen.ablauf import ABSTAND, Steckengeblieben
 from roboterarm_nachmessen.platz import UMKREIS
 from roboterarm_planning import aufrecht, flaeche, gewicht, griffablauf, griffmeldung, karte, szene
 from roboterarm_planning.flaeche_lesen import Flaechenleser
@@ -173,19 +175,22 @@ class Arbeit:
         except Abgebrochen:
             self._abgleich = True
             ende = Ende(griffmeldung.ABGEBROCHEN if abbruch() else griffmeldung.VERLOREN)
-        except RuntimeError as grund:                           # MoveIt, die Kamera oder ein Dienst antwortet nicht
+        except ExternalShutdownException:
+            raise
+        except Exception as grund:                              # noqa: BLE001  MoveIt antwortet nicht, oder hier ist ein Fehler
+            # Beendete sich das Programm, wüsste danach niemand mehr, was der Greifer hält. Der Arm steht schon.
             self._abgleich = True
-            self.log.error(f'{art}: {grund}')
+            self.log.error(f'{art}: {traceback.format_exc()}')
             ende = Ende(ausgang.STOERUNG, f'Ein Programm des Arms macht nicht mit: {grund}')
         finally:
             self.planer.abbruch = None
         name = getattr(ziel, 'gegenstand', '') or (self.gehalten.name if self.gehalten else '')
         if ende.grund == griffmeldung.VERLOREN:
             self._leer()
-        text = ende.text or ausgang.satz(ende.grund, name, ende.last)
+        fahren, haelt, _ = self.lage()
+        text = ende.text or ausgang.satz(ende.grund, name, ende.last, haelt)
         if art == HOLEN and ende.grund in griffmeldung.ERGEBNISSE:
             self.melder.melden(ende.grund, name or None, ende.last, ende.ort)
-        fahren, haelt, _ = self.lage()
         self.log.info(f'{art}: {ende.grund}. {text}')
         return Ausgang(ende.grund, fahren, haelt, text, ende.last.kg if ende.last else 0.0, ende.ort)
 
@@ -277,11 +282,16 @@ class Arbeit:
                 raise Ende(ausgang.KEIN_WEG, f'Der Arm kommt nicht vom Gegenstand weg: {text}')
             self.wo = UNTERWEGS
             self.planer.allow('ziel', 'arm_link6', False)
+        if self.looker.suche is not None and self._ziel is not None:
+            # Nach dem Abstellen erst dorthin, wo er vor der Fläche begann, durch alles, was er frei gesehen hat. MoveIt sucht
+            # zwischen anderen Dingen lange nach einem Weg oder findet keinen.
+            geht, text = self.looker.heim(steht=self._ziel)
+            self.log.info(f'vor die Fläche: {text}')
         for _ in range(VERSUCHE):
             self.planer.check_abbruch()
             geht, text = self.looker.drive(griffablauf.RUHE, extra=steht)
             if geht:
-                self.wo, self._ziel = IN_RUHE, None
+                self.wo, self._ziel, self.looker.suche = IN_RUHE, None, None
                 self.planer.remove(['ziel'])
                 return
             self.log.warning(f'zurück in die Ruhe: {text}')
@@ -320,7 +330,7 @@ class Arbeit:
         """In der Fahrhaltung angekommen."""
         self.looker.spin(1.0)
         self._nachstellen(aufrecht.fahrhaltung(self.gehalten.ding.neigung), self.looker.stand().winkel)
-        self.wo = IN_FAHRHALTUNG
+        self.wo, self._halten, self.looker.suche = IN_FAHRHALTUNG, None, None
 
     def _steht_noch(self, scene):
         """Steht der Roboter noch dort, wo der Arm sich umgesehen hat? Dann gilt die Karte noch."""
@@ -333,8 +343,13 @@ class Arbeit:
 
     def _gleich_hier(self):
         """Vor der Fläche direkt in die Fahrhaltung, durch alles, was der Arm frei gesehen hat. True, wenn dort Platz ist."""
-        g = self.gehalten
-        geht, text = self.looker.aufrecht(aufrecht.fahrhaltung(g.ding.neigung), g.ding, g.traegt, g.luft, seen_only=True)
+        g, dort = self.gehalten, aufrecht.fahrhaltung(self.gehalten.ding.neigung)
+        geht, text = np.abs(np.subtract(self.looker.joints, dort)).max() < STEHT_DA, 'er steht schon so'
+        if not geht and self.looker.suche is not None:          # beim Abstellen begann er dort
+            geht, text = self.looker.heim(g.traegt, g.luft)
+            geht = geht and np.abs(np.subtract(self.planer.start(self.looker.joints), dort)).max() < STEHT_DA
+        if not geht:
+            geht, text = self.looker.aufrecht(dort, g.ding, g.traegt, g.luft, seen_only=True)
         if geht:
             self._da()
         else:
@@ -348,6 +363,8 @@ class Arbeit:
         dort = aufrecht.mit_hand(self.world.arm, griffablauf.TRAGEN_AM_TISCH[:4], g.ding.neigung, griffablauf.TRAGEN_AM_TISCH[4])[0]
         if not geht:
             self.log.info(f'nicht nach „Tragen am Tisch“: {text}')
+            if self._halten is None:                            # er hat ihn hier nicht gegriffen
+                raise Ende(ausgang.KEIN_WEG)
             dort = self._halten.end
             start = self.planer.start(self.looker.joints)
             if np.abs(np.subtract(start, self._halten.positions[0])).max() < 0.01:
@@ -379,6 +396,7 @@ class Arbeit:
         self._richtige_flaeche(ort, kante)
         scene = kante.in_szene(self.ausgangsszene)
         self.looker.use(scene)
+        self.looker.suche = None
         self.kennt_umgebung = True
         fund = self._umsehen(np.array(flaeche.zum_arm(scene, ort)[:2]), ziel)
         self._zugreifen(fund, ziel)
@@ -497,7 +515,6 @@ class Arbeit:
         self.looker.spin(0.5)
         self.beobachter('losgelassen')
 
-
     # ---- abstellen ---------------------------------------------------------------------------------------------------
 
     def abstellen(self, ziel):
@@ -514,6 +531,10 @@ class Arbeit:
         if not self._steht_noch(scene):
             self.looker.use(scene)
         self.kennt_umgebung = True
+        eng = self.looker.eng_hier(g.traegt)
+        if eng is not None:
+            self.log.info(f'zu nah: {eng[0]} ist {eng[2] * 1000:.0f} mm von {eng[1]} weg')
+            raise Ende(ausgang.ZU_NAH, 'Der Roboter steht zum Abstellen zu nah an der Fläche. Er fährt ein Stück zurück.')
         self.schritt('umsehen', 'Der Arm sucht einen freien Platz.')
         self.wo = HAELT
         wunsch = None if ort is None else flaeche.zum_arm(scene, ort)[:2]
@@ -523,12 +544,16 @@ class Arbeit:
         except flaeche.Unbrauchbar as grund:
             self._zurueck_in_fahrhaltung()
             raise Ende(ausgang.KEINE_FLAECHE, str(grund)) from grund
+        except Steckengeblieben as grund:
+            self.log.warning(f'beim Umsehen: {grund}')
+            raise Ende(griffmeldung.ABGEBROCHEN) from grund
         self.beobachter('platz', platz=platz)
         if platz.stelle is None:
             self.log.info(f'kein Platz: {platz.grund}')
-        if platz.stelle is None or not self._ueber_den_platz(platz):
             self._zurueck_in_fahrhaltung()
             raise Ende(ausgang.KEIN_PLATZ if platz.erreichbar or ort is None else griffmeldung.NICHT_ERREICHBAR, ort=ort)
+        self.schritt('hinfahren', 'Der Arm fährt über den Platz.')
+        self.fahre(platz.bahn, 'über den Platz', attached=g.traegt)
         return self._absetzen(platz)
 
     def _zurueck_in_fahrhaltung(self):
@@ -558,14 +583,6 @@ class Arbeit:
             return False
         self._danach = griff_, steht, *teile
         return True
-
-    def _ueber_den_platz(self, platz):
-        """Senkrecht bis über den Platz, durch den Raum, den er gesehen hat. False: Es ging nicht, er steht noch davor."""
-        self.schritt('hinfahren', 'Der Arm fährt über den Platz.')
-        geht, text = self.looker.run(platz.bahn, attached=self.gehalten.traegt)
-        if not geht:
-            self.log.warning(f'über den Platz: {text}')
-        return bool(geht)
 
     def _absetzen(self, platz):
         looker, g, (griff_, steht, hinunter, zurueck) = self.looker, self.gehalten, self._danach

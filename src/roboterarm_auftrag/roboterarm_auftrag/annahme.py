@@ -55,7 +55,7 @@ class Annahme:
     def __init__(self, lage, name='arm_auftrag', **node_options):
         """lage() -> (fahren, in_der_hand, gegenstand): wie der Arm gerade steht. Wird aus beiden Fäden gerufen."""
         self.lage, self.warteschlange, self.laeuft, self._schloss = lage, queue.Queue(), None, threading.Lock()
-        self._schritt, self._stand = ('', ''), None
+        self._schritt, self._stand, self._zu = ('', ''), None, False
         self.node = Node(name, **node_options)
         gruppe = ReentrantCallbackGroup()
         self._thema = self.node.create_publisher(String, THEMA, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -76,6 +76,7 @@ class Annahme:
             pass
 
     def schliessen(self):
+        self._zu = True                                         # sonst wartete der Faden eines laufenden Auftrags für immer
         self._executor.shutdown(timeout_sec=2.0)
         self._faden.join(timeout=3.0)
         for server in self.server:
@@ -129,7 +130,7 @@ class Annahme:
                 while not auftrag.ende.wait(0.05):
                     if griff.is_cancel_requested:
                         auftrag.abbruch.set()
-                    if not rclpy.ok():
+                    if self._zu or not rclpy.ok():
                         break
                 ergebnis = auftrag.ergebnis
             else:

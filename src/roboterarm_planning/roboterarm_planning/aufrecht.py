@@ -24,7 +24,9 @@ from .koerper_pruefen import umriss
 # der Greifer beim Greifen um n nach unten, ist J4 um n / 4 größer: So bleibt die Hand 3 cm vor dem Körper.
 FAHREN, JE_NEIGUNG = np.radians([0.0, 0.0, 5.0, 25.0, 90.0, 65.0]), np.array([0.0, 0.0, 0.0, 0.25, 0.0, -1.25])
 LUFT = 0.012                    # m um Arm und Gegenstand, etwas mehr, als die Prüfung danach verlangt (ablauf.ABSTAND)
-LUFT_HUELLE = 0.002             # m um die gröberen Körper, mit denen MoveIt plant
+# m um die gröberen Körper, mit denen MoveIt plant. Beim Suchen stehen dafür Punkte alle 12 mm, dazwischen kann eine Ecke stecken. Mit
+# 2 mm lehnte MoveIt deshalb 32 von 45 ersten Wegen ab. Den fertigen Weg prüfen Punkte alle 5 mm.
+LUFT_HUELLE, LUFT_DICHT = 0.005, 0.002
 LUFT_SELBST = 0.010             # m zwischen Gegenstand oder Hand und dem eigenen Arm
 BERUEHRT = 0.0005               # m: näher gilt als angestoßen
 STEIL = math.sin(math.radians(6.0))     # So weit neben der Senkrechten muss der Unterarm sein, sonst ist J5 unbestimmt
@@ -161,7 +163,7 @@ class Huelle:
     def __init__(self, geometry):
         def glieder(punkte, raster):
             return {int(link[-1]): pruefung.duenner(p, raster) for link, p in punkte.items() if link != 'arm_base_link'}
-        self.fein, self.grob = glieder(geometry.points, 0.007), glieder(umriss(geometry), 0.012)
+        self.fein, self.grob, self.dicht = glieder(geometry.points, 0.007), *(glieder(umriss(geometry), r) for r in (0.012, 0.005))
         self.wenig = {k: p[::max(1, len(p) // 40)] for k, p in self.fein.items()}
         self.koerper = {k: geometry.bodies.get(f'arm_link{k}', []) for k in (1, 2, 3)}
 
@@ -235,16 +237,18 @@ class Raum:
                     stoert |= ((np.hypot(x[..., 0], x[..., 1]) <= mass[0] + luft) & (np.abs(x[..., 2]) <= mass[1] / 2 + luft)).any(axis=1)
         return stoert
 
-    def frei(self, q, mehr=0.0, nur_grob=False, ungesehenes=True):
+    def frei(self, q, mehr=0.0, nur_grob=False, ungesehenes=True, fertig=False):
         """(n, 6) -> (n,). Erst mit wenigen Punkten, dann genau. mehr: so viel mehr Luft, m, außer wo es an den Enden schon eng ist.
 
-        nur_grob: nur mit den wenigen Punkten, zum Aussortieren. ungesehenes: Zählt auch, was niemand gesehen hat?
+        nur_grob: nur mit den wenigen Punkten, zum Aussortieren. ungesehenes: Zählt auch, was niemand gesehen hat? fertig: So wird es
+        gefahren, MoveIts Körper zählen dicht belegt.
         """
         q = np.atleast_2d(q)
         ok, (luft, luft_huelle, luft_selbst) = np.isfinite(q).all(axis=1), self.luft
         luft += mehr if luft == self.genug else 0.0
         zu = self.sperre[1 if mehr and self.weit_weg else 0] if self.sperre and ungesehenes else None
-        stufen = (self.huelle.wenig, self.wenig, {}), (self.huelle.fein, self.punkte, self.huelle.grob)
+        stufen = (self.huelle.wenig, self.wenig, {}), (self.huelle.fein, self.punkte, self.huelle.dicht if fertig else self.huelle.grob)
+        luft_huelle = min(luft_huelle, LUFT_DICHT) if fertig else luft_huelle
         for teile, ding, grob in stufen[:1] if nur_grob else stufen:
             for hier in np.array_split(np.flatnonzero(ok), max(1, int(ok.sum()) // 200)):
                 if not len(hier):
@@ -394,7 +398,7 @@ class Wegsuche:
         bogen = RUNDUNG
         while True:
             q = self._bogen(weg, bogen)
-            if q is not None and (len(weg) == 2 or self.raum.frei(q[1:-1]).all()):
+            if q is not None and self.raum.frei(_dichter(q)[1:-1], fertig=True).all():
                 return q
             if bogen < math.radians(0.5):
                 return None
@@ -418,7 +422,7 @@ class Wegsuche:
                 n = max(1, int(math.ceil(np.abs(b - a).max() / JE_PUNKT - 1e-9)))
                 dicht.append(a + np.linspace(0.0, 1.0, n + 1)[1:, None] * (b - a))
         q4 = np.vstack(dicht)
-        q4 = q4[np.append(True, np.abs(np.diff(q4, axis=0)).max(axis=1) > 1e-9)]
+        q4 = q4[np.append(True, np.abs(np.diff(q4, axis=0)).max(axis=1) > 1e-4)]        # zwei gleiche Punkte sind für den Regler ein Fehler
         q = np.empty((len(q4), 6))
         q[0] = weg[0]
         alle = haende(self.arm, q4, self.neigung)
@@ -579,6 +583,15 @@ class Wegenetz:
         return suche._rund(suche._kuerzen(weg, time.monotonic() + KUERZEN_S)) if geht else None
 
 
+def _dichter(q, schritt=math.radians(0.5)):
+    """Dieselben Haltungen und die dazwischen, durch die der Arm beim Fahren kommt. In 2 Grad bewegt sich die Hand bis zu 2 cm."""
+    dicht = [q[:1]]
+    for a, b in zip(q, q[1:]):
+        n = max(1, int(math.ceil(np.abs(b - a).max() / schritt)))
+        dicht.append(a + np.linspace(0.0, 1.0, n + 1)[1:, None] * (b - a))
+    return np.vstack(dicht)
+
+
 def _zurueck(baum, k):
     """Die Knoten von k bis zur Wurzel."""
     out = []
@@ -591,33 +604,28 @@ def _zurueck(baum, k):
 def fahrplan(q, tempo=TEMPO, beschleunigung=BESCHLEUNIGUNG):
     """So schnell wie erlaubt durch diese Haltungen, an beiden Enden in Ruhe: (Zeiten, Geschwindigkeiten, Beschleunigungen).
 
-    An jedem Punkt zählt das Gelenk, das am weitesten muss. Gerechnet wird erst rückwärts, wie schnell der Arm an jedem
-    Punkt höchstens sein darf, um vor allem Späteren noch bremsen zu können, dann vorwärts.
+    An jedem Punkt zählt das Gelenk, das am weitesten muss. Für die Biegung des Wegs ist höchstens die Hälfte der erlaubten
+    Beschleunigung da, der Rest bleibt zum Gasgeben und Bremsen. So gibt es für jeden Weg einen Plan: Der genauere blieb an einer
+    Ecke mitten im Weg stehen und rechnete von dort mit 154 500 s (29.12.2026).
     """
     q = np.asarray(q, float)
-    if len(q) < 2:
-        return np.zeros(len(q)), np.zeros_like(q), np.zeros_like(q)
+    if len(q) < 3:                                              # ein kurzes Stück: Dazwischen rechnet der Regler selbst
+        weit = np.abs(q[-1] - q[0]).max()
+        dauer = max(math.sqrt(6 * weit / beschleunigung), 1.5 * weit / tempo, 0.1)
+        return np.array([0.0, dauer])[:len(q)], np.zeros_like(q), np.zeros_like(q)
     s = np.append(0.0, np.cumsum(np.maximum(np.linalg.norm(np.diff(q, axis=0), axis=1), 1e-9)))
     erste = np.gradient(q, s, axis=0, edge_order=1)
     zweite = np.gradient(erste, s, axis=0, edge_order=1)
-    schnell = np.min(np.where(np.abs(erste) > 1e-9, (tempo / np.maximum(np.abs(erste), 1e-9)) ** 2, np.inf), axis=1)
-    # auch ganz ohne Gas darf die Biegung des Wegs kein Gelenk zu stark beschleunigen
-    schnell = np.minimum(schnell, np.min(np.where(np.abs(zweite) > 1e-9, beschleunigung / np.maximum(np.abs(zweite), 1e-9), np.inf), axis=1))
-    schnell[0] = schnell[-1] = 0.0
-
-    def gas(i, x):
-        """Kleinste und größte Beschleunigung entlang des Wegs, bei der an Punkt i mit Tempo² x kein Gelenk zu viel bekommt."""
-        a, b = erste[i], zweite[i] * x
-        zaehlt = np.abs(a) > 1e-9
-        u = np.sort(np.stack([(-beschleunigung - b[zaehlt]) / a[zaehlt], (beschleunigung - b[zaehlt]) / a[zaehlt]]), axis=0)
-        return float(u[0].max()), float(u[1].min())
-
-    x = schnell.copy()
-    for i in range(len(q) - 2, -1, -1):                         # so schnell, dass er danach noch bremsen kann
-        x[i] = min(x[i], x[i + 1] + 2 * (s[i + 1] - s[i]) * max(-gas(i, x[i])[0], 0.0))
+    x = np.minimum((tempo / np.maximum(np.abs(erste).max(axis=1), 1e-9)) ** 2,          # Tempo² entlang des Wegs, höchstens
+                   0.5 * beschleunigung / np.maximum(np.abs(zweite).max(axis=1), 1e-9))
+    uebrig = ((beschleunigung - np.abs(zweite) * x[:, None]) / np.maximum(np.abs(erste), 1e-9)).min(axis=1)
+    mehr = 2 * np.diff(s) * np.minimum(uebrig[1:], uebrig[:-1])                         # so viel wächst es höchstens bis zum nächsten Punkt
+    x[0] = x[-1] = 0.0
+    for i in range(len(q) - 2, 0, -1):                          # so schnell, dass er danach noch bremsen kann
+        x[i] = min(x[i], x[i + 1] + mehr[i])
     for i in range(1, len(q)):
-        x[i] = min(x[i], x[i - 1] + 2 * (s[i] - s[i - 1]) * max(gas(i - 1, x[i - 1])[1], 0.0))
-    v = np.sqrt(np.maximum(x, 0.0))
-    zeiten = np.append(0.0, np.cumsum(2 * np.diff(s) / np.maximum(v[1:] + v[:-1], 1e-6)))
+        x[i] = min(x[i], x[i - 1] + mehr[i - 1])
+    v = np.sqrt(x)
+    zeiten = np.append(0.0, np.cumsum(2 * np.diff(s) / (v[1:] + v[:-1])))
     u = np.append(np.diff(x) / (2 * np.diff(s)), 0.0)
     return zeiten, erste * v[:, None], erste * u[:, None] + zweite * x[:, None]

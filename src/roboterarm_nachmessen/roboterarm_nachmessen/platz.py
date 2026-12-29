@@ -287,9 +287,9 @@ class Suche:
                 continue
             s, (_, kette, unterwegs) = im_rennen[bestes[0]], bestes
             if not zellen[bestes[0]] and not unterwegs:
-                out.weg = self.netz.fertig(kette)
+                out.weg, out.bahn = self.netz.fertig(kette), None
                 if out.weg is not None:
-                    out.stelle, out.hoehe, out.bahn = s, self.hoehe(s), None
+                    out.stelle, out.hoehe = s, self.hoehe(s)
                     out.fuer_moveit = self.umsicht.fuer_moveit(self.karte, ((out.weg, self.grob),), s.masken[2])
                     if planen(out):
                         out.grund = ''
@@ -312,6 +312,26 @@ class Suche:
             else:                                               # diese Stelle ist nicht einzusehen, eine andere vielleicht
                 out.grund = 'kein Blick zeigt, was für eine Stelle noch fehlt'
                 im_rennen.remove(s)
+
+    def heimweg(self, von, steht=None):
+        """Durch gesehenen Raum zurück in die Haltung, in der die Suche begann, senkrecht: Winkel (n, 6), oder None.
+
+        von: wo der Arm jetzt steht. steht: was er gerade abgestellt hat (szene-Körper), die Hand ist dann leer.
+        """
+        scene, ding, haut = self.mit_karte, self.ding, self.haut
+        if steht is not None:
+            scene = replace(scene, obstacles=scene.obstacles + (steht,))
+            ding, haut = aufrecht.Ding(0.001, 0.002, 0.001, ding.neigung), np.zeros((1, 3))
+        self.netz.neues_bild(aufrecht.Raum(self.world, scene, ding, haut, self.huelle))
+        hier = int(self.netz.dazu(von)[0])
+        for _ in range(DICHTER):
+            bestes = self.netz.weg(hier, [self.netz.start])
+            if bestes is None:
+                break
+            if not bestes[2]:
+                return self.netz.fertig(bestes[1])
+            self.netz.verdichten(bestes[1])
+        return None
 
     def _hinfahren(self, fahren, raum, am_platz, kette):
         """Dorthin, von wo aus am meisten vom Fehlenden zu sehen ist, am Platz und auf dem Weg dorthin. False: Es gibt nichts."""
