@@ -561,17 +561,8 @@ class Arbeit:
 
     def _ueber_den_platz(self, platz):
         """Senkrecht bis über den Platz, durch den Raum, den er gesehen hat. False: Es ging nicht, er steht noch davor."""
-        g, looker = self.gehalten, self.looker
         self.schritt('hinfahren', 'Der Arm fährt über den Platz.')
-        start = self.planer.start(looker.joints)
-        if np.abs(np.subtract(start, platz.weg[0])).max() > 0.01:       # der Weg beginnt an einem früheren Blick
-            hier = self.world.scene, looker.moveit_map
-            geht, text = looker.aufrecht(platz.weg[0], g.ding, g.traegt, g.luft, seen_only=True)
-            looker.use(*hier)
-            if not geht:
-                self.log.warning(f'zum Anfang des Wegs über den Platz: {text}')
-                return False
-        geht, text = looker.run(platz.bahn, attached=g.traegt)
+        geht, text = self.looker.run(platz.bahn, attached=self.gehalten.traegt)
         if not geht:
             self.log.warning(f'über den Platz: {text}')
         return bool(geht)

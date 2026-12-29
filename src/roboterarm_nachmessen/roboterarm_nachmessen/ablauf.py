@@ -148,7 +148,7 @@ class Looker:
             return False, 'der Arm meldet keine Winkel'
         self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
         mapped = next((b for b in scene.obstacles if b.name == karte.Karte.name), None)
-        raum = aufrecht.Raum(self.world, scene, ding, haut, self.huelle, mapped and mapped.nur_belegtes(), max(aufrecht.LUFT, margin + 0.002))
+        raum = aufrecht.Raum(self.world, scene, ding, haut, self.huelle, max(aufrecht.LUFT, margin + 0.002))
         suche, grund = aufrecht.Wegsuche(raum), 'kein Weg, auf dem der Gegenstand senkrecht bleibt'
         for _ in range(tries):
             weg = suche.suchen(start, q)
@@ -188,9 +188,10 @@ class Looker:
 
         log = self.node.get_logger()
 
-        def drive(q, mapped):
-            self.use(mapped)
-            done, text = self.aufrecht(q, ding, attached, margin, seen_only=True, tries=1)
+        def drive(weg, mapped):
+            self.use(mapped, self.umsicht.fuer_moveit(mapped.obstacles[-1], ((weg, attached[0][2]),)))
+            result, text = self.check(weg, attached, margin, seen_only=True)
+            done, text = (False, text) if result is None else self.run(result, attached=attached)
             log.info(f'Blick: {text}')
             return done
 

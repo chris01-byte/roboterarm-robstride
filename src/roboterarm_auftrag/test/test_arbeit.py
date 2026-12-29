@@ -1,0 +1,279 @@
+"""Was der Arm annimmt, ablehnt und nach einem Fehler tut (arbeit.py). Ohne MoveIt, Kamera und Greifer, braucht ROS."""
+import json
+import math
+import time
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+rclpy = pytest.importorskip('rclpy')
+
+from geometry_msgs.msg import TransformStamped  # noqa: E402
+from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
+from roboterarm_auftrag import arbeit, ausgang  # noqa: E402
+from roboterarm_auftrag.arbeit import (AM_DING, AM_TISCH, HAELT, IN_FAHRHALTUNG, IN_RUHE, UNTERWEGS, Arbeit, Ende,  # noqa: E402
+                                       Gehalten)
+from roboterarm_interfaces.action import Abstellen, Haltung, Holen  # noqa: E402
+from roboterarm_interfaces.msg import Ergebnis  # noqa: E402
+from roboterarm_planning import aufrecht, flaeche, griffablauf, griffmeldung, szene  # noqa: E402
+from roboterarm_planning.planer import Abgebrochen  # noqa: E402
+from std_msgs.msg import String  # noqa: E402
+
+BEREIT = {'verbunden': True, 'freigegeben': True, 'referenziert': True, 'haelt': False, 'verloren': False}
+
+
+class Planer:
+    """Merkt sich, was er sollte. Fährt nichts."""
+
+    def __init__(self):
+        self.abbruch, self.getan, self.soll = None, [], [0.0] * 6
+
+    def reference(self):
+        return self.soll
+
+    def start(self, q):
+        return list(q)
+
+    def check_abbruch(self):
+        if self.abbruch is not None and self.abbruch():
+            raise Abgebrochen('zurückgenommen')
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self.getan.append((name, *a)) or SimpleNamespace(ok=True, positions=[[0.0] * 6], end=[0.0] * 6)
+
+
+class Looker:
+    def __init__(self, node):
+        from roboterarm_nachmessen import kuenstlich
+        self.node, self.planer, self.world, self.joints, self.moveit_map, self.huelle = node, Planer(), kuenstlich.World(), np.zeros(6), None, None
+        self.fahrten, self.antworten = [], []
+
+    def _faehrt(self, name, ziel=None):
+        self.planer.check_abbruch()
+        geht = self.antworten.pop(0) if self.antworten else True
+        self.fahrten.append(name)
+        if geht and ziel is not None:
+            self.joints = np.array(ziel, float)
+        return geht, 'Text'
+
+    def drive(self, q, **_):
+        return self._faehrt('frei', q)
+
+    def aufrecht(self, q, *_, **__):
+        return self._faehrt('aufrecht', q)
+
+    def run(self, bahn, **_):
+        return self._faehrt('gerade')
+
+    def tragen(self, scene, traegt, luft, ding):
+        return self._faehrt('tragen', aufrecht.fahrhaltung(ding.neigung))
+
+    def tragen_am_tisch(self, traegt, luft, ding):
+        return self._faehrt('am tisch', griffablauf.TRAGEN_AM_TISCH)
+
+    def nachstellen(self, q, winkel=None):
+        return True, ''
+
+    def spin(self, _):
+        self.planer.check_abbruch()
+        rclpy.spin_once(self.node, timeout_sec=0.0)
+
+    def stand(self):
+        return SimpleNamespace(winkel=tuple(self.joints), momente=(0.0,) * 6)
+
+    def use(self, scene, moveit_map=None):
+        self.world.scene, self.moveit_map = scene, moveit_map
+
+    def frei_hier(self, **_):
+        return True
+
+
+@pytest.fixture(scope='module', autouse=True)
+def ros():
+    rclpy.init()
+    yield
+    rclpy.try_shutdown()
+
+
+@pytest.fixture
+def a(monkeypatch):
+    """Ein Arm, der hängt, freigegeben ist und nichts hält, 28 cm vor einem Tisch."""
+    node = rclpy.create_node('pruefung')
+    monkeypatch.setattr(arbeit, 'GEDULD_S', 0.0)
+    arm = Arbeit(Looker(node))
+    arm.waechter = {'zustand': 'geregelt'}
+    arm.greifer.status, arm.greifer.gehoert = dict(BEREIT), time.monotonic() + 1000
+    arm.vor = 0.28
+    arm.leser = SimpleNamespace(messen=lambda warten, platz=True: flaeche.Flaeche(arm.vor, 0.0, 0.75))
+    yield arm
+    node.destroy_node()
+
+
+def dose(name='Dose', neigung=0.0):
+    koerper = szene.Cylinder('ziel', (0.4, 0.0, -0.25), 0.0325, 0.115)
+    return Gehalten(name, 'dose', koerper, aufrecht.Ding.aus(koerper, 0.06, neigung), np.zeros((1, 3)), 0.065, (0.0,) * 6)
+
+
+def holen(form='dose', rahmen='base_footprint', z=0.75):
+    ziel = Holen.Goal(gegenstand='Dose', form=form)
+    ziel.ort.header.frame_id = rahmen
+    ziel.ort.point.x, ziel.ort.point.y, ziel.ort.point.z = 0.38, -0.31, z
+    return ziel
+
+
+@pytest.mark.parametrize('waechter, greifer, grund, im_text', [
+    ({'zustand': 'aus'}, {}, ausgang.NICHT_FREIGEGEBEN, 'freigeben'),
+    ({'zustand': 'haelt', 'grund': 'J4 antwortet nicht'}, {}, ausgang.STOERUNG, 'J4 antwortet nicht'),
+    ({'zustand': 'geregelt'}, {'freigegeben': False}, ausgang.NICHT_FREIGEGEBEN, 'Greifer'),
+    ({'zustand': 'geregelt'}, {'verbunden': False}, ausgang.STOERUNG, 'USB')])
+def test_without_a_person_nothing_moves(a, waechter, greifer, grund, im_text):
+    a.waechter = waechter
+    a.greifer.status.update(greifer)
+    for art, ziel in (('holen', holen()), ('abstellen', Abstellen.Goal()), ('haltung', Haltung.Goal())):
+        e = a.ausfuehren(art, ziel)
+        assert (e.grund, e.weiter) == (grund, ausgang.PERSON) and im_text in e.text
+    assert a.looker.fahrten == []
+
+
+def test_without_a_trajectory_controller_it_is_not_released(a):
+    a.planer.soll = None
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.NICHT_FREIGEGEBEN
+
+
+@pytest.mark.parametrize('ziel, grund', [(holen(form='kugel'), ausgang.UNGUELTIG), (holen(rahmen=''), ausgang.UNGUELTIG),
+                                         (holen(rahmen='gibt_es_nicht'), ausgang.UNGUELTIG), (holen(z=0.90), ausgang.KEINE_FLAECHE)])
+def test_an_order_it_cannot_understand(a, ziel, grund):
+    a.nachsehen()
+    e = a.ausfuehren('holen', ziel)
+    assert e.grund == grund and e.fahren == ausgang.UEBERALL and a.looker.fahrten == []
+
+
+def test_a_place_in_another_frame_is_converted(a):
+    from tf2_ros import StaticTransformBroadcaster
+    t = TransformStamped()
+    t.header.frame_id, t.child_frame_id = 'base_footprint', 'odom'
+    t.transform.translation.x, t.transform.rotation.z, t.transform.rotation.w = 1.0, math.sin(math.pi / 4), math.cos(math.pi / 4)
+    sender = StaticTransformBroadcaster(a.node)
+    sender.sendTransform(t)
+    np.testing.assert_allclose(a.im_roboter(holen(rahmen='odom').ort), (1.31, 0.38, 0.75), atol=1e-6)
+    np.testing.assert_allclose(a.im_roboter(holen().ort), (0.38, -0.31, 0.75), atol=1e-6)
+
+
+def test_what_it_holds_decides_what_it_accepts(a):
+    assert a.ausfuehren('abstellen', Abstellen.Goal()).grund == ausgang.HAND_LEER
+    a.gehalten, a.wo = dose(), IN_FAHRHALTUNG
+    a.looker.joints = aufrecht.fahrhaltung()
+    e = a.ausfuehren('holen', holen())
+    assert (e.grund, e.fahren, e.in_der_hand) == (ausgang.HAND_VOLL, ausgang.UEBERALL, True)
+    assert a.looker.fahrten == []
+
+
+@pytest.mark.parametrize('grund, kommt_zurueck', [(griffmeldung.ZUGESTELLT, True), (griffmeldung.NICHT_GEFUNDEN, True), (griffmeldung.LEER, True),
+                                                  (ausgang.STOERUNG, False), (griffmeldung.VERLOREN, False)])
+def test_after_a_failure_with_an_empty_hand_it_goes_home_by_itself(a, monkeypatch, grund, kommt_zurueck):
+    def scheitert(ziel):
+        a.kennt_umgebung, a.wo, a.looker.joints = True, UNTERWEGS, np.full(6, 0.5)
+        raise Ende(grund, ort=(0.40, -0.30, 0.75))
+    monkeypatch.setattr(a, 'holen', scheitert)
+    e = a.ausfuehren('holen', holen())
+    assert e.grund == grund and (e.fahren == ausgang.UEBERALL) == kommt_zurueck and (a.looker.fahrten == ['frei']) == kommt_zurueck
+    if grund in griffmeldung.ERGEBNISSE:
+        assert a.melder._letzte is not None and json.loads(a.melder._letzte.data)['ort']['x'] == 0.4
+
+
+def test_with_the_fingers_around_the_object_it_first_goes_straight_back(a):
+    a.kennt_umgebung, a.wo, a.looker.joints = True, AM_DING, np.full(6, 0.5)
+    a._griff = SimpleNamespace(pre=(0.3, 0.0, -0.2), quaternion=(0, 0, 0, 1))
+    a._ziel = szene.Cylinder('ziel', (0.4, 0.0, -0.25), 0.03, 0.1)
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert e.grund == ausgang.EINGENOMMEN and a.looker.fahrten == ['gerade', 'frei'] and a.wo == IN_RUHE
+
+
+def test_after_a_restart_it_does_not_move_through_unknown_surroundings(a):
+    a.looker.joints = np.full(6, 0.5)
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.fahren) == (ausgang.STOERUNG, ausgang.STEHEN) and 'absenken' in e.text and a.looker.fahrten == []
+    a.greifer.status['haelt'] = True                            # was er hält, weiß er dann auch nicht
+    a.wo, a.looker.joints = IN_RUHE, np.zeros(6)
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.HAND_VOLL
+
+
+def test_it_searches_for_the_way_home_more_than_once(a):
+    a.kennt_umgebung, a.wo, a.looker.joints, a.looker.antworten = True, UNTERWEGS, np.full(6, 0.5), [False, False, True]
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
+    a.wo, a.looker.joints, a.looker.antworten = UNTERWEGS, np.full(6, 0.5), [False] * 9
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.fahren) == (ausgang.KEIN_WEG, ausgang.STEHEN)
+
+
+def test_at_the_table_it_only_gets_ready_for_driving_straight_back(a):
+    a.gehalten, a.wo, a.looker.joints = dose(), HAELT, np.full(6, 0.5)
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.weiter, e.fahren, e.in_der_hand) == (ausgang.ZU_NAH, ausgang.ANDERS_STEHEN, ausgang.ZURUECK, True)
+    assert a.wo == AM_TISCH and a.looker.fahrten == ['am tisch']
+    e = a.ausfuehren('haltung', Haltung.Goal())                 # noch einmal am selben Ort: Er bleibt so
+    assert (e.grund, e.fahren) == (ausgang.ZU_NAH, ausgang.ZURUECK) and a.looker.fahrten == ['am tisch']
+    a.vor = 0.68
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.fahren, e.in_der_hand) == (ausgang.EINGENOMMEN, ausgang.UEBERALL, True) and a.wo == IN_FAHRHALTUNG
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN and a.looker.fahrten == ['am tisch', 'tragen']
+
+
+def test_called_off_it_keeps_what_it_has_and_moveit_hears_the_truth_next_time(a, monkeypatch):
+    a.gehalten, a.wo, a.looker.joints, a.vor = dose(), AM_TISCH, np.array(griffablauf.TRAGEN_AM_TISCH), 0.68
+    e = a.ausfuehren('haltung', Haltung.Goal(), lambda: True)
+    assert (e.grund, e.in_der_hand, e.weiter) == (griffmeldung.ABGEBROCHEN, True, ausgang.NOCHMAL) and a.gehalten is not None
+    assert a.planer.abbruch is None and a.looker.fahrten == []
+    a.planer.getan.clear()
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
+    assert [g[0] for g in a.planer.getan[:3]] == ['remove', 'allow', 'attach']
+
+
+def test_if_the_object_slips_out_the_arm_stops_and_a_person_has_to_look(a):
+    a.gehalten, a.wo, a.looker.joints, a.vor = dose(), AM_TISCH, np.array(griffablauf.TRAGEN_AM_TISCH), 0.68
+
+    def rutscht(*_, **__):
+        a.greifer.status.update(haelt=False, verloren=True)
+        a.planer.check_abbruch()
+    a.looker.tragen = rutscht
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.weiter, e.fahren, e.in_der_hand) == (griffmeldung.VERLOREN, ausgang.PERSON, ausgang.STEHEN, False)
+    assert a.gehalten is None and ('remove', ['ziel']) in a.planer.getan
+    # Der alte Verlust bricht den nächsten Auftrag nicht wieder ab.
+    a.kennt_umgebung = True
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
+
+
+def test_a_program_that_fails_does_not_take_the_arm_with_it(a, monkeypatch):
+    def kaputt(ziel):
+        raise RuntimeError('Planungsszene nicht übernommen')
+    monkeypatch.setattr(a, 'holen', kaputt)
+    e = a.ausfuehren('holen', holen())
+    assert (e.grund, e.weiter) == (ausgang.STOERUNG, ausgang.PERSON) and 'Planungsszene' in e.text
+
+
+def test_without_a_place_it_takes_the_object_back(a):
+    a.gehalten, a.wo, a.looker.joints, a.vor = dose(), IN_FAHRHALTUNG, aufrecht.fahrhaltung(), 0.42
+    a.looker.platz_suchen = lambda *_: SimpleNamespace(stelle=None, erreichbar=True, grund='voll')
+    e = a.ausfuehren('abstellen', Abstellen.Goal())
+    assert (e.grund, e.weiter, e.fahren, e.in_der_hand) == (ausgang.KEIN_PLATZ, ausgang.ANDERS_STEHEN, ausgang.UEBERALL, True)
+    assert 'noch im Greifer' in e.text and a.looker.fahrten == ['aufrecht']
+
+
+def test_the_message_says_the_same(a):
+    from roboterarm_auftrag.annahme import nachricht
+    m = nachricht(ausgang.Ausgang(griffmeldung.ZUGESTELLT, ausgang.UEBERALL, ort=(0.4, -0.3, 0.75)))
+    assert isinstance(m, Ergebnis) and (m.gelungen, m.weiter, m.fahren) == (False, Ergebnis.ANDERS_STEHEN, Ergebnis.UEBERALL)
+    assert m.ort.header.frame_id == 'base_footprint' and m.ort.point.z == 0.75 and len(m.text) > 20
+    assert nachricht(ausgang.Ausgang(ausgang.KEIN_PLATZ, ausgang.UEBERALL, True)).ort.header.frame_id == ''
+
+
+def test_the_state_is_heard_from_the_guard(a):
+    sender = a.node.create_publisher(String, 'arm/waechter', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    a.waechter = {}
+    ende = time.time() + 5
+    while not a.waechter and time.time() < ende:
+        sender.publish(String(data=json.dumps({'zustand': 'pause'})))
+        rclpy.spin_once(a.node, timeout_sec=0.05)
+    assert a.waechter['zustand'] == 'pause'

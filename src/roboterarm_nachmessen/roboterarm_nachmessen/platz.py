@@ -6,8 +6,8 @@ Frage, in denen es senkrecht steht (roboterarm_planning.aufrecht), und jeder Bli
 möglichst viel vom Fehlenden zeigt.
 
 Fest steht nur, was er am Platz selbst braucht: gerade hinunter, und mit offener Hand gerade zurück. Den Weg darüber sucht er
-nach jedem Blick neu durch alles, was er schon frei gesehen hat. Unter dem Gegenstand muss die Platte selbst zu sehen gewesen
-sein: Neben einem runden Tisch ist auch alles frei.
+nach jedem Blick neu, in einem Netz aus senkrechten Haltungen (aufrecht.Wegenetz): den durch am wenigsten Ungesehenes. Unter dem
+Gegenstand muss die Platte selbst zu sehen gewesen sein: Neben einem runden Tisch ist auch alles frei.
 """
 import math
 from collections import Counter
@@ -35,15 +35,15 @@ BLICKE = 12                     # öfter sieht er nicht hin, meist reichen fünf
 STELLEN = 12                    # so viele mögliche Stellen vergleicht er: Welcher fehlt am wenigsten?
 VORRAT, IM_BILD, GENAU, VERSUCHE = 60000, 1500, 100, 4      # gewürfelte Haltungen, davon grob geschätzt, genau geschätzt, angefahren
 PROBEN = 300                    # Zellen zum Schätzen
-WEGSUCHE_S = 2.0                # so lange sucht er einen Weg zu der Haltung, aus der es über den Platz geht
 ANLAEUFE = 3                    # so viele Wege legt er für eine freie Stelle zur Prüfung vor
-EINSTIEGE, WEGE = 400, 3        # so viele Haltungen davor vergleicht er grob, so viele Wege von dort über den Platz genau
+FAST, DICHTER = 500, 4          # Fehlt auf dem Weg weniger als das (Punkte), sucht er so oft daneben, bevor er noch einmal hinsieht
 AM_PLATZ = 2.0                  # so viel wichtiger ist, was am Platz selbst noch fehlt, als was auf dem Weg dorthin fehlt
 WENIG = 0.03                    # ein Blick, der weniger vom Fehlenden zeigt, lohnt nicht
 JE_RAD = 0.05                   # so viel mehr muss ein Blick zeigen, wenn sich ein Gelenk dafür 1 rad weiter dreht
 BILDER = 3                      # aus so vielen Bildern mittelt der Arm eines (ablauf.Looker.pictures)
 UEBER = 0.05                    # m: So hoch über der Fläche ist die Kamera mindestens
 HOEHE = 0.015                   # m um die gemessene Höhe liegen Punkte der Platte
+BESETZT = 'dort steht etwas, oder die Platte ist zu Ende'
 
 
 @dataclass
@@ -53,7 +53,8 @@ class Stelle:
     griff: griff.Grasp          # position: der Greifpunkt, wenn er steht, lift: darüber, pre: dorthin geht die leere Hand zurück
     haltungen: list             # Winkel dazu, von pre über position bis lift, wie erreichbar.Pruefer.strecken
     masken: tuple = None        # der Raum am Platz selbst, siehe umsehen.Umsicht.raum
-    hinein: tuple = None        # (Winkel von einer Haltung davor bis über den Platz, der Raum dafür), wenn dort nichts mehr auftaucht
+    knoten: int = None          # Nummer von darueber im Wegenetz
+    abgelehnt: int = 0          # so viele Wege dorthin hat schon jemand abgelehnt
 
     @property
     def darueber(self):
@@ -65,7 +66,7 @@ class Platz:
     """Was bei der Suche herauskam. Ohne stelle sagt grund, woran es lag."""
     grund: str = ''
     stelle: Stelle = None
-    weg: np.ndarray = None      # Winkel von einem seiner Blicke, meist dem letzten, bis über den Platz, der Gegenstand senkrecht
+    weg: np.ndarray = None      # Winkel von dort, wo der Arm steht, bis über den Platz, der Gegenstand senkrecht
     bahn: object = None         # derselbe Weg, geprüft und mit Zeiten (planer.Result), wenn der Aufrufer das tut
     hoehe: float = None         # m, so hoch hat die Handkamera die Platte dort gesehen
     karte: karten.Karte = None
@@ -171,27 +172,24 @@ class Suche:
     def __init__(self, umsicht, scene, ding, haut, start, huelle=None, karte=None, zufall=None):
         """start: Winkel, in denen der Arm jetzt steht. haut: pruefung.held_surface. karte: was er von hier schon gesehen hat."""
         self.umsicht, self.world, self.scene, self.ding = umsicht, umsicht.world, scene, ding
-        self.haut, self.start = np.asarray(haut, float), np.asarray(start, float)
+        self.haut = np.asarray(haut, float)
         self.grob = duenner(self.haut, 0.008)
         self.huelle, self.zufall = huelle or aufrecht.Huelle(self.world.geometry), zufall or np.random.default_rng()
         self.karte = karte or karten.Karte(scene)
         self.blicke = Blicke(umsicht, scene, ding, bild_davon(self.world, self.haut), self.zufall)
         self.punkte = []                                        # je Bild (Entfernung, Punkte der Platte), das nächste zuerst
-        self._raeume, self.fest = {}, aufrecht.Abstandsfeld(scene.obstacles)
-        self.wo_er_war, self._freie, self._frei_nach = self.start[None], None, None
+        self.fest = aufrecht.Abstandsfeld(scene.obstacles)
+        self.netz = aufrecht.Wegenetz(self._raum(scene), self.karte, start, self.zufall)
+        self.hier = self.netz.start
 
     # ---- Stellen -----------------------------------------------------------------------------------------------------
 
-    def _raum(self, art):
-        """aufrecht.Raum mit der Karte: 'gesehen' sperrt nur, wo etwas steht, 'alles' auch, was niemand gesehen hat.
+    def _raum(self, scene):
+        return aufrecht.Raum(self.world, scene, self.ding, self.haut, self.huelle, fest=self.fest)
 
-        In Ungesehenes darf MoveIts gröbere Hülle ragen, der wirkliche Arm nicht (umsehen.Wege.fuer_moveit).
-        """
-        if self._raeume.get(art, (None,))[0] != self.karte.bilder:
-            belegt = self.karte.nur_belegtes()
-            scene = replace(self.scene, obstacles=self.scene.obstacles + (belegt if art == 'gesehen' else self.karte,))
-            self._raeume[art] = self.karte.bilder, aufrecht.Raum(self.world, scene, self.ding, self.haut, self.huelle, belegt, fest=self.fest)
-        return self._raeume[art][1]
+    @property
+    def mit_karte(self):
+        return replace(self.scene, obstacles=self.scene.obstacles + (self.karte,))
 
     def kandidaten(self, orte):
         """Alle Arten, ihn an diesen Orten abzustellen, die beste zuerst, und woran die übrigen scheitern."""
@@ -214,48 +212,10 @@ class Suche:
             return grund
         vor = erreichbar.HERAN + 1
         stelle.masken = self.umsicht.raum(self.karte, ((stelle.haltungen[vor - 1:], self.grob), (stelle.haltungen[:vor], None)))
-        return '' if stelle.masken is not None else 'der Platz liegt am Rand dessen, was er überblickt'
-
-    def _hinein(self, stelle, von):
-        """Sorgt für stelle.hinein: Von welcher Haltung vor der Fläche aus führt der Weg über den Platz durch am wenigsten Ungesehenes?
-
-        Verglichen werden Hunderte, in denen der Arm schon sein darf, je gerade in J1 bis J4 bis über den Platz: erst grob mit
-        wenigen Punkten, die besten genau. False: Es gibt keinen, etwas steht im Weg.
-        """
-        q = np.vstack([self.wo_er_war, self._frei()])
-        nah = np.argsort(np.abs(q[:, :4] - stelle.darueber[:4]).max(axis=1), kind='stable')[:EINSTIEGE]
-        q = q[np.unique(np.append(np.arange(len(self.wo_er_war)), nah))]
-        suche, belegt, alles = aufrecht.Wegsuche(self._raum('gesehen'), self.zufall), self._raum('gesehen'), self._raum('alles')
-        geht, ungesehen = belegt.gerade(q, stelle.darueber, alles.sperre[0])
-        beste = []
-        for i in np.flatnonzero(geht)[np.argsort(ungesehen[geht], kind='stable')][:3 * WEGE]:
-            weg = suche.fertig([q[i], stelle.darueber])
-            if weg is None or not alles.frei(q[i])[0]:
-                continue
-            raum = self.umsicht.raum(self.karte, ((weg, self.grob),))
-            if raum is not None and not (raum[0] & (self.karte.zustand == karten.BELEGT)).any():
-                beste.append((weg, raum))
-                if len(beste) == WEGE:
-                    break
-        stelle.hinein = min(beste, key=lambda w: int((w[1][1] & (self.karte.zustand == karten.UNBEKANNT)).sum()), default=None)
-        return stelle.hinein is not None
-
-    def _frei(self):
-        """Haltungen aus dem Vorrat, in denen der Arm nach dem letzten Bild schon sein darf, grob geprüft."""
-        if self._frei_nach != self.karte.bilder:
-            self._frei_nach, q = self.karte.bilder, self.blicke.q
-            self._freie = q[self._raum('alles').frei(q, nur_grob=True)]
-        return self._freie
-
-    def _bis_darueber(self, stelle, von):
-        """Der ganze Weg von dort, wo er steht, durch lauter gesehenen Raum bis über den Platz, oder None."""
-        weg, raum = stelle.hinein
-        if (raum[1] & (self.karte.zustand == karten.UNBEKANNT)).any() or not self._raum('alles').frei(weg).all():
-            return None
-        if np.abs(weg[0] - von).max() < 1e-6:
-            return weg
-        davor = aufrecht.Wegsuche(self._raum('alles'), self.zufall).suchen(von, weg[0], sekunden=WEGSUCHE_S)
-        return None if davor is None else np.vstack([davor, weg[1:]])
+        if stelle.masken is None:
+            return 'der Platz liegt am Rand dessen, was er überblickt'
+        stelle.knoten = int(self.netz.dazu(stelle.darueber)[0])
+        return ''
 
     def _fehlt(self, stelle):
         """Maske der Zellen am Platz, die er noch sehen muss, None, wenn dort etwas steht oder keine Platte ist."""
@@ -287,22 +247,26 @@ class Suche:
     def suchen(self, fahren, aufnehmen, wunsch=None, umkreis=UMKREIS, planen=lambda platz: True, bericht=lambda text: None):
         """Sieht sich um, bis der Weg zu einer Stelle ganz bekannt ist, und gibt sie zurück (Platz).
 
-        fahren(q, scene): bringt den Arm senkrecht dorthin, True, wenn er da ist. aufnehmen(): wie bei umsehen.erkunden.
-        planen(platz): lässt den Rest planen, bevor sich etwas über die Fläche bewegt. Geht das nicht, sucht er weiter.
-        bericht(text): sagt nach jedem Blick, was noch fehlt.
+        fahren(weg, scene): fährt den Arm genau diesen Weg, (n, 6), True, wenn er da ist. aufnehmen(): wie bei umsehen.erkunden.
+        planen(platz): prüft den Weg über den Platz (platz.bahn) und plant den Rest, bevor sich etwas über die Fläche bewegt. Geht
+        das nicht, sucht er weiter. bericht(text): sagt nach jedem Blick, was noch fehlt.
         """
-        out, scene = Platz(karte=self.karte), self.scene
-        offen, gruende = self.kandidaten(stellen(scene, self.ding, wunsch, umkreis))
-        im_rennen, von, bestaetigt = [], self.start, False
+        out = Platz(karte=self.karte)
+        offen, gruende = self.kandidaten(stellen(self.scene, self.ding, wunsch, umkreis))
+        im_rennen, bestaetigt, raum = [], False, None
         while True:
+            if raum is None:
+                raum = self._raum(self.mit_karte)
+                self.netz.neues_bild(raum)
             fehlt = {id(s): self._fehlt(s) for s in im_rennen}
+            gruende[BESETZT] += sum(f is None for f in fehlt.values())
             im_rennen = [s for s in im_rennen if fehlt[id(s)] is not None]
             while offen and len(im_rennen) < STELLEN:
                 s = offen.pop(0)
                 grund = self._einrichten(s)
                 if not grund:
                     fehlt[id(s)] = self._fehlt(s)
-                    grund = 'dort steht etwas, oder die Platte ist zu Ende' if fehlt[id(s)] is None else ''
+                    grund = BESETZT if fehlt[id(s)] is None else ''
                 if grund:
                     gruende[grund] += 1
                 else:
@@ -311,48 +275,57 @@ class Suche:
             if not im_rennen:
                 out.grund = out.grund or f'keine Stelle: {dict(gruende.most_common(3))}'
                 return out
-            im_rennen.sort(key=lambda s: int(fehlt[id(s)].sum()))
-            out.unbekannt.append(int(fehlt[id(im_rennen[0])].sum()))
-            for s in [s for s in im_rennen if not fehlt[id(s)].any()][:3]:
-                if not self._hinein(s, von):
-                    im_rennen.remove(s)
-                    continue
-                for _ in range(ANLAEUFE):
-                    out.weg = self._bis_darueber(s, von)
-                    if out.weg is None:
-                        break
-                    out.stelle, out.hoehe = s, self.hoehe(s)
+            zellen = np.array([int(fehlt[id(s)].sum()) for s in im_rennen])
+            for _ in range(DICHTER):
+                bestes = self.netz.weg(self.hier, [s.knoten for s in im_rennen], AM_PLATZ * zellen)
+                if bestes is None or not 0 < bestes[2] < FAST:
+                    break
+                self.netz.verdichten(bestes[1])
+            if bestes is None:
+                gruende['kein Weg dorthin'] += len(im_rennen)
+                im_rennen = []
+                continue
+            s, (_, kette, unterwegs) = im_rennen[bestes[0]], bestes
+            if not zellen[bestes[0]] and not unterwegs:
+                out.weg = self.netz.fertig(kette)
+                if out.weg is not None:
+                    out.stelle, out.hoehe, out.bahn = s, self.hoehe(s), None
                     out.fuer_moveit = self.umsicht.fuer_moveit(self.karte, ((out.weg, self.grob),), s.masken[2])
                     if planen(out):
                         out.grund = ''
                         return out
                     out.stelle, out.grund = None, 'kein Weg zu einer freien Stelle'
-                else:
+                s.abgelehnt += 1
+                if out.bahn is not None or s.abgelehnt == ANLAEUFE:     # nicht der Weg dorthin, das Absetzen selbst geht nicht
                     im_rennen.remove(s)
-            if not im_rennen:
+                else:
+                    self.netz.sperren(*kette[-2:])
                 continue
+            out.unbekannt.append(int(zellen[bestes[0]]))
+            bericht(f'nach {out.blicke} Blicken {len(im_rennen)} Stellen, es fehlen {out.unbekannt[-1]} Zellen dort, {unterwegs} Punkte unterwegs')
             if out.blicke == BLICKE:
                 out.grund = out.grund or f'nach {BLICKE} Blicken fehlen für die beste Stelle noch {out.unbekannt[-1]} Zellen'
                 return out
-            beste = im_rennen[0]
-            if not self._hinein(beste, von):
-                out.grund = out.grund or 'kein Weg über eine freie Stelle'
-                im_rennen.remove(beste)
-                continue
-            unterwegs = beste.hinein[1][1] & (self.karte.zustand == karten.UNBEKANNT)
-            bericht(f'nach {out.blicke} Blicken {len(im_rennen)} Stellen, es fehlen {out.unbekannt[-1]} Zellen dort, {int(unterwegs.sum())} auf dem Weg')
-            for n in self.blicke.beste(self.karte, self._raum('alles'), ((fehlt[id(beste)], AM_PLATZ), (unterwegs, 1.0)), von):
-                self.blicke.schon.add(n)
-                if fahren(self.blicke.q[n], replace(scene, obstacles=scene.obstacles + (self.karte,))):
-                    von = self.blicke.q[n]
-                    self.wo_er_war = np.vstack([self.wo_er_war, von])
-                    break
+            if self._hinfahren(fahren, raum, fehlt[id(s)], kette):
+                bestaetigt, raum = self._ansehen(aufnehmen, bestaetigt), None
+                out.blicke += 1
             else:                                               # diese Stelle ist nicht einzusehen, eine andere vielleicht
                 out.grund = 'kein Blick zeigt, was für eine Stelle noch fehlt'
-                im_rennen.remove(beste)
-                continue
-            bestaetigt = self._ansehen(aufnehmen, bestaetigt)
-            out.blicke += 1
+                im_rennen.remove(s)
+
+    def _hinfahren(self, fahren, raum, am_platz, kette):
+        """Dorthin, von wo aus am meisten vom Fehlenden zu sehen ist, am Platz und auf dem Weg dorthin. False: Es gibt nichts."""
+        gesucht = (am_platz, AM_PLATZ), (self.netz.ungesehen(kette), 1.0)
+        raum.anpassen()
+        for n in self.blicke.beste(self.karte, raum, gesucht, self.netz.q[self.hier]):
+            self.blicke.schon.add(n)
+            ziel = int(self.netz.dazu(self.blicke.q[n])[0])
+            bestes = self.netz.weg(self.hier, [ziel])
+            weg = self.netz.fertig(bestes[1]) if bestes is not None and not bestes[2] else None
+            if weg is not None and fahren(weg, self.mit_karte):
+                self.hier = ziel
+                return True
+        return False
 
     def _ansehen(self, aufnehmen, bestaetigt):
         """Ein Bild eintragen. bestaetigt: Hat er die Fläche schon in der gemessenen Höhe gesehen?"""
@@ -362,7 +335,6 @@ class Suche:
 
         def meins(p):
             return eigenes(p) | self.ding.innen(p @ zur_hand[:3, :3].T + zur_hand[:3, 3], 0.008)
-        self.karte.sehen(world.camera, lage, tiefe, bilder, meins)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         gesehen = gesehen[~meins(gesehen)]
         ebene = messen.table_plane(gesehen, self.scene.table_top_z, sure=bestaetigt)
@@ -371,6 +343,7 @@ class Suche:
             mitte = np.array([self.scene.table_front_x + AM_LIEBSTEN[0], AM_LIEBSTEN[1]])
             flaeche.kamera_stimmt(self.scene, (abstand - n[:2] @ mitte) / n[2])
             bestaetigt = True
+        self.karte.sehen(world.camera, lage, tiefe, bilder, meins, ebene)
         platte = gesehen[np.abs(gesehen[:, 2] - self.scene.table_top_z) < HOEHE]
         weit = float(np.median(np.linalg.norm(platte - lage[:3, 3], axis=1))) if len(platte) else np.inf
         self.punkte = sorted(self.punkte + [(weit, platte)], key=lambda bild: bild[0])      # aus der Nähe misst sie genauer

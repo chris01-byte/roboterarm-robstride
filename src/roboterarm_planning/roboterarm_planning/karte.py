@@ -96,11 +96,12 @@ class Karte:
         """Mitte der Zellen je Richtung wie in lokal, zum Rechnen mit ganzen Masken."""
         return [(np.ogrid[tuple(slice(0, n) for n in self.form)][k] + 0.5) * ZELLE + self.ecke[k] for k in range(3)]
 
-    def sehen(self, kamera, lage, tiefe, bilder=1, eigenes=None):
+    def sehen(self, kamera, lage, tiefe, bilder=1, eigenes=None, ebene=None):
         """Ein Tiefenbild eintragen. lage: optischer Rahmen im Rahmen des Arms (4x4), z in Blickrichtung.
 
         bilder: aus so vielen Bildern gemittelt, das macht das Rauschen kleiner. eigenes(punkte) sagt, welche Punkte auf dem
-        eigenen Greifer liegen.
+        eigenen Greifer liegen. ebene: die Platte, wie dieses Bild sie zeigt, (Normale, Abstand) wie von messen.table_plane. Sonst
+        gilt die Höhe, die der Roboter gemessen hat. Ist die 4 mm falsch, sieht das Rauschen darauf aus wie viele kleine Dinge.
         """
         bilder = min(bilder, MITTELN)
         strahlen = kamera.rays()
@@ -113,7 +114,7 @@ class Karte:
         voll = _luecken_fuellen(bild, kamera.fx)
         self._grund(kamera, lage, tiefe, voll)
         treffer, platte, platte_weit = self._treffer(punkte[gueltig], weit, self._streuung(kamera, weit, bilder),
-                                                     (weit / (kamera.fx * ZELLE)) ** 2)
+                                                     (weit / (kamera.fx * ZELLE)) ** 2, ebene)
         frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, voll, bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
@@ -207,12 +208,15 @@ class Karte:
         feld = np.floor((self.lokal(punkte)[:, :2] - [0.0, GRUND_SEITE]) / GRUND).astype(int)
         return feld, np.all((feld >= 0) & (feld < GRUND_FORM), axis=1)
 
-    def _treffer(self, punkte, entfernung, streuung, anteil):
+    def _treffer(self, punkte, entfernung, streuung, anteil, ebene=None):
         """Wo etwas getroffen ist, in welchen Säulen die Platte zu sehen war, und aus welcher Entfernung.
 
         anteil: so viel von der Seite einer Zelle deckt jeder Bildpunkt ab.
         """
         p = self.lokal(punkte)
+        if ebene is not None:
+            flach = np.flatnonzero((p[:, 0] >= 0.0) & (np.abs(p[:, 2]) < NIEDRIG))
+            p[flach, 2] = punkte[flach] @ ebene[0] - ebene[1]
         grenze = np.maximum(PLATTE, 3.0 * streuung)
         davor = (p[:, 0] < 0.0) & ((p[:, 0] < -VOR_HOECHSTENS) | (p[:, 2] < -grenze))
         zelle = self.nummern(p)
@@ -372,19 +376,40 @@ class Karte:
         Das ist genau die Grenze, die auch die Prüfung jeder Bahn zieht (ablauf.Looker.air). ueber_eck: auch in denen, die nur
         mit einer Kante oder Ecke anstoßen.
         """
-        zu = np.pad(self.gesperrt(), 1, constant_values=True)       # neben, über und hinter ihr hat niemand hingesehen,
-        zu[0], zu[:, :, 0], zu[KANTE + 1:, :, :OBEN + 1] = False, False, False      # vor ihr kam der Roboter her, unter ihr gilt die Fläche
-        zu = np.pad(zu, ((1, 0), (0, 0), (0, 0)))
-        zu = ndimage.binary_dilation(zu, ndimage.generate_binary_structure(3, 3 if ueber_eck else 1))
-        zu[0], zu[:, :, 0], zu[KANTE + 2:, :, :OBEN + 1] = False, False, False
-        flach, form, ursprung, dreh = zu.ravel(), np.array(zu.shape), self.ursprung, self.dreh
-        ecke = self.ecke - [2 * ZELLE, ZELLE, ZELLE]
+        zu = self.gesperrt_ringsum(ueber_eck)
+        return lambda punkte: zu[self.stellen(punkte)]
 
-        def gesperrt(punkte):
-            zelle = np.floor(((punkte - ursprung) @ dreh - ecke) / ZELLE).astype(np.int64)
-            np.clip(zelle, 0, form - 1, out=zelle)
-            return flach[(zelle[..., 0] * form[1] + zelle[..., 1]) * form[2] + zelle[..., 2]]
-        return gesperrt
+    def gesperrt_ringsum(self, ueber_eck=False):
+        """Dasselbe als Liste, in der man mit stellen() nachschlägt."""
+        return self._mit_rand(self.gesperrt(), ndimage.generate_binary_structure(3, 3 if ueber_eck else 1), 1)
+
+    def belegt_ringsum(self, luft):
+        """Ebenso, welche Stellen etwas Gesehenem näher als luft kommen, m."""
+        return self._mit_rand(self.zustand == BELEGT, ndimage.generate_binary_structure(3, 1), math.ceil(luft / ZELLE), False)
+
+    def _mit_rand(self, zu, nachbarn, runden, ringsum=True):
+        zu = np.pad(zu, 1, constant_values=ringsum)                 # neben, über und hinter ihr hat niemand hingesehen,
+        zu[0], zu[:, :, 0], zu[KANTE + 1:, :, :OBEN + 1] = False, False, False      # vor ihr kam der Roboter her, unter ihr gilt die Fläche
+        zu = ndimage.binary_dilation(np.pad(zu, ((1, 0), (0, 0), (0, 0))), nachbarn, iterations=runden)
+        zu[0], zu[:, :, 0], zu[KANTE + 2:, :, :OBEN + 1] = False, False, False
+        return zu.ravel()
+
+    def stellen(self, punkte):
+        """Wo in diesen Listen die Punkte (..., 3) stehen. Die Karte ändert sich mit jedem Bild, das hier nie."""
+        l, n, m = self._mit_rand_form
+        zelle = np.floor(((punkte - self.ursprung) @ self.dreh - self.ecke) / ZELLE).astype(np.int64) + [2, 1, 1]
+        np.clip(zelle, 0, [l - 1, n - 1, m - 1], out=zelle)
+        return (zelle[..., 0] * n + zelle[..., 1]) * m + zelle[..., 2]
+
+    @property
+    def _mit_rand_form(self):
+        return self.form[0] + 3, self.form[1] + 2, self.form[2] + 2
+
+    def ungesehen_um(self, stellen):
+        """Maske: Welche Zellen an diesen Stellen und direkt darum herum hat noch niemand gesehen?"""
+        maske = np.zeros(self._mit_rand_form, bool)
+        maske.ravel()[stellen] = True
+        return ndimage.binary_dilation(maske, np.ones((3, 3, 3)))[2:-1, 1:-1, 1:-1] & (self.zustand == UNBEKANNT)
 
     def contains(self, punkte, margin=0.0):
         return self.distance(punkte) <= margin

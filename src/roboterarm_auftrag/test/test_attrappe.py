@@ -195,6 +195,7 @@ def test_nothing_moves_before_a_person_released_it(roboter):
     r = roboter(freigegeben=False)
     status, e = r.auftrag(dose())
     assert (status, e.grund, e.weiter) == (ABORTED, 'nicht_freigegeben', Ergebnis.PERSON)
+    r.drehen(lambda: r.q is not None)
     assert np.abs(r.q).max() < 0.01
     dienst = r.node.create_client(SetBool, 'arm/freigeben')
     assert dienst.wait_for_service(timeout_sec=5.0)
