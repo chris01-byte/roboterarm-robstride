@@ -27,16 +27,29 @@ AKTIONEN = {HOLEN: Holen, ABSTELLEN: Abstellen, HALTUNG: Haltung}
 THEMA = 'arm/auftrag'
 FAHREN_WORT = {ausgang.STEHEN: 'stehen', ausgang.ZURUECK: 'zurueck', ausgang.UEBERALL: 'ueberall'}
 WIEDERHOLEN_S = 1.0
+SCHWEIGT_S = 60.0               # so lange rechnet das Hauptprogramm nie am Stück. Danach gilt es als hängen geblieben
 
 
 @dataclass
 class Auftrag:
     art: str
     ziel: object                                                # Goal der Aktion
-    abbruch: threading.Event = field(default_factory=threading.Event)       # jemand will ihn nicht mehr
+    abbruch: threading.Event = field(default_factory=lambda: Stopp())       # jemand will ihn nicht mehr
     griff: object = None
     ergebnis: Ausgang = None
     ende: threading.Event = field(default_factory=threading.Event)
+
+
+class Stopp(threading.Event):
+    """Das Hauptprogramm fragt danach, so oft es kann. Daran ist auch zu sehen, dass es noch arbeitet."""
+
+    def __init__(self):
+        super().__init__()
+        self.gefragt = time.monotonic()
+
+    def is_set(self):
+        self.gefragt = time.monotonic()
+        return super().is_set()
 
 
 def nachricht(a, zeit=None):
@@ -127,9 +140,15 @@ class Annahme:
                     self.laeuft = auftrag
             if frei:
                 self.warteschlange.put(auftrag)
+                gemeldet = time.monotonic()
                 while not auftrag.ende.wait(0.05):
                     if griff.is_cancel_requested:
                         auftrag.abbruch.set()
+                    # Ein Lebenszeichen: Wer wartet, kann so einen langsamen Arm von einem ausgefallenen unterscheiden.
+                    jetzt = time.monotonic()
+                    if jetzt - gemeldet >= WIEDERHOLEN_S and jetzt - auftrag.abbruch.gefragt < SCHWEIGT_S:
+                        gemeldet, (schritt, text) = jetzt, self._schritt
+                        griff.publish_feedback(AKTIONEN[art].Feedback(schritt=schritt, text=text))
                     if self._zu or not rclpy.ok():
                         break
                 ergebnis = auftrag.ergebnis

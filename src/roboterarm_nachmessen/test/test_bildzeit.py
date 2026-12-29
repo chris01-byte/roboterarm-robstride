@@ -58,7 +58,7 @@ def test_nachmessen_nimmt_nur_bilder_nach_dem_halt(knoten, monkeypatch):
     world = SimpleNamespace(cfg={}, gripper_filter=lambda link: None, scene=SimpleNamespace(table_top_z=0.0, obstacles=[]),
                             arm=SimpleNamespace(camera=lambda q: np.eye(4), link6=lambda q: None),
                             camera=SimpleNamespace(points=lambda depth: np.full((1, 3), depth[0, 0])))
-    result = ablauf.Looker(knoten, None, world).measure((0.4, 0.0), 'dose')
+    result = ablauf.Looker(knoten, SimpleNamespace(check_abbruch=lambda: None), world).measure((0.4, 0.0), 'dose')
     assert used == GUT
     assert result.ok and result.table_z == pytest.approx(0.004)
 

@@ -27,6 +27,7 @@ from std_msgs.msg import String
 
 from . import ausgang, greifer
 from .ausgang import ABSTELLEN, HALTUNG, HOLEN, STEHEN, UEBERALL, ZURUECK, Ausgang
+from .gedaechtnis import Gedaechtnis
 
 FORMEN = 'dose', 'becher', 'schachtel'
 KRAFT = 20.0                    # N je Finger
@@ -74,14 +75,28 @@ class Gehalten:
     kg: float = 0.0
     luft: float = ABSTAND       # m, so viel Abstand hält der Arm mit ihm: Mit Last hängt er weiter durch
 
+    @classmethod
+    def aus(cls, koerper, name, form, unten, neigung, breite, im_griff, kg=0.0, luft=ABSTAND):
+        """unten: m vom Boden des Gegenstands bis zum Greifpunkt. neigung: so weit zeigt der Greifer nach unten, rad."""
+        return cls(name, form, koerper, aufrecht.Ding.aus(koerper, unten, neigung), held_surface(koerper, unten, pitch=neigung), breite,
+                   tuple(im_griff), kg, luft)
+
+    def zettel(self):
+        """Alles, was aus() braucht, für das Gedächtnis."""
+        return dict(name=self.name, form=self.form, unten=self.ding.unten, neigung=self.ding.neigung, breite=self.breite,
+                    im_griff=self.im_griff, kg=self.kg, luft=self.luft)
+
     @property
     def traegt(self):
         return [('arm_grasp_point', 'ziel_gehalten', self.haut)]
 
 
 class Arbeit:
-    def __init__(self, looker, schritt=lambda name, text: None, beobachter=lambda name, **werte: None):
-        """looker: roboterarm_nachmessen.ablauf.Looker. schritt: sagt, was der Arm gerade tut. beobachter: für Prüfungen."""
+    def __init__(self, looker, schritt=lambda name, text: None, beobachter=lambda name, **werte: None, gedaechtnis=None):
+        """looker: roboterarm_nachmessen.ablauf.Looker. schritt: sagt, was der Arm gerade tut. beobachter: für Prüfungen.
+
+        gedaechtnis: was der Greifer hält, über einen Neustart hinweg (gedaechtnis.Gedaechtnis).
+        """
         self.looker, self.planer, self.node, self.world = looker, looker.planer, looker.node, looker.world
         self.schritt, self.beobachter, self.log = schritt, beobachter, self.node.get_logger()
         self.ausgangsszene = self.world.scene                   # der Körper des Roboters, ohne gemessene Fläche
@@ -92,7 +107,9 @@ class Arbeit:
         self.waechter = {}
         self.node.create_subscription(String, 'arm/waechter', lambda m: setattr(self, 'waechter', json.loads(m.data)),
                                       QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        self.wo, self.gehalten = UNTERWEGS, None
+        self.gedaechtnis = gedaechtnis or Gedaechtnis()
+        self._zettel = self.gedaechtnis.lesen()                 # vom letzten Mal, bis der Greifer sagt, ob er noch etwas hält
+        self.gehalten, self._wo = None, UNTERWEGS
         self.kennt_umgebung = False                             # erst wenn er einmal gemessen hat, was vor ihm steht
         self._abgleich = False                                  # nach einem Abbruch: MoveIt weiß vielleicht noch etwas Falsches
         self._griff = self._halten = self._ziel = None          # der letzte Griff, wohin er zum Stillhalten hebt, und was dort steht
@@ -129,8 +146,38 @@ class Arbeit:
             fahren = ZURUECK if self.wo == AM_TISCH else STEHEN
         return fahren, self.gehalten is not None or self.greifer.haelt, self.gehalten.name if self.gehalten else ''
 
+    @property
+    def wo(self):
+        """Wie steht der Arm?"""
+        return self._wo
+
+    @wo.setter
+    def wo(self, wert):
+        self._wo = wert
+        if self.gehalten is not None:
+            self.gedaechtnis.merken(self.gehalten.koerper, wert, self.looker.joints, **self.gehalten.zettel())
+
+    def _erinnern(self):
+        """Nach einem Neustart: Hält der Greifer noch, was zuletzt aufgeschrieben wurde, und steht der Arm noch dort?"""
+        if self._zettel is None or not self.greifer.da or self.looker.joints is None:
+            return
+        (koerper, wo, winkel, werte), self._zettel = self._zettel, None
+        if not self.greifer.haelt:
+            self.gedaechtnis.vergessen()
+            return
+        try:
+            gehalten = Gehalten.aus(koerper, **werte)
+        except (TypeError, ValueError, AttributeError) as grund:
+            self.log.warning(f'Der Greifer hält etwas, aber der Zettel dazu ist nicht zu gebrauchen: {grund}')
+            return
+        dort = np.abs(np.subtract(self.looker.joints, winkel)).max() < STEHT_DA
+        self.gehalten, self._abgleich = gehalten, True
+        self.wo = wo if dort and wo in (AM_TISCH, IN_FAHRHALTUNG) else HAELT
+        self.log.info(f'nach dem Neustart: „{gehalten.name}“ ist noch im Greifer, der Arm steht: {self.wo}')
+
     def nachsehen(self):
         """Vor dem ersten Auftrag, und nachdem jemand den Arm bewegt haben kann: Hängt er?"""
+        self._erinnern()
         q = self.looker.joints
         if q is not None and self.gehalten is None and self.wo in (UNTERWEGS, IN_RUHE):
             self.wo = IN_RUHE if np.abs(q).max() < STEHT_DA else UNTERWEGS
@@ -209,6 +256,7 @@ class Arbeit:
     def _leer(self):
         """Der Greifer hält nichts mehr."""
         self.gehalten = None
+        self.gedaechtnis.vergessen()
         self.planer.remove(['ziel'])
         if self.wo in (HAELT, AM_TISCH, IN_FAHRHALTUNG):
             self.wo = UNTERWEGS
@@ -315,6 +363,7 @@ class Arbeit:
         """Mit dem Gegenstand, nachdem der Roboter gerade zurückgefahren ist. Zum Abstellen steht er weit genug weg, dann geht es auch dort."""
         g = self.gehalten
         scene = self.messen(platz=False).in_szene(self.ausgangsszene)
+        self._umgebung_bekannt(scene)
         self._abheben()
         if self._steht_noch(scene) and self._gleich_hier():
             return
@@ -327,6 +376,11 @@ class Arbeit:
             self.log.warning(f'in die Fahrhaltung: {text}')
             raise Ende(ausgang.KEIN_WEG)
         self._da()
+
+    def _umgebung_bekannt(self, scene):
+        """Endet, wenn der Arm nach einem Neustart mit dem Gegenstand noch irgendwo über der Fläche steht: Was dort noch ist, weiß er nicht mehr."""
+        if not self.kennt_umgebung and self.wo == HAELT and scene.table_front_x < NAH:
+            raise Ende(ausgang.STOERUNG, 'Nach einem Neustart weiß der Arm nicht mehr, was um ihn herum steht. Bitte nachsehen.')
 
     def _abheben(self):
         """Steht der Gegenstand nach einem Abbruch noch fast auf der Fläche, geht es zuerst gerade nach oben: Von dort kam er."""
@@ -470,8 +524,7 @@ class Arbeit:
             raise Ende(ausgang.STOERUNG, 'Der Greifer klemmt oder antwortet nicht. Bitte nachsehen.')
         # So hoch über seinem Boden sitzt der Greifpunkt. Die Handkamera hat die Fläche genauer gemessen als der Roboter.
         unten, neigung = g.position[2] - (fund.messung.table_z or self.world.scene.table_top_z), math.radians(g.pitch_deg)
-        self.gehalten = Gehalten(ziel.gegenstand, ziel.form, steht, aufrecht.Ding.aus(steht, unten, neigung),
-                                 held_surface(steht, unten, pitch=neigung), offen, tuple(schritte['Anfahrt'].end))
+        self.gehalten = Gehalten.aus(steht, ziel.gegenstand, ziel.form, unten, neigung, offen, schritte['Anfahrt'].end)
         self.wo = HAELT
         planer.attach('ziel')
 
@@ -527,6 +580,7 @@ class Arbeit:
         if not self.greifer.oeffnen(self.gehalten.breite + SPIEL):
             raise Ende(ausgang.STOERUNG, 'Der Greifer öffnet sich nicht. Bitte nachsehen.')
         self.gehalten, self.wo = None, AM_DING
+        self.gedaechtnis.vergessen()
         self.looker.spin(0.5)
         self.beobachter('losgelassen')
 
@@ -543,6 +597,7 @@ class Arbeit:
         if ort is not None:
             self._richtige_flaeche(ort, kante)
         scene = kante.in_szene(self.ausgangsszene)
+        self._umgebung_bekannt(scene)
         if not self._steht_noch(scene):
             self.looker.use(scene)
         self.kennt_umgebung = True

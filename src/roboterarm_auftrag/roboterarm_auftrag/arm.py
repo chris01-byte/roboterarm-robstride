@@ -14,6 +14,7 @@ from roboterarm_planning.planer import Planer
 
 from .annahme import Annahme
 from .arbeit import Arbeit
+from .gedaechtnis import Gedaechtnis, standarddatei
 
 
 class Arm:
@@ -22,7 +23,10 @@ class Arm:
         hub = float(self.node.declare_parameter('hub', 0.0).value)      # m, so weit ist der Hub abgesenkt
         self.arbeit = None
         self.annahme = Annahme(self.lage, **node_options)
-        self.arbeit = Arbeit(Looker(self.node, Planer(self.node), kuenstlich.World(hub=hub)), self.annahme.schritt)
+        datei = self.node.declare_parameter('gehalten_datei', 'auto').value     # was der Greifer hält. Leer: nicht aufschreiben
+        merkt = Gedaechtnis(standarddatei(self.node.get_fully_qualified_name()) if datei == 'auto' else datei or None,
+                            self.node.get_logger().error)
+        self.arbeit = Arbeit(Looker(self.node, Planer(self.node), kuenstlich.World(hub=hub)), self.annahme.schritt, gedaechtnis=merkt)
         self.arbeit.vorbereiten()
         self.node.get_logger().info('bereit für Aufträge')
 

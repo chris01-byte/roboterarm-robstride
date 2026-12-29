@@ -18,6 +18,7 @@ Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
 import argparse
 import json
 import math
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -92,7 +93,7 @@ class Roboter(Serie):
         return bis()
 
     def schicken(self, art, ziel):
-        self.schritte_, self.zeiten = [], []
+        self.schritte_, self.zeiten, self.gemeldet = [], [], [time.monotonic()]
         k = self.klienten[art]
         if not k.wait_for_server(timeout_sec=60.0):
             raise RuntimeError(f'arm/{art} fehlt')
@@ -104,8 +105,14 @@ class Roboter(Serie):
         return self.get_clock().now().nanoseconds * 1e-9
 
     def _schritt(self, name):
-        self.schritte_.append(name)
-        self.zeiten.append((name, self.jetzt()))
+        self.gemeldet.append(time.monotonic())
+        if name and (not self.zeiten or self.zeiten[-1][0] != name):
+            self.schritte_.append(name)
+            self.zeiten.append((name, self.jetzt()))
+
+    def laengste_stille(self):
+        """So lange kam unterwegs höchstens kein Lebenszeichen vom Arm, s."""
+        return max((b - a for a, b in zip(self.gemeldet, self.gemeldet[1:])), default=0.0)
 
     def dauern(self):
         """So lange dauerte jeder Schritt, s."""
@@ -187,6 +194,8 @@ def abstellen(c, art, hoehe, report):
     eintrag.update(abstellen_s=round(c.jetzt() - beginn, 1), schritte=c.dauern())
     c.ok(status == GoalStatus.STATUS_SUCCEEDED and e.grund == 'abgestellt' and e.fahren == Ergebnis.UEBERALL and not e.in_der_hand,
          f'{art} abgestellt', f'{eintrag["abstellen_s"]} s, Schritte in s: {eintrag["schritte"]}')
+    eintrag['stille_s'] = round(c.laengste_stille(), 1)
+    c.ok(eintrag['stille_s'] < 5.0, 'er meldete sich die ganze Zeit', f'höchstens {eintrag["stille_s"]} s lang nicht')
     schief = max(c.kippt, default=0.0)
     c.ok(schief < SCHIEF, 'der Gegenstand blieb senkrecht', f'höchstens {schief:.1f} Grad')
     c.spin(0.5)
@@ -250,6 +259,20 @@ def stoerungen(c, art, hoehe, report):
     report['faelle'].append(eintrag)
 
 
+def neustart(c, art, report):
+    """Das Programm des Arms fällt aus, während er den Gegenstand trägt. Danach weiß es noch, was er hält."""
+    print(f'\n{art.capitalize()}: das Programm des Arms fällt aus und startet neu', flush=True)
+    c.kippt, c.stand = [], {}
+    subprocess.run(['pkill', '-KILL', '-f', 'lib/roboterarm_auftrag/arm'], check=False)
+    beginn = time.monotonic()
+    c.warten(lambda: c.stand.get('gegenstand') == art.capitalize() and c.stand.get('fahren') == 'ueberall', 60.0)
+    dauer = time.monotonic() - beginn
+    c.ok(c.stand.get('gegenstand') == art.capitalize() and c.stand.get('in_der_hand') is True and c.stand.get('fahren') == 'ueberall',
+         'danach weiß er noch, was er hält', f'nach {dauer:.0f} s: {c.stand}')
+    c.ok(c.gripper_truth.get('gehalten') == 'ziel' and c.steht_still() < 0.2, 'der Arm steht, der Gegenstand ist im Greifer')
+    report['faelle'].append({'fall': f'Neustart {art}', 'wieder_da_s': round(dauer, 1)})
+
+
 def abbruch(c, art, x, y, wann, report):
     """Der Roboter nimmt den Auftrag zurück, sobald wann(c) stimmt. Der Arm hält an, und die Haltung danach gelingt."""
     name, bedingung = wann
@@ -299,6 +322,7 @@ def main():
                         help='so hoch ist die Fläche, auf die er jeweils abstellt, m')
     parser.add_argument('--abbruch', help='statt eines ganzen Auftrags: Schritt und Sekunden danach, zum Beispiel tragen:2.5')
     parser.add_argument('--stoerungen', action='store_true', help='vor dem Abstellen geht erst einiges schief')
+    parser.add_argument('--neustart', action='store_true', help='mit dem Gegenstand in der Hand fällt das Programm des Arms aus')
     args = parser.parse_args()
     netz.nur_dieser_rechner()
     rclpy.init()
@@ -322,6 +346,8 @@ def main():
             c.fahren(c.am_tisch[0], tempo=1.0)
             if not ganz(c, art, *ort, report):
                 break
+            if args.neustart:
+                neustart(c, art, report)
             if args.stoerungen:
                 stoerungen(c, art, hoehe, report)
             abstellen(c, art, hoehe, report)

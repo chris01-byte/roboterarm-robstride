@@ -24,7 +24,7 @@ Paket [`roboterarm_interfaces`](../src/roboterarm_interfaces), es braucht weder 
 | `umkreis` | `Abstellen` | so weit daneben ist auch recht, m. 0 heißt 15 cm |
 | `haltung` | `Haltung` | `fahren`, weitere können dazukommen |
 
-Unterwegs meldet jede Aktion `schritt` (`umsehen`, `hinfahren`, `greifen`, `wiegen`, `tragen`, `absetzen`, `haltung`) und in `text` einen Satz für die Person.
+Unterwegs meldet jede Aktion `schritt` (`messen`, `umsehen`, `hinfahren`, `greifen`, `wiegen`, `tragen`, `absetzen`, `haltung`, `warten`) und in `text` einen Satz für die Person, bei jedem Wechsel und dazu jede Sekunde als Lebenszeichen. Kommt mehr als 5 s nichts, ist das Programm des Arms ausgefallen oder hängt.
 
 ## Ergebnis
 
@@ -81,7 +81,7 @@ Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `we
 3. **Abbrechen geht jederzeit.** Der Arm bremst auf seinem Weg, hält an und behält, was er hat. Die Finger öffnen sich dabei nie. Danach steht er vielleicht im Weg: `arm/haltung` bringt ihn von überall her wieder in Ordnung.
 4. **Der Gegenstand bleibt senkrecht,** vom Anheben bis zum Absetzen. J5 und J6 gleichen aus, was die anderen Gelenke drehen ([`aufrecht.py`](../src/roboterarm_planning/roboterarm_planning/aufrecht.py)). Vorher kippte er auf dem Weg vom Tisch in „Tragen“ um bis zu 63 Grad.
 5. **Ein Auftrag nach dem anderen.** Ein zweiter endet sofort mit `besetzt`. Der andere Arm hängt währenddessen: In der Planung steht er so.
-6. **Stürzt das Programm des Arms ab,** hält der Arm an, und der Greifer behält den Gegenstand. Es startet ohne den Auftrag neu; wer wartet, fragt das Ergebnis nach oder sieht auf `arm/auftrag` nach.
+6. **Stürzt das Programm des Arms ab,** hält der Arm an, und der Greifer behält den Gegenstand. Es startet ohne den Auftrag neu und weiß noch, was der Greifer hält: Nach etwa 10 s steht es wieder auf `arm/auftrag`. Trug der Arm ihn in der Fahrhaltung, geht es weiter, als wäre nichts gewesen. Stand er noch irgendwo über der Fläche, bewegt er sich nicht und meldet `stoerung`, denn was dort sonst noch steht, weiß er nicht mehr.
 7. **Wie oft versucht wird, zählt der Roboter.** `NOCHMAL` höchstens zweimal, `ANDERS_STEHEN` höchstens zweimal, dann muss eine Person helfen.
 
 ## Holen und bringen

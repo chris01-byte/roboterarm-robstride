@@ -169,9 +169,12 @@ class Blicke:
 class Suche:
     """Sucht einen Platz auf der Fläche der Szene (ohne Karte) für das, was der Arm hält."""
 
-    def __init__(self, umsicht, scene, ding, haut, start, huelle=None, karte=None, zufall=None):
-        """start: Winkel, in denen der Arm jetzt steht. haut: pruefung.held_surface. karte: was er von hier schon gesehen hat."""
-        self.umsicht, self.world, self.scene, self.ding = umsicht, umsicht.world, scene, ding
+    def __init__(self, umsicht, scene, ding, haut, start, huelle=None, karte=None, zufall=None, atem=lambda: None):
+        """start: Winkel, in denen der Arm jetzt steht. haut: pruefung.held_surface. karte: was er von hier schon gesehen hat.
+
+        atem: wird beim Rechnen alle ein bis zwei Sekunden gerufen, damit ein Abbruch nicht warten muss.
+        """
+        self.umsicht, self.world, self.scene, self.ding, self.atem = umsicht, umsicht.world, scene, ding, atem
         self.haut = np.asarray(haut, float)
         self.grob = duenner(self.haut, 0.008)
         self.huelle, self.zufall = huelle or aufrecht.Huelle(self.world.geometry), zufall or np.random.default_rng()
@@ -275,6 +278,7 @@ class Suche:
             gruende[BESETZT] += sum(f is None for f in fehlt.values())
             im_rennen = [s for s in im_rennen if fehlt[id(s)] is not None]
             while offen and len(im_rennen) < (STELLEN if out.blicke == 0 else NACHSCHUB):
+                self.atem()
                 s = offen.pop(0)
                 grund = self._einrichten(s)
                 if not grund:
@@ -288,6 +292,7 @@ class Suche:
             if not im_rennen:
                 out.grund = out.grund or f'keine Stelle: {dict(gruende.most_common(3))}'
                 return out
+            self.atem()
             zellen = np.array([int(fehlt[id(s)].sum()) for s in im_rennen])
             for _ in range(DICHTER):
                 bestes = self.netz.weg(self.hier, [s.knoten for s in im_rennen], AM_PLATZ * zellen)
@@ -353,6 +358,7 @@ class Suche:
         gesucht = (am_platz, AM_PLATZ), (self.netz.ungesehen(kette), 1.0)
         raum.anpassen()
         for n in self.blicke.beste(self.karte, raum, gesucht, self.netz.q[self.hier]):
+            self.atem()
             self.blicke.schon.add(n)
             ziel = int(self.netz.dazu(self.blicke.q[n])[0])
             bestes = self.netz.weg(self.hier, [ziel])

@@ -192,7 +192,8 @@ class Looker:
         self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
         # What was seen from here before still holds, if the robot has not moved: The arm may stand over the surface.
         alt = next((b for b in self.tables if b.name == karte.Karte.name), None)
-        self.suche = suche = platz.Suche(self.umsicht, scene, ding, attached[0][2], self.planer.start(self.joints), self.huelle, alt)
+        self.suche = suche = platz.Suche(self.umsicht, scene, ding, attached[0][2], self.planer.start(self.joints), self.huelle, alt,
+                                         atem=self.planer.check_abbruch)
         log = self.node.get_logger()
 
         def drive(weg, mapped):

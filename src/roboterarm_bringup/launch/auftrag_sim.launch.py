@@ -22,5 +22,6 @@ def generate_launch_description():
                               description='Physik hinter den Motor-Attrappen, siehe sim.launch.py'),
         IncludeLaunchDescription(PathJoinSubstitution([FindPackageShare('roboterarm_bringup'), 'launch', 'greifen_sim.launch.py']),
                                  launch_arguments={name: LaunchConfiguration(name) for name in weiter}.items()),
-        Node(package='roboterarm_auftrag', executable='arm', output='screen'),
+        Node(package='roboterarm_auftrag', executable='arm', output='screen', respawn=True, respawn_delay=1.0,
+             parameters=[{'gehalten_datei': '/tmp/roboterarm_gehalten_sim.json'}]),
     ])

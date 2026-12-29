@@ -14,10 +14,12 @@ from rclpy.qos import DurabilityPolicy, QoSProfile  # noqa: E402
 from roboterarm_auftrag import arbeit, ausgang  # noqa: E402
 from roboterarm_auftrag.arbeit import (AM_DING, AM_TISCH, HAELT, IN_FAHRHALTUNG, IN_RUHE, UNTERWEGS, Arbeit, Ende,  # noqa: E402
                                        Gehalten)
+from roboterarm_auftrag.gedaechtnis import Gedaechtnis  # noqa: E402
 from roboterarm_interfaces.action import Abstellen, Haltung, Holen  # noqa: E402
 from roboterarm_interfaces.msg import Ergebnis  # noqa: E402
 from roboterarm_planning import aufrecht, flaeche, griffablauf, griffmeldung, szene  # noqa: E402
 from roboterarm_planning.planer import Abgebrochen  # noqa: E402
+from roboterarm_planning.pruefung import held_surface  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
 BEREIT = {'verbunden': True, 'freigegeben': True, 'referenziert': True, 'haelt': False, 'verloren': False}
@@ -214,7 +216,7 @@ def test_it_searches_for_the_way_home_more_than_once(a):
 
 
 def test_at_the_table_it_only_gets_ready_for_driving_straight_back(a):
-    a.gehalten, a.wo, a.looker.joints = dose(), HAELT, np.full(6, 0.5)
+    a.gehalten, a.wo, a.looker.joints, a.kennt_umgebung = dose(), HAELT, np.full(6, 0.5), True
     e = a.ausfuehren('haltung', Haltung.Goal())
     assert (e.grund, e.weiter, e.fahren, e.in_der_hand) == (ausgang.ZU_NAH, ausgang.ANDERS_STEHEN, ausgang.ZURUECK, True)
     assert a.wo == AM_TISCH and a.looker.fahrten == ['am tisch']
@@ -263,6 +265,34 @@ def test_a_program_that_fails_still_knows_what_it_holds(a, monkeypatch, fehler):
     assert a.ausfuehren('holen', holen()).grund in (ausgang.HAND_VOLL, ausgang.NICHT_FREIGEGEBEN) and a.gehalten is not None
 
 
+def test_as_long_as_the_program_works_it_reports_every_second(monkeypatch):
+    """So unterscheidet das Programm des Roboters einen langsamen Arm von einem ausgefallenen."""
+    from rclpy.action import ActionClient
+    from roboterarm_auftrag import annahme as modul
+    monkeypatch.setattr(modul, 'WIEDERHOLEN_S', 0.1)
+    monkeypatch.setattr(modul, 'SCHWEIGT_S', 1.0)
+    annahme, node, gehoert = modul.Annahme(lambda: (0, False, ''), 'annahme_lebt'), rclpy.create_node('kunde_lebt'), []
+    kunde = ActionClient(node, Haltung, 'arm/haltung')
+    assert kunde.wait_for_server(timeout_sec=5.0)
+    kunde.send_goal_async(Haltung.Goal(), feedback_callback=lambda m: gehoert.append(m.feedback.schritt))
+
+    def drehen(sekunden, fragt):
+        gehoert.clear()
+        ende = time.time() + sekunden
+        while time.time() < ende:
+            rclpy.spin_once(node, timeout_sec=0.02)
+            if fragt and annahme.laeuft is not None:
+                annahme.laeuft.abbruch.is_set()                 # das tut das Hauptprogramm, so oft es kann
+        return list(gehoert)
+    drehen(1.0, True)
+    annahme.schritt('umsehen', 'Der Arm sieht sich um.')
+    laut = drehen(2.0, True)
+    drehen(1.5, False)                                          # jetzt hängt es
+    assert len(laut) >= 10 and set(laut) == {'umsehen'} and drehen(1.0, False) == []
+    annahme.schliessen()
+    node.destroy_node()
+
+
 def test_the_program_ends_even_with_an_order_running():
     """Sonst bliebe es nach einem Fehler hängen, und niemand startete es neu."""
     from rclpy.action import ActionClient
@@ -284,7 +314,7 @@ def test_the_program_ends_even_with_an_order_running():
 def am_ziel(a):
     """Mit einer Dose in der Fahrhaltung, 42 cm vor der Fläche. Bei der Suche nach einem Platz fährt er in blick."""
     a.gehalten, a.wo, a.looker.joints, a.vor, a.blick = dose(), IN_FAHRHALTUNG, aufrecht.fahrhaltung(), 0.42, np.full(6, 0.5)
-    a.platz = SimpleNamespace(stelle=None, erreichbar=True, grund='voll')
+    a.platz, a.kennt_umgebung = SimpleNamespace(stelle=None, erreichbar=True, grund='voll'), True
 
     def suchen(*_):
         a.looker.suche, a.looker.joints = aufrecht.fahrhaltung(), a.blick
@@ -369,6 +399,77 @@ def test_after_putting_down_it_first_goes_back_as_it_came(a, heim):
     a.looker.antworten = [heim]
     assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
     assert a.looker.fahrten == ['heim', 'frei'] and a.wo == IN_RUHE and a.looker.suche is None
+
+
+def neustart(a, datei):
+    """Dasselbe Programm noch einmal, mit demselben Zettel. Der Arm und der Greifer sind geblieben, wie sie waren."""
+    b = Arbeit(Looker(a.node), gedaechtnis=Gedaechtnis(datei))
+    b.waechter, b.looker.joints = {'zustand': 'geregelt'}, a.looker.joints.copy()
+    b.greifer.status, b.greifer.gehoert = dict(a.greifer.status), time.monotonic() + 1000
+    b.vor = a.vor
+    b.leser = SimpleNamespace(messen=lambda warten, platz=True: flaeche.Flaeche(b.vor, 0.0, 0.75))
+    b.nachsehen()
+    return b
+
+
+@pytest.fixture
+def merkt(a, tmp_path):
+    a.gedaechtnis = Gedaechtnis(tmp_path / 'unter' / 'gehalten.json')
+    a.gehalten, a.looker.joints = dose(neigung=0.35), aufrecht.fahrhaltung(0.35)
+    a.greifer.status['haelt'] = True
+    a.wo = IN_FAHRHALTUNG
+    return a
+
+
+def test_after_a_restart_it_still_knows_what_it_holds(merkt):
+    b = neustart(merkt, merkt.gedaechtnis.datei)
+    assert b.lage() == (ausgang.UEBERALL, True, 'Dose') and b.wo == IN_FAHRHALTUNG
+    g, h = merkt.gehalten, b.gehalten
+    assert (h.form, h.koerper, h.ding, h.breite, h.im_griff, h.kg, h.luft) == (g.form, g.koerper, g.ding, g.breite, g.im_griff, g.kg, g.luft)
+    np.testing.assert_allclose(h.haut, held_surface(g.koerper, 0.06, pitch=0.35))
+    assert b.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN and b.looker.fahrten == []
+    assert [x[0] for x in b.planer.getan[:3]] == ['remove', 'allow', 'attach'], 'MoveIt erfährt es wieder'
+    assert b.ausfuehren('holen', holen()).grund == ausgang.HAND_VOLL
+
+
+def test_if_the_gripper_is_empty_after_a_restart_the_note_is_wrong(merkt):
+    merkt.greifer.status['haelt'] = False
+    b = neustart(merkt, merkt.gedaechtnis.datei)
+    assert b.gehalten is None and b.lage()[1] is False and not merkt.gedaechtnis.datei.exists()
+
+
+def test_after_a_restart_over_the_table_it_does_not_move(merkt):
+    """Er weiß, was er hält, aber nicht mehr, was sonst auf der Fläche steht."""
+    merkt.wo, merkt.looker.joints = HAELT, np.full(6, 0.5)
+    b = neustart(merkt, merkt.gedaechtnis.datei)
+    for art, ziel in (('haltung', Haltung.Goal()), ('abstellen', Abstellen.Goal())):
+        e = b.ausfuehren(art, ziel)
+        assert (e.grund, e.fahren, e.in_der_hand) == (ausgang.STOERUNG, ausgang.STEHEN, True) and 'Neustart' in e.text and b.looker.fahrten == []
+    # Hielt er schon so, dass der Roboter gerade wegfahren darf, gilt das weiter, solange er noch so steht.
+    merkt.wo = AM_TISCH
+    b = neustart(merkt, merkt.gedaechtnis.datei)
+    assert b.lage()[0] == ausgang.ZURUECK and b.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.ZU_NAH and b.looker.fahrten == []
+    merkt.looker.joints = np.full(6, 0.6)
+    assert neustart(merkt, merkt.gedaechtnis.datei).lage()[0] == ausgang.STEHEN
+
+
+def test_the_note_is_gone_with_the_object(merkt):
+    datei = merkt.gedaechtnis.datei
+    assert datei.exists()
+    merkt.greifer.oeffnen = lambda oeffnung: True
+    merkt._loslassen()
+    assert merkt.gehalten is None and not datei.exists()
+
+
+@pytest.mark.parametrize('inhalt', ['', '{', '[]', '{"format": 2}', '{"format": 1, "koerper": ["Kugel", {}]}',
+                                    '{"format": 1, "koerper": ["Cylinder", {"name": "z", "center": [0, 0, NaN], "radius": 1, "height": 1}],'
+                                    ' "wo": "fahren", "winkel": [0, 0, 0, 0, 0, 0], "werte": {}}'])
+def test_a_damaged_note_does_not_stop_it(a, tmp_path, inhalt):
+    datei = tmp_path / 'gehalten.json'
+    datei.write_text(inhalt, encoding='utf-8')
+    a.greifer.status['haelt'] = True
+    b = neustart(a, datei)
+    assert b.gehalten is None and b.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.HAND_VOLL
 
 
 def test_the_message_says_the_same(a):
