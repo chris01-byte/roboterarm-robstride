@@ -398,14 +398,16 @@ def lenker_winkel(kin, s):
 def _szene_anbauen(spec, szene, werte):
     """Boden, Tisch und Körper des Roboters als feste Quader, dieselben wie in der Bahnplanung."""
     farben = {'tisch': [0.62, 0.46, 0.30, 1.0], 'boden': [0.42, 0.44, 0.47, 1.0]}
-    for quader in szene.obstacles:
+    fremd = umgebung.vorhanden()                            # davon weiß die Planung nichts, der Arm muss es selbst sehen
+    for quader in umgebung.ohne_eigenen_tisch(szene, fremd):
         geom = spec.worldbody.add_geom(name=SZENE + quader.name, type=mujoco.mjtGeom.mjGEOM_BOX,
                                        size=[v / 2.0 for v in quader.size], pos=list(quader.center),
                                        quat=[math.cos(quader.yaw / 2), 0.0, 0.0, math.sin(quader.yaw / 2)])
         _kontakt(geom, werte, 'tisch', _wert(werte, 'kontakt', 'tisch_reibwert'), 1)
         geom.group, geom.rgba = 2, farben.get(quader.name, [0.80, 0.82, 0.85, 0.35])
-    for ding in umgebung.vorhanden():                       # davon weiß die Planung nichts, der Arm muss es selbst sehen
-        geom = spec.worldbody.add_geom(name=f'{SZENE}fremd_{ding.name}')
+    for ding in fremd:
+        eigen = ding.name.startswith(umgebung.EIGENER_TISCH)
+        geom = spec.worldbody.add_geom(name=SZENE + ding.name if eigen else f'{SZENE}fremd_{ding.name}')
         if hasattr(ding, 'radius'):
             geom.type, geom.size = mujoco.mjtGeom.mjGEOM_CYLINDER, [ding.radius, ding.height / 2, 0.0]
             geom.pos = [ding.x, ding.y, ding.base + ding.height / 2]
@@ -413,7 +415,8 @@ def _szene_anbauen(spec, szene, werte):
             geom.type, geom.size, geom.pos = mujoco.mjtGeom.mjGEOM_BOX, [v / 2.0 for v in ding.size], list(ding.center)
             geom.quat = [math.cos(ding.yaw / 2), 0.0, 0.0, math.sin(ding.yaw / 2)]
         _kontakt(geom, werte, 'tisch', _wert(werte, 'kontakt', 'tisch_reibwert'), 1)
-        geom.group, geom.rgba = 2, [0.45, 0.60, 0.75, 1.0 if hasattr(ding, 'radius') or max(ding.size) < 1.0 else 0.25]
+        blau = [0.45, 0.60, 0.75, 1.0 if hasattr(ding, 'radius') or max(ding.size) < 1.0 else 0.25]
+        geom.group, geom.rgba = 2, farben['tisch'] if eigen else blau
 
 
 def _gegenstaende_anbauen(spec, formen, greifer_cfg, werte):

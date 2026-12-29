@@ -17,6 +17,8 @@ Der Roboter steht vor einer Fläche, der Arm hängt. Wie hoch und wie weit weg s
   fronten   Unter der Kante und daneben ist geschlossen (D2d): 40 Fächer zwischen Türen und Schubladen, neben jedem zweiten
             steht seine eigene Tür offen, und 20 Arbeitsplatten über Schubladen, über mancher Kante ragt ein Pfannenstiel. Die
             Griffe stehen bis 9 cm vor. Auch davon sagt dem Arm niemand etwas.
+  runde     Runde Tische (D2e), 60 bis 150 cm groß, an jedem hohen ein oder zwei Stühle. Gemeldet wird die Gerade, die den Tisch
+            vorn berührt. Von Rundung und Stühlen sagt dem Arm niemand etwas.
   fehler    Der Roboter misst nichts, misst im Fahren, steht schief, sagt nicht, wie viel Platz neben ihm ist, oder die Höhe
             ist 3 cm falsch: Der Arm muss stehen bleiben und den Grund nennen, und bis dahin darf er nichts berühren.
 
@@ -171,9 +173,36 @@ def fronten(schraenke=40, platten=20):
     return aus
 
 
+def runde(anzahl=40, durchmesser=(0.60, 1.50)):
+    """Runde Tische, die Hälfte kleiner als 83 cm. Der Roboter meldet die Gerade, die sie vorn berührt (contracts/flaeche.md, Regel 11).
+
+    Er fährt in der Richtung vom Gegenstand zur Tischmitte heran, der vorderste Punkt liegt bis 8 cm neben dem Gegenstand.
+    """
+    aus = []
+    for a in flaechen(anzahl, hoehen=(0.55, 0.80), zufall=34):
+        rng = np.random.default_rng(6000 + a['nr'])
+        gross = durchmesser[0] + (durchmesser[1] - durchmesser[0]) * float(rng.random()) ** 2
+        versetzt = float(rng.uniform(-0.08, 0.08))
+        weiter = max(0.0, gross / 2 - math.sqrt((gross / 2 - 0.05) ** 2 - versetzt ** 2) - a['tief'])   # 5 cm vom Rand
+        a |= {'tief': a['tief'] + weiter, 'platte': PLATTE, 'rund': {'durchmesser': gross, 'versetzt': versetzt},
+              'stuehle': 100 + a['nr'] if a['tisch'] > 0.66 else None}
+        for name in ('steht', 'gemeldet'):
+            a[name] = [round(a[name][0] + weiter, 4), a[name][1]]
+        aus.append(a)
+    return aus
+
+
+def runder_tisch(a, wahr):
+    """Platte und Fuß dieser Ankunft, None: Der Tisch ist gerade."""
+    from roboterarm_nachmessen import umgebung
+    return umgebung.runder_tisch(wahr, a['steht'], dick=PLATTE, **a['rund']) if 'rund' in a else None
+
+
 def fremdes(a, wahr, art):
     """Die fremden Körper dieser Ankunft, immer dieselben. wahr: Szene mit der wahren Fläche."""
     from roboterarm_nachmessen import umgebung
+    if 'rund' in a:
+        return umgebung.stuehle(np.random.default_rng(a['stuehle']), wahr, runder_tisch(a, wahr)) if a['stuehle'] else []
     if 'frei' in a:
         return [umgebung.nebenan(wahr, a['steht'], a['neben'], a['frei'])]
     dinge, davor = [], np.random.default_rng(a.get('fronten', 0))
@@ -206,7 +235,7 @@ def gerade_gestellt(a, art):
     from roboterarm_planning import szene
     schief = als_flaeche(a['wahr']).in_szene(szene.load(), reserve=0.0, front=False)
     gier = next(b for b in schief.obstacles if b.name == 'tisch').yaw
-    return umgebung.gedreht(fremdes(a, schief, art), a['steht'], -gier)
+    return umgebung.gedreht((runder_tisch(a, schief) or []) + fremdes(a, schief, art), a['steht'], -gier)
 
 
 def halbmesser(scene, art):
@@ -301,7 +330,9 @@ def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
     dick = a.get('platte') or platte.size[2]
     kurz = replace(platte, center=(platte.center[0] - weg * math.cos(platte.yaw), platte.center[1] - weg * math.sin(platte.yaw),
                                    wahr.table_top_z - dick / 2), size=(TISCHTIEF, platte.size[1], dick))
-    world.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in (kurz, *wahr.obstacles) if b in (kurz,) or b.name == 'boden'] + dinge
+    tisch = runder_tisch(a, wahr) or [tiefe.Box(kurz.name, kurz.center, kurz.size, kurz.yaw)]
+    platten = [umgebung.koerper(b) for b in tisch] if 'rund' in a else [platte]
+    world.fixed = tisch + [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in wahr.obstacles if b.name == 'boden'] + dinge
     looker.dinge = [tiefe.make_object(art, world.cfg['gegenstaende'][art], 'ziel', *steht, wahr.table_top_z, gier)]
     looker.rng, looker.bahnen, looker.joints = rng, [], np.array(griffablauf.RUHE)
     hoehe = wahr.objects[art]['hoehe']
@@ -311,7 +342,7 @@ def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
         aus['moeglich'] = not a.get('eng') and moeglich(looker, blind, fremd, art, steht, gier)
     # Neben und hinter der Schulter hat niemand nachgesehen. Dort könnte etwas stehen, also darf der Arm auch dort nie hin.
     fremd += [b for b in blind.obstacles if b.name == flaeche.HINTEN]
-    fuss = {('arm_base_link', b.name) for b in (platte, ding, *fremd)}
+    fuss = {('arm_base_link', b.name) for b in (*platten, ding, *fremd)}
 
     def eng(bahnen, koerper, name, bis=0.05, gehalten=(), weg=((0.0, 0.0),)):
         """Kleinster Abstand der genauen Oberfläche des Arms zu diesen Körpern merken, mm. weg: So weit ist der Roboter
@@ -383,7 +414,7 @@ def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
                 return
             geht, text = looker.tragen(neu, gehalten)
             z.ok(geht, f'Tragen, {weit * 100:.0f} cm vor der Kante', text)
-            for koerper, name in (([platte], 'flaeche_mm'), (fremd, 'fremd_mm')):
+            for koerper, name in ((platten, 'flaeche_mm'), (fremd, 'fremd_mm')):
                 eng([b.positions for b in looker.bahnen[vorher:]], koerper, name, gehalten=gehalten,
                     weg=[(weit - a['wahr'][0], y) for y in (-WANDERT, WANDERT)])
             del looker.bahnen[vorher:]
@@ -392,7 +423,7 @@ def trocken(looker, planer, leser, sensor, ausgang, a, art, gier, rng):
         ablauf()
     finally:
         planer.remove(['ziel'])
-    for koerper, name, grenze in (([platte], 'flaeche_mm', LUFT_FLAECHE), (fremd, 'fremd_mm', LUFT_FREMD)):
+    for koerper, name, grenze in ((platten, 'flaeche_mm', LUFT_FLAECHE), (fremd, 'fremd_mm', LUFT_FREMD)):
         if koerper and looker.bahnen:
             eng([b.positions for b in looker.bahnen], koerper, name)
             z.ok(aus[name] >= grenze * 1000, 'zu nah an der wahren Fläche' if name == 'flaeche_mm' else 'zu nah an etwas Fremdem',
@@ -426,13 +457,14 @@ def moeglich(looker, wahr, fremd, art, steht, gier):
 def main():
     parser = argparse.ArgumentParser(description='Griff an gemessenen Flächen (D2, D3) in der Simulation')
     parser.add_argument('ergebnis', nargs='?', help='Datei für die Messwerte, JSON')
-    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fach', 'neben', 'fronten', 'fehler'], default='tische')
+    parser.add_argument('--reihe', choices=['tische', 'flaechen', 'voll', 'fach', 'neben', 'fronten', 'runde', 'fehler'], default='tische')
     parser.add_argument('--nur', type=lambda t: [int(v) for v in t.split(',')], help='nur diese Ankünfte')
     parser.add_argument('--arten', type=lambda t: t.split(','), help='sonst je Ankunft einer von dreien, reihum')
     parser.add_argument('--wo', type=int, help='nur ausgeben, was für diese Ankunft in der Physik steht, für --fahren')
     parser.add_argument('--fahren', action='store_true', help='den Arm fahren und greifen lassen')
     args = parser.parse_args()
-    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fach': faecher, 'neben': neben, 'fronten': fronten, 'fehler': fehler}[args.reihe]()
+    alle = {'tische': tische, 'flaechen': flaechen, 'voll': voll, 'fach': faecher, 'neben': neben, 'fronten': fronten, 'runde': runde,
+            'fehler': fehler}[args.reihe]()
     if args.wo is not None:
         from roboterarm_nachmessen import umgebung
         a = next(a for a in alle if a['nr'] == args.wo)
@@ -502,9 +534,10 @@ def main():
                 # In der Physik steht die Fläche gerade. Gemeldet wird sie mit denselben Fehlern, nur ohne die Drehung.
                 sensor.werte = [a['kante'] + a['gemessen'][0] - a['wahr'][0], a['gemessen'][1] - a['wahr'][1], a['gemessen'][2]]
                 c.fremdes = list(map(umgebung.koerper, dinge))
-                if dinge:                                       # rechnet einige Sekunden, danach muss die Uhr erst aufholen
+                andere = [umgebung.koerper(d) for d in dinge if not d.name.startswith(umgebung.EIGENER_TISCH)]
+                if andere:                                      # rechnet einige Sekunden, danach muss die Uhr erst aufholen
                     gerade = als_flaeche((a['kante'], 0.0, a['tisch'])).in_szene(ausgang, reserve=0.0, front=False)
-                    entry['moeglich'] = moeglich(looker, gerade, c.fremdes, art, a['steht'], gier)
+                    entry['moeglich'] = moeglich(looker, gerade, andere, art, a['steht'], gier)
                 looker.use(leser.messen(looker.spin_wall).in_szene(ausgang))
                 result = ein_griff(c, looker, planer, world, art, *a['steht'], gier, np.array(a['gemeldet']), entry, genau=a.get('genau'))
                 entry['bestanden'] = result is True and not entry['gruende'] and not entry['stoesse']

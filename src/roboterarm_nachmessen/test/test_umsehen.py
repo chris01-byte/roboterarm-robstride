@@ -33,7 +33,8 @@ def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda 
     """Umsehen in einer künstlichen Welt. Gibt den Fund zurück und wo der Arm überall war."""
     world, war, rng = welt.world, [], np.random.default_rng(3)
     wahr = wahr or scene
-    fest = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in wahr.obstacles if b.name in ('tisch', 'boden')]
+    koerper = umgebung.ohne_eigenen_tisch(wahr, dinge)
+    fest = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in koerper if b.name in ('tisch', 'boden')]
     leiser = replace(world.camera, noise_02=world.camera.noise_02 / 2)
 
     def fahren(q, mit_karte):
@@ -693,6 +694,39 @@ def test_between_closed_doors_he_looks_before_he_reaches_through(welt, nr):
         # Auch wenn der Roboter mit stillem Arm gerade zurückfährt, streift er nichts.
         weg = welt.umsicht.rueckweg(fund.karte, haltungen[-1])
         assert not any(b.contains(weg, 0.009).any() for b in koerper)
+
+
+@pytest.mark.parametrize('durchmesser, versetzt', [(0.60, 0.0), (0.90, 0.08), (1.40, -0.08)])
+def test_at_a_round_table_the_line_in_front_of_it_is_enough(welt, durchmesser, versetzt):
+    """Der Roboter meldet die Gerade, die den Tisch vorn berührt (contracts/flaeche.md, Regel 11). Dass der Tisch daneben
+    zurückweicht und dort Stühle stehen, weiß der Arm nicht."""
+    scene, ort = vor(welt, 0.75, 0.14)
+    rund = umgebung.runder_tisch(scene, ort, durchmesser, versetzt)
+    stuehle = umgebung.stuehle(np.random.default_rng(round(100 * durchmesser)), scene, rund)
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort), *rund, *stuehle], gemeldet=ort + [0.01, -0.01])
+    assert fund.wahl, fund.grund
+    koerper = [umgebung.koerper(b) for b in rund + stuehle]
+    for _, haltungen in fund.wahl:
+        assert abstand(welt, scene, [*war, *haltungen], koerper) > 0.010
+
+
+def test_a_round_table_lies_behind_its_line(welt, monkeypatch):
+    """So soll der Roboter ihn melden, auch wenn er etwas schief davor steht: Ein Punkt berührt die Gerade, der Rest liegt dahinter."""
+    for grad in (-3.0, 0.0, 5.0):
+        scene = flaeche.Flaeche(0.30, math.radians(grad), 0.75).in_szene(welt.scene, reserve=0.0)
+        platte, fuss = rund = umgebung.runder_tisch(scene, (0.42, -0.05), 0.90, versetzt=0.06)
+        winkel = np.linspace(0.0, 2 * math.pi, 3601)
+        rand = np.column_stack([platte.x + platte.radius * np.cos(winkel), platte.y + platte.radius * np.sin(winkel),
+                                np.full(len(winkel), scene.table_top_z)])
+        x = karte.Karte(scene).lokal(rand)[:, 0]
+        assert abs(x.min()) < 1e-3 and (x > -1e-6).all()
+        assert platte.base + platte.height == pytest.approx(scene.table_top_z) and fuss.base == pytest.approx(scene.floor_z)
+        assert rund == umgebung.vorhanden(umgebung.als_text(rund))
+        assert {b.name for b in scene.obstacles} - {b.name for b in umgebung.ohne_eigenen_tisch(scene, rund)} == {'tisch'}
+        assert umgebung.ohne_eigenen_tisch(scene, [dose(scene, (0.4, 0.0))]) == list(scene.obstacles)
+    monkeypatch.setenv(umgebung.FREMDES_ENV, umgebung.als_text(rund))
+    gezeichnet = [b.name for b in kuenstlich.World().fixed]                         # auch die Kamera sieht nur den runden
+    assert 'tisch' not in gezeichnet and {'tisch_platte', 'tisch_fuss', 'boden'} <= set(gezeichnet)
 
 
 def test_what_only_the_coarse_hull_touches_may_stay_unseen(welt):

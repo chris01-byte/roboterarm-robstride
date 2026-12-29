@@ -39,7 +39,8 @@ class World:
         self.camera = tiefe.from_config(self.cfg)
         self._layers = {}
         # What the simulated camera sees but nobody tells the planning: see umgebung.py
-        self.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in self.scene.obstacles] + umgebung.vorhanden()
+        fremd = umgebung.vorhanden()
+        self.fixed = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in umgebung.ohne_eigenen_tisch(self.scene, fremd)] + fremd
 
     def objects(self, placements):
         """placements: (kind, name, x, y, yaw[, bottom z]) -> bodies, standing on the table unless z is given.

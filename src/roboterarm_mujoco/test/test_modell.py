@@ -193,3 +193,19 @@ def test_fremde_dinge_stehen_in_der_physik_aber_nicht_in_der_szene_der_planung(m
     spec = mujoco.MjSpec()
     modell._szene_anbauen(spec, planung, modell.lade_werte())
     assert not any('fremd' in g.name for g in spec.geoms)
+
+
+def test_ein_eigener_tisch_ersetzt_den_geraden(monkeypatch):
+    """Runde Tische: Platte und Fuß stehen statt des geraden Tischs in der Physik, und ein Gegenstand kann darauf stehen."""
+    planung = szene.load()
+    rund = umgebung.runder_tisch(planung, (0.45, -0.05), 0.9)
+    monkeypatch.setenv(umgebung.FREMDES_ENV, umgebung.als_text(rund))
+    spec = mujoco.MjSpec()
+    modell._szene_anbauen(spec, planung, modell.lade_werte())
+    m = spec.compile()
+    namen = {m.geom(i).name for i in range(m.ngeom)}
+    assert {modell.SZENE + 'tisch_platte', modell.SZENE + 'tisch_fuss', modell.SZENE + 'boden'} <= namen
+    assert modell.SZENE + 'tisch' not in namen and not any('fremd' in n for n in namen)
+    platte = m.geom(modell.SZENE + 'tisch_platte')
+    assert platte.type == mujoco.mjtGeom.mjGEOM_CYLINDER and platte.contype > 0
+    assert platte.pos[2] + platte.size[1] == pytest.approx(planung.table_top_z)

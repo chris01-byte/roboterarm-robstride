@@ -30,6 +30,7 @@ TIEF, SEITLICH = 0.50, 0.40     # m hinter der Kante und neben dem Gegenstand: D
 # Ein Fach, m: Breite, lichte Höhe, Tiefe. IM_FACH: was hineinpasst. PLATZ: so weit von einer Seitenwand steht der Gegenstand.
 FACH, IM_FACH, PLATZ = ((0.33, 0.80), (0.26, 0.42), (0.28, 0.38)), ('flasche', 'paket', 'tasse', 'vase'), 0.11
 AN_DER_KANTE = 0.09             # m vor der Kante: Was so nah davor ist, gehört für den L2 zum Schrank (contracts/flaeche.md)
+EIGENER_TISCH = 'tisch_'        # So heißen Körper, die zusammen der wahre Tisch sind. Den geraden der Szene gibt es dann nicht.
 
 
 def als_text(dinge):
@@ -186,6 +187,34 @@ def nebenan(scene, ort, art, frei):
     _, block, _, _ = _von_der_kante(scene, ort)
     vorn = {'wand': -1.2, 'kuehlschrank': -0.10}[art]
     return block(art, (vorn, 0.60), (-frei - 0.60, -frei), (scene.floor_z - scene.table_top_z, 1.0))
+
+
+def runder_tisch(scene, ort, durchmesser, versetzt=0.0, dick=0.025):
+    """Ein runder Tisch mit einem Fuß in der Mitte, als Körper aus tiefe: Er berührt die Kante der Fläche, alles von ihm liegt
+    dahinter (contracts/flaeche.md, Regel 11). versetzt: so weit neben dem Gegenstand bei ort berührt er sie, m."""
+    punkt, _, (_, quer), _ = _von_der_kante(scene, ort)
+    (x, y), unten = punkt(durchmesser / 2, quer + versetzt), scene.table_top_z - dick
+    return [tiefe.Cylinder(EIGENER_TISCH + 'platte', x, y, unten, durchmesser / 2, dick),
+            tiefe.Cylinder(EIGENER_TISCH + 'fuss', x, y, scene.floor_z, 0.05, unten - scene.floor_z)]
+
+
+def stuehle(rng, scene, tisch):
+    """Ein oder zwei Stühle links und rechts an einem runden Tisch aus runder_tisch(), die Lehne außen. Als Körper aus tiefe."""
+    platte, zum_roboter = tisch[0], next(b for b in scene.obstacles if b.name == 'tisch').yaw + math.pi
+    aus = []
+    for seite in rng.permutation([-1, 1])[:rng.integers(1, 3)]:
+        gier = zum_roboter + seite * rng.uniform(1.0, 2.0)                      # rad, von der Tischmitte aus
+        weit, hoch, wo = platte.radius + rng.uniform(0.03, 0.25), rng.uniform(0.82, 0.95), 'links' if seite > 0 else 'rechts'
+        for name, x, tief, von, bis in (('lehne', weit, 0.04, 0.47, hoch), ('sitz', weit - 0.20, 0.40, 0.0, 0.47)):
+            mitte = platte.x + x * math.cos(gier), platte.y + x * math.sin(gier), scene.floor_z + (von + bis) / 2
+            aus.append(tiefe.Box(f'stuhl_{wo}_{name}', mitte, (tief, 0.42, bis - von), gier))
+    return aus
+
+
+def ohne_eigenen_tisch(scene, dinge):
+    """Die festen Körper der Szene. Ist unter dinge ein eigener Tisch, fehlt der gerade."""
+    eigener = any(d.name.startswith(EIGENER_TISCH) for d in dinge)
+    return [b for b in scene.obstacles if not (eigener and b.name == 'tisch')]
 
 
 def _quer(scene, ding):
