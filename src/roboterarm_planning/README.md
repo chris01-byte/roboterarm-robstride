@@ -193,24 +193,24 @@ Geschlossene Nachbartüren und Schubladen liegen vor den Brettern eines Schranks
 
 ### Ergebnis
 
-Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 28.12.2026, 252 Fälle, jeweils aus der hängenden Ruhe bis „Tragen“ nach dem Wegfahren, einmal 0,68 und einmal 0,60 m vor der Kante, mit den Messfehlern des L2 und 5 mm Abweichung zur Seite. „Gelungen“ zählt von den Griffen, die es dort gibt:
+Gerechnet mit `ablauf_ankunft.py` ([`roboterarm_bringup`](../roboterarm_bringup/README.md)) am 28. und 29.12.2026, 292 Fälle, jeweils aus der hängenden Ruhe bis „Tragen“ nach dem Wegfahren, einmal 0,68 und einmal 0,60 m vor der Kante, mit den Messfehlern des L2 und 5 mm Abweichung zur Seite. „Gelungen“ zählt von den Griffen, die es dort gibt:
 
 | Reihe | gelungen | zur wahren Fläche | zu Fremdem |
 | --- | --- | --- | --- |
 | Tische aus der Fahrsimulation, 0,72 bis 0,78 m, jeder vierte | 10 von 10 | 31 mm | |
 | gewürfelt, 0,55 bis 0,94 m, vom Couchtisch bis zur Küchenzeile, jeder zweite | 30 von 30 | 20 mm | |
-| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 34 von 37, in 13 weiteren gibt es keinen | 22 mm | 14 mm |
-| Schrankfächer und Regale, der Boden 0,55 bis 1,05 m hoch, 33 bis 80 cm breit, innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge (D2b) | 37 von 39 | 28 mm | 18 mm |
+| dieselben Flächen, eng vollgestellt mit fremden Dingen (D2a) | 34 von 37, in 13 weiteren gibt es keinen | 29 mm | 14 mm |
+| Schrankfächer und Regale, der Boden 0,55 bis 1,05 m hoch, 33 bis 80 cm breit, innen 26 bis 42 cm hoch, darin bis zu drei andere Dinge (D2b) | 39 von 39 | 31 mm | 14 mm |
 | neben einer offenen Schranktür, einer Wand oder einem Kühlschrank (D2c) | 24 von 28, in 16 weiteren gibt es keinen ([Zahlen](#neben-einer-offenen-tür)) | 17 mm | 19 mm |
 | zwischen geschlossenen Türen und über Schubladen mit Griffen (D2d) | 57 von 59 | 13 mm | 13 mm |
-| runde Tische von 61 bis 149 cm Durchmesser, 0,55 bis 0,80 m hoch, an 25 von 40 stehen Stühle (D2e, 29.12.2026, [Regel 11](../../contracts/flaeche.md)) | 40 von 40 | 25 mm | 23 mm |
+| runde Tische von 61 bis 149 cm Durchmesser, 0,55 bis 0,80 m hoch, an 25 von 40 stehen Stühle (D2e, 29.12.2026, [Regel 11](../../contracts/flaeche.md)) | 40 von 40 | 24 mm | 23 mm |
 | absichtlich falsche Messungen an drei Flächen, oder der Roboter sagt nichts über den Platz neben sich | 18 von 18-mal blieb der Arm stehen und nannte den Grund | | |
 
 Ohne MoveIt gerechnet gelangen 40 von 40 Tischen und 59 von 60 gewürfelten Flächen.
 
-Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,8 mm dort, wo der Roboter sie gemessen hatte. Einmal, an einem 1,02 m hohen Boden, sah sie fast nur die Vorderseite des Bretts und maß 2,6 cm daneben, da blieb der Arm stehen. Meist reichten zwei Blicke, im Mittel 2,4 (ohne den Streifen vor der Kante 2,0: Den muss er mit ansehen). Am häufigsten fehlt ein Griff an hohen, frei stehenden Platten: Hinter ihnen ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Mit Kontaktphysik gefahren ist er bisher 24, mit Dose, Becher und Schachtel, ohne anzustoßen: drei an Flächen von 0,91 und 0,92 m, sieben zwischen fremden Dingen je drei aus Schrankfächern, neben Tür oder Kühlschrank und an runden Tischen, fünf vor geschlossenen Türen.
+Der Gegenstand stand dabei bis 9 cm neben der gemeldeten Stelle, und die Platte endete 60 cm hinter der Kante, was dem Arm niemand sagte. Die Handkamera sah die Fläche auf 1,8 mm dort, wo der Roboter sie gemessen hatte. Eine senkrechte Seite hält sie seit dem 29.12.2026 nicht mehr für die Fläche: Vorher maß sie an einem 1,02 m hohen Boden einmal 2,6 cm daneben, und der Arm blieb unnötig stehen. Meist reichten zwei Blicke, im Mittel 2,4 (ohne den Streifen vor der Kante 2,0: Den muss er mit ansehen). Am häufigsten fehlt ein Griff an hohen, frei stehenden Platten: Hinter ihnen ist nichts, wovor die Kamera freien Raum erkennen könnte, also bleibt der Arm stehen und meldet es. In einer Küche steht dort die Wand. Mit Kontaktphysik gefahren ist er bisher 24, mit Dose, Becher und Schachtel, ohne anzustoßen: drei an Flächen von 0,91 und 0,92 m, sieben zwischen fremden Dingen je drei aus Schrankfächern, neben Tür oder Kühlschrank und an runden Tischen, fünf vor geschlossenen Türen.
 
-Die freien Wege würfelt MoveIt jedes Mal neu, deshalb schwankt der kleinste Abstand: In sieben Durchgängen der vollgestellten Flächen waren es 17, 14, 11, 15, 13, 15 und 14 mm.
+Die freien Wege würfelt MoveIt jedes Mal neu, deshalb schwankt der kleinste Abstand: In acht Durchgängen der vollgestellten Flächen waren es 17, 14, 11, 15, 13, 15, 14 und 14 mm.
 
 Bei den vollgestellten Flächen und den Schrankfächern weiß der Arm nichts von den fremden Dingen und Wänden, er muss sie selbst sehen ([Umsehen](../roboterarm_nachmessen/README.md#umsehen)). Ob es einen Griff gibt, rechnet das Skript vorher mit der ganzen Wahrheit aus. Der Ablauf vom Tag davor, noch ohne Karte, hätte in 32 der 50 Umgebungen etwas berührt und 29-mal davon nichts gemerkt.
 
