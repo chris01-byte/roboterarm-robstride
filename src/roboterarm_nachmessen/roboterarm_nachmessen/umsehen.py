@@ -595,6 +595,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     world, karte, oben, von = umsicht.world, karten.Karte(scene), scene.table_top_z, None
     out, masken, schon, wege, fehler = Fund(karte=karte), [], set(), None, np.inf
     genau, abgelehnt, stelle = False, Counter(), np.asarray(ort, float)[:2]     # wie oft MoveIt welchen Griff ablehnte
+    bestaetigt = False                                  # Hat die Handkamera die Fläche schon in der gemessenen Höhe gesehen?
     vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
     verweigert, geduld = set(), False                   # Blicke, zu denen MoveIt keinen Weg fand
 
@@ -650,9 +651,10 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 vergeblich |= ndimage.binary_dilation(rest, iterations=3)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         wo, wie = (stelle, daneben) if out.messung is None else (out.messung.center[:2], 0.005)
-        messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie)
+        messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt)
         if messung.table_z:
             flaeche.kamera_stimmt(scene, messung.table_z)
+            bestaetigt = True                           # spätere Blicke zeigen oft nur den Rand der Platte oder was daneben steht
         ziel = blick.body_of(messung, art) if messung.ok else None
         ganz_da = messung.ok and ganz_zu_sehen(world.camera, lage, tiefe, ziel, RAND[1])
         if messung.ok and daneben is not None:
