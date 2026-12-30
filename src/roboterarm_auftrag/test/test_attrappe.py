@@ -9,6 +9,7 @@ import pytest
 
 rclpy = pytest.importorskip('rclpy')
 
+from geometry_msgs.msg import TransformStamped  # noqa: E402
 from rclpy.action import ActionClient  # noqa: E402
 from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
@@ -20,6 +21,7 @@ from roboterarm_interfaces.msg import Ergebnis  # noqa: E402
 from sensor_msgs.msg import JointState  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 from std_srvs.srv import SetBool  # noqa: E402
+from tf2_ros import StaticTransformBroadcaster  # noqa: E402
 
 GEHALTEN = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SUCCEEDED, CANCELED, ABORTED = 4, 5, 6
@@ -142,6 +144,38 @@ def test_fetching_fails_as_told_once(roboter, ansage, weiter, fahren):
     assert e.text and (e.ort.header.frame_id == 'base_footprint') == (ansage in ('zugestellt', 'nicht_erreichbar'))
     if ansage != 'verloren':                                    # der nächste gelingt wieder
         assert r.auftrag(dose())[1].gelungen
+
+
+def test_a_place_on_the_map_comes_back_as_seen_from_the_robot(roboter):
+    """HomeMY nennt die Stelle auf der Karte. Unverändert zurückgegeben lag sie 3,6 m hinter der Tischkante (30.12.2026)."""
+    r = roboter(ausgaenge=['zugestellt'])
+    t = TransformStamped()                                      # der Roboter steht bei (4, 2) und blickt nach links
+    t.header.frame_id, t.child_frame_id = 'map', 'base_footprint'
+    t.transform.translation.x, t.transform.translation.y = 4.0, 2.0
+    t.transform.rotation.z, t.transform.rotation.w = math.sin(math.pi / 4), math.cos(math.pi / 4)
+    sender = StaticTransformBroadcaster(r.node)
+    sender.sendTransform(t)
+    ziel = dose()
+    ziel.ort.header.frame_id = 'map'
+    ziel.ort.point.x, ziel.ort.point.y = 4.31, 2.38
+    _, e = r.auftrag(ziel)
+    assert (e.grund, e.ort.header.frame_id) == ('zugestellt', 'base_footprint')
+    assert (e.ort.point.x, e.ort.point.y, e.ort.point.z) == pytest.approx((0.38, -0.31, 0.75), abs=1e-6)
+    r.drehen(lambda: r.griff and r.griff['ergebnis'] == 'zugestellt')
+    assert r.griff['ort']['x'] == pytest.approx(0.38, abs=1e-3)
+
+
+@pytest.mark.parametrize('rahmen', ['', 'gibt_es_nicht'])
+def test_a_place_nobody_knows_is_refused_as_the_arm_does(roboter, rahmen):
+    r = roboter()
+    ziel = dose()
+    ziel.ort.header.frame_id = rahmen
+    status, e = r.auftrag(ziel)
+    assert (status, e.grund, e.weiter, e.fahren) == (ABORTED, 'ungueltig', Ergebnis.PERSON, Ergebnis.UEBERALL) and rahmen in e.text
+    assert r.auftrag(dose())[1].gelungen
+    wohin = Abstellen.Goal()
+    wohin.ort.header.frame_id = rahmen
+    assert r.auftrag(wohin)[1].grund == ('ungueltig' if rahmen else 'abgestellt')      # ohne Rahmen: irgendwo vor dem Arm
 
 
 def test_no_room_to_put_it_down(roboter):

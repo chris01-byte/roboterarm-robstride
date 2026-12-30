@@ -26,6 +26,7 @@ from std_srvs.srv import SetBool
 from . import ausgang
 from .annahme import Annahme
 from .ausgang import ABSTELLEN, HOLEN, STEHEN, UEBERALL, ZURUECK, Ausgang
+from .stelle import Umrechner, Unbekannt
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 FORMEN = 'dose', 'becher', 'schachtel'
@@ -100,6 +101,7 @@ class Attrappe:
         self.griffmeldung = griffmeldung.Griffmeldung(self.node)
         self.node.create_subscription(String, 'sim/ausgang', self._ansage, 10)
         self.node.create_service(SetBool, 'arm/freigeben', self._freigeben)
+        self._umrechner = Umrechner(self.node)
         self._schloss = threading.Lock()
         self._gesendet = -math.inf
         self.annahme = Annahme(self.lage, **node_options)
@@ -178,7 +180,13 @@ class Attrappe:
             if auftrag.art == HOLEN:
                 self.griffmeldung.melden(griffmeldung.ABGEBROCHEN, auftrag.ziel.gegenstand or None)
             grund = griffmeldung.ABGEBROCHEN
+        except Unbekannt as warum:
+            grund = self._ausgang(ausgang.UNGUELTIG, **({'text': str(warum)} if str(warum) else {}))
         return grund if isinstance(grund, Ausgang) else self._ausgang(grund)
+
+    def _im_roboter(self, punkt, abbruch):
+        """Wo die Stelle vom Roboter aus liegt. Er steht still, solange der Arm arbeitet, darum gilt es bis zum Ende des Auftrags."""
+        return self._umrechner.im_roboter(punkt, lambda sekunden: self.warten(sekunden, abbruch))
 
     def _ausgang(self, grund, **dazu):
         fahren, haelt, gegenstand = self.lage()
@@ -191,6 +199,7 @@ class Attrappe:
             return ausgang.HAND_VOLL
         if ziel.form not in FORMEN:
             return ausgang.UNGUELTIG
+        ort = self._im_roboter(ziel.ort, stopp)
         if ansage in (ausgang.KEINE_FLAECHE, ausgang.UNGUELTIG, ausgang.NICHT_FREIGEGEBEN):
             return ansage
         name, last = ziel.gegenstand, None
@@ -205,7 +214,6 @@ class Attrappe:
         self.warten(self.blick_s, stopp)
         if ansage in (griffmeldung.NICHT_GEFUNDEN, griffmeldung.NICHT_ERREICHBAR, griffmeldung.ZUGESTELLT, ausgang.KEIN_WEG):
             self._in_ruhe(stopp)
-            ort = (ziel.ort.point.x, ziel.ort.point.y, ziel.ort.point.z)
             return melden(ansage, None if ansage == griffmeldung.NICHT_GEFUNDEN else ort) if ansage in griffmeldung.ERGEBNISSE else ansage
         schritt('hinfahren', 'Der Arm fährt zum Gegenstand.')
         self.fahren([VORGRIFF], stopp)
@@ -248,6 +256,8 @@ class Attrappe:
         stopp, schritt, name = auftrag.abbruch, self.annahme.schritt, self.gegenstand
         if not self.haelt:
             return ausgang.HAND_LEER
+        if auftrag.ziel.ort.header.frame_id:                    # sie stellt immer an dieselbe Stelle, lehnt aber ab, was der Arm ablehnt
+            self._im_roboter(auftrag.ziel.ort, stopp)
         if ansage in (ausgang.KEINE_FLAECHE, ausgang.UNGUELTIG):
             return ansage
         schritt('umsehen', 'Der Arm sucht einen freien Platz.')
