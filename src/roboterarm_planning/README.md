@@ -29,7 +29,7 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 33 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
 | `test/test_aufrecht.py` | 19 Prüfungen der senkrechten Wege, ohne ROS. |
 | `test/test_installiert.py` | Nimmt jedes Python-Paket alle seine Dateien mit, wenn es installiert wird? |
-| `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
+| `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_wiegen.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht, wie der Arm sich nach dem Durchhang einstellt, und was der Wächter vor jeder Fahrt hört. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
 ## Szene und Körpermodell
