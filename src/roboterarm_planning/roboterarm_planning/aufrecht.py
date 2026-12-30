@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.ndimage import map_coordinates
 from scipy.sparse import csr_matrix
-from scipy.sparse.csgraph import dijkstra
+from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 
 from . import karte, pruefung
@@ -36,12 +36,14 @@ WEITE = math.radians(25.0)      # so weit reicht ein Ast beim Suchen
 # Wegenetz: So viele Haltungen würfelt es, so viele Nachbarn bekommt jede, eine später dazugekommene mehr. Ein Weg wird grob an
 # STUFEN Haltungen nachgesehen. Dabei zählt ein Punkt im Ungesehenen wie GROB genaue.
 KNOTEN, NACHBARN, ANSCHLUESSE, STUFEN, GROB = 1500, 10, 30, 8, 10
+ANBAUTEN, LUECKEN = 12, 20      # so oft je Bild und an so vielen Lücken baut es an, wenn kein Weg zum Ziel führt (Wegenetz._anbauen)
+AM_ENDE, VOR_ENDE = 0.10, math.radians(0.5)     # dabei steht so oft ein Gelenk fast an seiner Grenze (Anteil), so weit davor
 PRUEFUNGEN, VIEL = 200, 1000    # so viele Wege werden für ein Ziel höchstens genau geprüft, meist reichen 20, siehe Wegenetz.weg
 UMWEG, HALT = 0.1, 0.01         # so viele Punkte im Ungesehenen wiegt 1 rad Umweg auf, und ein Halt mehr
 DICHTER, STREUUNG = 80, math.radians(6.0)       # siehe Wegenetz.verdichten
 KUERZEN_S = 1.0                 # so lange werden Abkürzungen auf einem gefundenen Weg gesucht
 RUNDUNG = math.radians(10.0)    # so weit vor einer Ecke beginnt der Bogen
-JE_PUNKT = math.radians(2.0)    # so dicht liegen die Punkte des fertigen Wegs. Dazwischen kippt nichts um mehr als 0,1 Grad
+JE_PUNKT = math.radians(2.0)    # so dicht liegen die Punkte des fertigen Wegs, J5 und J6 doppelt so weit. Dazwischen kippt nichts um 0,1 Grad
 GENAUER = 0.002                 # m: So viel mehr Luft lässt die grobe Suche, dann hält auch der dicht geprüfte Bogen seine LUFT
 # Über einer Küchenzeile führt der gerade Weg nach unten durch die Platte. J1 bis J4 aus „Tragen“ als Zwischenhalt, erst zurück und
 # dann hinunter, ging in allen 18 gerechneten Fällen von 0,80 bis 0,92 m (29.12.2026).
@@ -166,6 +168,20 @@ class Huelle:
         self.fein, self.grob, self.dicht = glieder(geometry.points, 0.007), *(glieder(umriss(geometry), r) for r in (0.012, 0.005))
         self.wenig = {k: p[::max(1, len(p) // 40)] for k, p in self.fein.items()}
         self.koerper = {k: geometry.bodies.get(f'arm_link{k}', []) for k in (1, 2, 3)}
+        self.ecken = {k: _ecken(geometry.bodies.get(f'arm_link{k}', [])) for k in self.fein}      # an einer Wand stoßen sie zuerst an
+
+
+def _ecken(koerper):
+    """Die Ecken der Quader und die Ränder der Zylinder, mit denen MoveIt plant, im Rahmen des Glieds."""
+    out = []
+    for r, t, (art, mass) in koerper:
+        if art == 'box':
+            ecken = np.array(np.meshgrid(*([-m / 2, m / 2] for m in mass))).reshape(3, -1).T
+        else:
+            w = np.linspace(0.0, 2 * math.pi, 8, endpoint=False)
+            ecken = np.array([[mass[0] * math.cos(a), mass[0] * math.sin(a), z] for a in w for z in (-mass[1] / 2, mass[1] / 2)])
+        out.append(ecken @ r.T + t)
+    return np.vstack(out) if out else np.zeros((0, 3))
 
 
 class Raum:
@@ -272,9 +288,9 @@ class Raum:
         folge = np.argsort(enden, kind='stable')
         return all(self.frei(q[teil], **wie).all() for teil in np.array_split(folge, max(1, len(q) // 50)))
 
-    def ungesehen(self, q):
+    def ungesehen(self, q, daneben=True):
         """So viele Punkte auf Arm und Gegenstand liegen in diesen Haltungen zusammen in Gesperrtem oder direkt daneben."""
-        return sum(int(self.sperre[1 if self.weit_weg else 0](p).sum()) for p in self.oberflaeche(q))
+        return sum(int(self.sperre[1 if daneben and self.weit_weg else 0](p).sum()) for p in self.oberflaeche(q)) if self.sperre else 0
 
     def oberflaeche(self, q):
         """Punkte auf dem Gegenstand und auf jedem Glied in diesen Haltungen, je (n, m, 3)."""
@@ -412,7 +428,7 @@ class Wegsuche:
             bogen /= 4
 
     def _bogen(self, weg, bogen):
-        """J1 bis J4 gerade, um jede Ecke ein Bogen, der höchstens bogen davor beginnt."""
+        """J1 bis J4 gerade, um jede Ecke ein Bogen, der höchstens bogen davor beginnt. None, wenn die Hand unterwegs umklappt."""
         ecken, teile = [np.asarray(q[:4]) for q in weg], []
         vorher = ecken[0]
         for a, ecke, b in zip(ecken, ecken[1:], ecken[2:]):
@@ -430,16 +446,21 @@ class Wegsuche:
                 dicht.append(a + np.linspace(0.0, 1.0, n + 1)[1:, None] * (b - a))
         q4 = np.vstack(dicht)
         q4 = q4[np.append(True, np.abs(np.diff(q4, axis=0)).max(axis=1) > 1e-4)]        # zwei gleiche Punkte sind für den Regler ein Fehler
-        q = np.empty((len(q4), 6))
-        q[0] = weg[0]
-        alle = haende(self.arm, q4, self.neigung)
-        for i in range(1, len(q4)):
-            weit = np.where(np.isfinite(alle[i, :, 0]), np.abs(alle[i, :, 0] - q[i - 1, 4]), np.inf)
-            q[i] = *q4[i], *alle[i, weit.argmin()]
-            if not weit.min() <= SPRUNG:
-                return None
-        q[-1] = weg[-1]
-        return q
+        for _ in range(5):
+            q = np.empty((len(q4), 6))
+            q[0] = weg[0]
+            alle = haende(self.arm, q4, self.neigung)
+            for i in range(1, len(q4)):
+                weit = np.where(np.isfinite(alle[i, :, 0]), np.abs(alle[i, :, 0] - q[i - 1, 4]), np.inf)
+                q[i] = *q4[i], *alle[i, weit.argmin()]
+                if not weit.min() <= SPRUNG:
+                    return None
+            q[-1] = weg[-1]
+            schnell = np.flatnonzero(np.abs(np.diff(q[:, 4:], axis=0)).max(axis=1) > 2 * JE_PUNKT)
+            if not len(schnell):
+                return q
+            q4 = np.insert(q4, schnell + 1, (q4[schnell] + q4[schnell + 1]) / 2, axis=0)        # die Hand dreht sich dort schneller
+        return None
 
 
 class Wegenetz:
@@ -450,32 +471,39 @@ class Wegenetz:
     dem besten Weg liegt. Einen Weg durch das wenige, was schon frei gesehen ist, fand die zufällige Suche oft minutenlang nicht.
     """
 
-    def __init__(self, leer, karte_, start, zufall=None):
-        """leer: Raum ohne Karte, nur mit Roboter und Fläche. start: Winkel, in denen der Arm steht, die Nummer steht in start."""
-        self.leer, self.karte, self.raum = leer, karte_, None
+    def __init__(self, leer, karte_, start, zufall=None, atem=lambda: None):
+        """leer: Raum ohne Karte, nur mit Roboter und Fläche. start: Winkel, in denen der Arm steht, die Nummer steht in start.
+
+        atem: wird beim Rechnen alle ein bis zwei Sekunden gerufen (platz.Suche)."""
+        self.leer, self.karte, self.raum, self.atem = leer, karte_, None, atem
         self.zufall = zufall or np.random.default_rng()
         self.q, self.kanten, self.lang, self.nummer = np.zeros((0, 6)), np.zeros((0, 2), int), np.zeros(0), {}
         punkte_ = len(leer.wenig) + sum(len(p) for p in leer.huelle.wenig.values())
         self.stellen = np.zeros((0, STUFEN * punkte_), np.int32)        # je Weg, wo er durch die Karte kommt (karte.Karte.stellen)
-        self.fehlt, self.genau = np.zeros(0), np.zeros(0, bool)         # je Weg die Punkte in Ungesehenem, und ob das genau stimmt
+        # Je Weg die Punkte in Ungesehenem, ob das genau stimmt, und ob er auch dicht belegt frei ist (fertig)
+        self.fehlt, self.genau, self.dicht = np.zeros(0), np.zeros(0, bool), np.zeros(0, bool)
         self.enden = np.zeros(0, bool)                                  # je Haltung: Kam sie von außen? Dort darf es enger sein
-        self._dazu(self._wuerfeln(), NACHBARN)
+        self.anbauten = 0
+        self._dazu(self._wuerfeln(KNOTEN), NACHBARN)
         self.start = int(self.dazu(start)[0])
         self.verdichten([self.start] * 2, 2 * STREUUNG)         # zwischen Körper und Fläche ist es eng
 
-    def _wuerfeln(self):
-        """Haltungen vor und über der Fläche, in denen er nirgends anstößt."""
+    def _wuerfeln(self, anzahl, am_ende=0.0):
+        """Haltungen vor und über der Fläche, in denen er nirgends anstößt. am_ende: so oft steht jedes Gelenk fast an einer Grenze."""
         arm, q = self.leer.arm, np.zeros((0, 6))
         for _ in range(20):
-            q4 = arm.lower[:4] + self.zufall.random((8 * KNOTEN, 4)) * (arm.upper[:4] - arm.lower[:4])
-            neu = mit_hand(arm, q4, self.leer.ding.neigung, FAHREN[4])
+            anteil = self.zufall.random((8 * anzahl, 4)) * (1 + 2 * am_ende) - am_ende
+            neu = mit_hand(arm, self._in_grenzen(arm.lower[:4] + anteil * (arm.upper[:4] - arm.lower[:4])), self.leer.ding.neigung, FAHREN[4])
             neu = neu[np.isfinite(neu).all(axis=1)]
             hand = arm.links(neu)[-1] @ arm.grasp
             neu = neu[(hand[:, 0, 3] > 0.0) & (np.abs(hand[:, 1, 3]) < 0.5)]
             q = np.vstack([q, neu[self.leer.frei(neu, nur_grob=True)]])
-            if len(q) >= KNOTEN:
+            if len(q) >= anzahl:
                 break
-        return q[:KNOTEN]
+        return q[:anzahl]
+
+    def _in_grenzen(self, q4):
+        return np.clip(q4, self.leer.arm.lower[:4] + VOR_ENDE, self.leer.arm.upper[:4] - VOR_ENDE)
 
     def dazu(self, *q):
         """Haltungen aufnehmen, in denen ein Weg beginnen oder enden soll. Gibt ihre Nummern zurück."""
@@ -494,7 +522,7 @@ class Wegenetz:
         self.kanten, self.stellen = np.vstack([self.kanten, neu]), np.concatenate([self.stellen, *stellen])
         self.lang = np.append(self.lang, np.abs(self.q[neu[:, 0], :4] - self.q[neu[:, 1], :4]).max(axis=1))
         self.nummer.update({(int(a), int(b)): vorher + i for i, (a, b) in enumerate(neu)})
-        self.genau = np.append(self.genau, np.zeros(len(neu), bool))
+        self.genau, self.dicht = (np.append(v, np.zeros(len(neu), bool)) for v in (self.genau, self.dicht))
         self.fehlt = np.append(self.fehlt, self._nachschlagen(self.stellen[vorher:]))
         return np.arange(ab, len(self.q))
 
@@ -505,17 +533,20 @@ class Wegenetz:
         q = mit_hand(r.arm, q4.reshape(-1, 4), r.ding.neigung, np.repeat(a[:, 4], STUFEN)).reshape(len(a), STUFEN, 6)
         geht = np.isfinite(q).all(axis=(1, 2))
         q[~geht] = 0.0
-        geht &= np.abs(q[:, -1, 4:] - b[:, 4:]).max(axis=1) < SPRUNG
+        geht &= (np.abs(q[:, -1, 4:] - b[:, 4:]).max(axis=1) < SPRUNG) & (np.abs(np.diff(q[..., 4:], axis=1)).max(axis=(1, 2)) < 2 * SPRUNG)
         glieder, hand = r._lagen(q.reshape(-1, 6))
         punkte = np.concatenate([_bewegt(hand, r.wenig), *(_bewegt(glieder[k - 1], p) for k, p in r.huelle.wenig.items())], axis=1)
-        luft = np.where(self.enden[paare].any(axis=1), BERUEHRT, r.genug)
-        geht &= r.abstand(punkte).reshape(len(a), -1).min(axis=1) >= luft
+        ecken = np.concatenate([_bewegt(glieder[k - 1], p) for k, p in r.huelle.ecken.items()], axis=1)
+        for dort, genug in ((punkte, r.genug), (ecken, LUFT_HUELLE)):
+            luft = np.where(self.enden[paare].any(axis=1), BERUEHRT, genug)
+            geht &= r.abstand(dort).reshape(len(a), -1).min(axis=1) >= luft
         return geht, self.karte.stellen(punkte.reshape(len(a), -1, 3)[geht]).astype(np.int32)
 
     def neues_bild(self, raum):
         """Die Karte weiß mehr. raum: derselbe wie leer, mit der Karte."""
         self.raum, self._belegt, self._zu = raum, self.karte.belegt_ringsum(karte.ZELLE), self.karte.gesperrt_ringsum(ueber_eck=True)
-        self.fehlt, self.genau = self._nachschlagen(self.stellen), np.zeros(len(self.kanten), bool)
+        self.fehlt, self.anbauten = self._nachschlagen(self.stellen), 0
+        self.genau, self.dicht = (np.zeros(len(self.kanten), bool) for _ in range(2))
 
     def _nachschlagen(self, stellen):
         if self.raum is None:
@@ -531,22 +562,27 @@ class Wegenetz:
                 and self.raum.frei(q, GENAUER, ungesehenes=False).all())
         self.fehlt[k] = self.raum.ungesehen(q) if geht else np.inf
 
-    def weg(self, von, ziele, kosten=0.0):
+    def weg(self, von, ziele, kosten=0.0, gesehen=False):
         """Der Weg zum besten dieser Ziele (Nummern): (das wievielte, Nummern unterwegs, Punkte in Ungesehenem). None: Es gibt keinen.
 
         Es zählt, durch wie viel Ungesehenes er führt, und was das Ziel selbst noch kostet. Er ist genau geprüft. Führt er durch
-        weniger als VIEL Ungesehenes, ist er auch der beste. Sonst muss die Kamera ohnehin erst hinsehen.
+        weniger als VIEL Ungesehenes, ist er auch der beste. Sonst muss die Kamera ohnehin erst hinsehen. gesehen: Er soll nirgends
+        durch Ungesehenes führen.
         """
         geprueft = 0
         while True:
-            offen = np.flatnonzero(np.isfinite(self.fehlt))
+            offen = np.flatnonzero(self.fehlt <= np.where(self.genau, 0, 3 * GROB) if gesehen else np.isfinite(self.fehlt))
             i, j = self.kanten[offen].T
             netz = csr_matrix((self.fehlt[offen] + UMWEG * self.lang[offen] + HALT, (i, j)), shape=(len(self.q),) * 2)
             weit, vorher = dijkstra(netz, directed=False, indices=von, return_predecessors=True)
             gesamt = weit[ziele] + kosten
             bestes = int(np.argmin(gesamt))
             if not np.isfinite(gesamt[bestes]):
-                return None
+                if self.anbauten == ANBAUTEN:
+                    return None
+                self.atem()
+                self._anbauen(netz, von, ziele, ueberall=not gesehen)
+                continue
             kette = [int(ziele[bestes])]
             while kette[-1] != von:
                 kette.append(int(vorher[kette[-1]]))
@@ -559,7 +595,7 @@ class Wegenetz:
             for k in offen:
                 self._pruefen(k)
             summe = self.fehlt[strecken].sum()
-            if not offen or VIEL < summe < np.inf:
+            if not offen or (VIEL < summe < np.inf and not gesehen):
                 return bestes, kette, int(summe)
 
     def trifft(self, q, mit_ding=True):
@@ -574,13 +610,31 @@ class Wegenetz:
         q = _dichter(np.vstack([suche.strecke(self.q[a], self.q[b]) for a, b in zip(kette, kette[1:])]), math.radians(1.0))
         return self.karte.ungesehen_um(np.concatenate([self.karte.stellen(p).ravel() for p in self.raum.oberflaeche(q)]))
 
+    def _anbauen(self, netz, von, ziele, ueberall):
+        """Zu keinem der Ziele führt ein Weg: Mehr Haltungen dort, wo beide Teile des Netzes sich am nächsten kommen, und manchmal überall.
+
+        Neben einer Wand kommt er vor der Fläche nur mit ganz gebeugtem J4 hoch. So eine Haltung würfelt man fast nie, deshalb stehen
+        von den neuen viele mit einem Gelenk an der Grenze (Fund der L2-Sitzung, 29.12.2026). ueberall=False: Bleibt er im schon
+        Gesehenen, träfe davon kaum eine.
+        """
+        self.anbauten += 1
+        if ueberall and self.anbauten % 4 == 1:
+            self._dazu(self._wuerfeln(KNOTEN // 3, AM_ENDE), NACHBARN)
+            return
+        teil = connected_components(netz, directed=False)[1]
+        hier, dort = np.flatnonzero(teil == teil[von]), np.flatnonzero(np.isin(teil, teil[ziele]))
+        weit, nah = cKDTree(self.q[hier, :4]).query(self.q[dort, :4], p=np.inf)
+        enge = np.argsort(weit, kind='stable')[:LUECKEN]
+        self.verdichten(np.stack([hier[nah[enge]], dort[enge]], axis=1), 2 * STREUUNG)
+
     def verdichten(self, kette, streuung=STREUUNG):
-        """Mehr Haltungen um diesen Weg herum: Oft geht es knapp daneben ganz durch gesehenen Raum."""
-        a = self.zufall.integers(0, len(kette) - 1, DICHTER)
-        von, nach = (self.q[np.asarray(kette)[a + k]] for k in (0, 1))
+        """Mehr Haltungen um diesen Weg herum: Oft geht es knapp daneben ganz durch gesehenen Raum. Oder um mehrere, (n, 2)."""
+        strecken = np.asarray(kette) if np.ndim(kette) == 2 else np.stack([kette[:-1], kette[1:]], axis=1)
+        a = self.zufall.integers(0, len(strecken), DICHTER)
+        von, nach = (self.q[strecken[a, k]] for k in (0, 1))
         q4 = von[:, :4] + self.zufall.random((DICHTER, 1)) * (nach[:, :4] - von[:, :4]) + self.zufall.normal(0.0, streuung, (DICHTER, 4))
         arm, raum = self.leer.arm, self.raum or self.leer
-        q = mit_hand(arm, np.clip(q4, arm.lower[:4], arm.upper[:4]), self.leer.ding.neigung, von[:, 4])
+        q = mit_hand(arm, self._in_grenzen(q4), self.leer.ding.neigung, von[:, 4])
         q = q[np.isfinite(q).all(axis=1)]
         raum.anpassen()
         q = q[raum.frei(q, nur_grob=True)] if len(q) else q
@@ -593,12 +647,31 @@ class Wegenetz:
         self.fehlt[k], self.genau[k] = np.inf, True
 
     def fertig(self, kette):
-        """Haltungen entlang dieser Nummern, abgekürzt und mit runden Ecken, zum Fahren (n, 6), oder None."""
-        suche, weg = Wegsuche(self.raum, self.zufall), [self.q[k] for k in kette]
+        """Haltungen entlang dieser Nummern, abgekürzt und mit runden Ecken, zum Fahren (n, 6), oder None.
+
+        Beim Suchen ist nur alle 3 Grad eine Haltung geprüft, dazwischen kann noch eine Ecke stecken. Dann steht das von jetzt an im
+        Netz, und der nächste Weg führt woanders entlang. Sonst käme immer wieder derselbe heraus, einmal minutenlang (30.12.2026).
+        """
+        suche, weg, gut = Wegsuche(self.raum, self.zufall), [self.q[k] for k in kette], True
         if not self.raum.anpassen(weg[0], weg[-1]):
+            self.sperren(*kette[-2:])
             return None
+        for a, b in zip(kette, kette[1:]):
+            k = self.nummer[min(a, b), max(a, b)]
+            if not self.dicht[k]:
+                q = suche.strecke(self.q[a], self.q[b])
+                frei = q is not None and self.raum.alle_frei(_dichter(q), fertig=True, ungesehenes=False)
+                self.fehlt[k] = self.raum.ungesehen(_dichter(q), daneben=False) if frei else np.inf
+                self.genau[k], self.dicht[k] = True, self.fehlt[k] == 0
+                gut &= bool(self.dicht[k])
+        if not gut:
+            return None
+        self.atem()
         kurz = suche._rund(suche._kuerzen(weg, time.monotonic() + KUERZEN_S))
-        return kurz if kurz is not None else suche._rund(weg)
+        fertig = kurz if kurz is not None else suche._rund(weg)
+        if fertig is None:
+            self.sperren(*kette[-2:])
+        return fertig
 
 
 def _dichter(q, schritt=math.radians(0.5)):

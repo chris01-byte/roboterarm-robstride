@@ -21,7 +21,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 30 Prüfungen, ohne ROS und ohne Hardware |
 | `test/test_karte.py`, `test/test_umsehen.py` | 84 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
-| `test/test_platz.py` | 12 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
+| `test/test_platz.py` | 13 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -92,7 +92,7 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 
 `platz.py` sucht einen freien Platz für das, was der Arm hält (`Looker.platz_suchen`, 29.12.2026). Es gilt dieselbe Regel und dieselbe Karte wie beim Umsehen. Anders ist nur, dass der Gegenstand der Kamera im Weg steht und senkrecht bleiben soll:
 
-1. **Blicke.** In Frage kommen nur Haltungen, in denen der Gegenstand senkrecht steht. Aus 60 000 gewürfelten wählt der Arm die, die an ihm vorbei am meisten von dem zeigt, was noch fehlt.
+1. **Blicke.** In Frage kommen nur Haltungen, in denen der Gegenstand senkrecht steht und nichts anstößt. Aus 60 000 gewürfelten, neben einer Wand aus bis zu 240 000, wählt der Arm die, die an ihm vorbei am meisten von dem zeigt, was noch fehlt, und zu der er durch schon gesehenen Raum kommt.
 2. **Stellen.** Bis zu zwölf vergleicht er: Wo fehlt am wenigsten? Eine Stelle ist gut, wenn dort Gegenstand und Hand Platz haben und die Platte selbst darunter zu sehen war. Neben einem runden Tisch ist auch alles frei.
 3. **Der Weg dorthin** kommt aus einem Netz senkrechter Haltungen ([Wegenetz](../roboterarm_planning/README.md#senkrecht-tragen)): der durch am wenigsten Ungesehenes. Was darauf fehlt, sieht er sich mit an.
 4. **Erst planen, dann fahren.** Bevor sich etwas über die Fläche bewegt, sind Absetzen und Zurückziehen der Hand geplant.
@@ -104,11 +104,11 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 
 | Greifer beim Greifen | Platz gefunden | Blicke im Mittel |
 | --- | --- | --- |
-| 20 Grad nach unten | 59 von 60 | 3,7 |
-| waagrecht | 19 von 20 | 4,8 |
-| 40 Grad nach unten | 14 von 20, über 0,87 m Höhe meist nicht | 3,2 |
+| 20 Grad nach unten | 59 von 60 | 3,8 |
+| waagrecht | 18 von 20 | 5,0 |
+| 40 Grad nach unten | 15 von 20, über 0,87 m Höhe meist nicht | 3,7 |
 
-Dabei kam kein Weg näher als 18 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel.
+Dabei kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel.
 
 ## Wie der Arm fährt
 

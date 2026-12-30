@@ -62,7 +62,8 @@ def am_tisch(world, neigung=0.0):
 def pruefen(world, scene, weg, neigung, start, ziel, luft=0.010):
     """Senkrecht, in kleinen Schritten, und nach der unabhängigen Prüfung mit so viel Luft."""
     assert np.degrees(aufrecht.kippt(world.arm, weg, neigung)).max() < 0.1
-    assert np.degrees(np.abs(np.diff(weg, axis=0))).max() < 5.0
+    assert np.degrees(np.abs(np.diff(weg, axis=0))).max() < 4.01
+    assert np.degrees(aufrecht.kippt(world.arm, (weg[1:] + weg[:-1]) / 2, neigung)).max() < 0.1, 'auch dazwischen'
     np.testing.assert_allclose((weg[0], weg[-1]), (start, ziel), atol=1e-9)
     assert np.all(weg >= world.arm.lower - 1e-6) and np.all(weg <= world.arm.upper + 1e-6)
     traegt = [('arm_grasp_point', 'dose', gehalten(neigung))]
@@ -215,10 +216,13 @@ def test_moveit_has_nothing_against_the_paths_found(schmal, huelle):
 
 @pytest.fixture(scope='module')
 def netz(schmal, huelle):
+    return netz_vor(schmal, vor(schmal, 0.42, 0.75), huelle, 0)
+
+
+def netz_vor(schmal, scene, huelle, saat):
     """Ein Wegenetz vor einem Tisch, den noch niemand gesehen hat, dazu eine Haltung über der Platte."""
-    scene = vor(schmal, 0.42, 0.75)
     k = karte.Karte(scene)
-    leer, rng = raum(schmal, scene, huelle, 0.35), np.random.default_rng(0)
+    leer, rng = raum(schmal, scene, huelle, 0.35), np.random.default_rng(saat)
     n = aufrecht.Wegenetz(leer, k, aufrecht.fahrhaltung(0.35), rng)
     arm = schmal.arm
     q = aufrecht.mit_hand(arm, arm.lower[:4] + rng.random((40000, 4)) * (arm.upper[:4] - arm.lower[:4]), 0.35, math.pi / 2)
@@ -241,11 +245,12 @@ def test_what_the_network_wants_to_see_is_enough(schmal, huelle, netz):
     neues_bild(n, scene, schmal, huelle)
     _, kette, fehlt = n.weg(n.start, [ziel])
     assert kette[0] == n.start and kette[-1] == ziel and fehlt > 1000
+    assert n.weg(n.start, [ziel], gesehen=True) is None, 'über der Platte sah noch niemand etwas'
     maske = n.ungesehen(kette)
     assert 1000 < maske.sum() < 0.1 * maske.size
     n.karte.zustand[ndimage.binary_dilation(maske, iterations=2)] = karte.FREI      # die Kamera sieht nie nur einzelne Zellen
     neues_bild(n, scene, schmal, huelle)
-    _, kette, fehlt = n.weg(n.start, [ziel])
+    _, kette, fehlt = n.weg(n.start, [ziel], gesehen=True)
     assert fehlt == 0
     weg = n.fertig(kette)
     pruefen(schmal, replace(scene, obstacles=scene.obstacles + (n.karte,)), weg, 0.35, n.q[n.start], n.q[ziel], luft=karte.ZELLE / 2 - 1e-6)
@@ -270,3 +275,15 @@ def test_the_network_goes_around_what_was_seen(schmal, huelle, netz):
     assert n.weg(n.start, [ziel])[1][-2:] != kette[-2:]
     neues_bild(n, scene, schmal, huelle)
     assert n.weg(n.start, [ziel])[1][-2:] == kette[-2:]
+
+
+@pytest.mark.parametrize('saat', range(3))
+def test_beside_a_wall_the_network_finds_the_narrow_way(schmal, huelle, saat):
+    """Neben einer Wand kommt er vor der Fläche nur mit ganz gebeugtem J4 hoch (Fund der L2-Sitzung, 29.12.2026)."""
+    scene = flaeche.mit_seiten(vor(schmal, 0.42, 0.90), (-0.32, 0.80, -0.10))
+    n, scene, ziel = netz_vor(schmal, scene, huelle, saat)
+    n.karte.zustand[:] = karte.FREI
+    neues_bild(n, scene, schmal, huelle)
+    bestes = n.weg(n.start, [ziel])
+    assert bestes is not None
+    pruefen(schmal, scene, n.fertig(bestes[1]), 0.35, n.q[n.start], n.q[ziel])

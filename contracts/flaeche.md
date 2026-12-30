@@ -10,9 +10,9 @@ Der Arm greift von jeder Abstellfläche: Tisch, Küchenzeile, Kommode, Schrankfa
 | --- | --- |
 | `header.frame_id` | `base_footprint`, derselbe Rahmen wie im [Körpermodell](koerpermodell.md): x vorn, y links, Ursprung am Boden unter der Mitte |
 | `header.stamp` | wann gemessen wurde |
-| `position` | ein Punkt der Vorderkante, z ist die Höhe der Oberseite über dem Boden |
+| `position` | ein Punkt der Vorderkante, am besten der, an dem sie am genauesten bekannt ist. Er darf neben der Mitte des Roboters liegen. z ist die Höhe der Oberseite über dem Boden |
 | `orientation` | x zeigt in die Fläche hinein. Drehung 0: Der Roboter steht gerade davor, positiv: die Fläche liegt nach links gedreht |
-| `covariance` | Varianzen von x, z und der Drehung um z. Ohne sie plant der Arm nicht |
+| `covariance` | Varianzen von x, z und der Drehung um z, x an diesem Punkt. Ohne sie plant der Arm nicht |
 
 Keine Nachricht heißt: keine brauchbare Kante. Der Arm hört nur zu, während er fragt.
 
@@ -29,7 +29,8 @@ Die Ecken sagen, bis wohin gemessen und frei ist. Der L2 des HomeMy misst höchs
 
 1. **Erst stehen, dann messen.** Der Roboter steht, bevor der Arm fragt. Es zählen fünf Messungen, die nach der Frage begannen, davon der Median.
 2. **Ohne gute Messung keine Bewegung.** Der Arm bleibt hängen und sagt den Grund: keine Messung, sie schwankt, unmögliche Höhe, zu schief, zu nah, zu ungenau.
-3. **Reserve.** Für die Planung rückt die Kante um die doppelte Ungenauigkeit zum Arm, mindestens 10 mm. Dazu kommen die 10 mm Luft jeder freien Fahrt.
+3. **Reserve.** Für die Planung rückt die Kante um die doppelte Ungenauigkeit zum Arm, mindestens 10 mm, höchstens 30. Dazu kommen die 10 mm Luft jeder freien Fahrt. Die Ungenauigkeit ist die des Abstands und dazu die der Drehung auf 35 cm.
+   Der L2 des HomeMy meldet seit dem 29.12.2026 den Punkt, an dem er die Kante am besten kennt. Nachgerechnet mit seinem Programm an 357 gewürfelten Tischen, Regalen und Schränken: 99 von 100 Kanten sind dem Arm genau genug, vorher 90. Wo der Gegenstand steht, lag die wahre Kante nie näher, als der Arm annahm. 35 cm neben der Schulter war es einmal, um 0,8 mm.
 4. **Was niemand gemessen hat, gilt als belegt.** Unter der Fläche ist bis zum Boden alles zu, ob Unterschrank, Schublade oder Stuhl, und ab 5 cm darunter auch die 8 cm vor der Kante. Nach hinten und zur Seite gilt sie als groß.
    Geschlossene Türen, Schubladen und Griffe dürfen bis 9 cm vor die gemeldete Kante ragen. Der Roboter muss sie nicht melden, der Arm sieht dort selbst nach, bevor er hindurchgreift (D2d). Unter der Fläche sind es 8 cm und der Zentimeter Luft, den er zu allem hält. Was weiter vorsteht, gehört in `flaeche/platz`: Der L2 des HomeMy lässt genau diese 9 cm aus. Wer eine der beiden Zahlen ändert, ändert auch die andere.
 5. **Die Handkamera prüft nach.** Sobald sie die Fläche zum ersten Mal sieht, meist beim ersten Blick, vergleicht der Arm die Höhe. Liegt sie mehr als 10 mm höher oder tiefer als gemessen, bleibt er stehen. Vorher greift er nie, und er bewegt sich nur vor der Kante und durch Raum, den er gesehen hat: Ein Fehler in der Höhe schadet also nicht.

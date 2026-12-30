@@ -27,7 +27,8 @@ Bahnplanung für den Arm: eine Prüfszene, Griffe für Gegenstände auf dem Tisc
 | `test/test_flaeche.py` | 40 Prüfungen der gemessenen Fläche, für beide Arme, ohne ROS. |
 | `test/test_flaeche_lesen.py` | 12 Prüfungen, wie der Arm nach ihr fragt. Braucht ROS, aber keine Simulation. |
 | `test/test_standplatz.py`, `test/test_erreichbar.py` | 33 Prüfungen des Standplatzes, ohne ROS. Eine rechnet Stichproben der Tabelle nach. |
-| `test/test_aufrecht.py` | 16 Prüfungen der senkrechten Wege, ohne ROS. |
+| `test/test_aufrecht.py` | 19 Prüfungen der senkrechten Wege, ohne ROS. |
+| `test/test_installiert.py` | Nimmt jedes Python-Paket alle seine Dateien mit, wenn es installiert wird? |
 | `test/test_gewicht.py` | 39 Prüfungen von Wiegen und Meldung, ohne ROS. Wie genau es am Arm mit Reibung wiegt, prüft `test_gewicht.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_planer.py` | Was in der Anfrage an MoveIt steht, wie der Arm sich nach dem Durchhang einstellt, und was der Wächter vor jeder Fahrt hört. Braucht die ROS-Nachrichten, aber kein laufendes MoveIt. |
 
@@ -102,7 +103,10 @@ Auf freien Fahrten dreht MoveIt alle sechs Gelenke gleichmäßig. Eine Tasse kip
 
 Danach rundet er die Ecken und gibt jedem Punkt seine Zeit, mit denselben Grenzen wie MoveIt. Geprüft wird unterwegs die genaue Oberfläche des Arms, die Hülle, mit der MoveIt plant, und ob der Gegenstand den eigenen Arm trifft. Wie jede Bahn geht der Weg danach noch durch die unabhängige Prüfung.
 
-**Über einer Fläche, die er erst kennenlernt,** reicht das nicht: Der schon gesehene Raum ist anfangs schmal, und die zufällige Suche fand darin oft minutenlang nichts. Dort gibt es ein **Wegenetz** (`Wegenetz`): 1500 Haltungen mit senkrechtem Gegenstand und die geraden Wege zwischen Nachbarn, einmal je Fläche in 4 s gerechnet. Nach jedem Bild schlägt der Arm darin nur noch nach, was versperrt ist und durch wie viel Ungesehenes ein Weg führt. Genau geprüft wird nur der beste. Er sagt auch, wohin die Kamera als Nächstes sehen muss.
+**Über einer Fläche, die er erst kennenlernt,** reicht das nicht: Der schon gesehene Raum ist anfangs schmal, und die zufällige Suche fand darin oft minutenlang nichts. Dort gibt es ein **Wegenetz** (`Wegenetz`): 1500 Haltungen mit senkrechtem Gegenstand und die geraden Wege zwischen Nachbarn, einmal je Fläche in 5 s gerechnet. Nach jedem Bild schlägt der Arm darin nur noch nach, was versperrt ist und durch wie viel Ungesehenes ein Weg führt. Genau geprüft wird nur der beste. Er sagt auch, wohin die Kamera als Nächstes sehen muss.
+
+- **Führt zu keinem Ziel ein Weg, baut er das Netz aus:** dort, wo seine Teile sich am nächsten kommen, und mit Haltungen, in denen ein Gelenk fast an seiner Grenze steht. Neben einer Wand kommt er vor der Fläche nur mit ganz gebeugtem J4 hoch, und so eine Haltung würfelt man fast nie. Mit 35 cm Platz neben der Schulter gab es danach in 32 von 32 Versuchen einen Weg, mit 30 cm in 14 von 16, vorher in keinem von 24 (Fund der L2-Sitzung, 29.12.2026).
+- **Ein Stück, an dem erst die genaue Prüfung scheitert, merkt es sich** bis zum nächsten Bild. Vorher legte der Arm manchmal minutenlang denselben Weg wieder vor (30.12.2026).
 
 Gerechnet an Flächen von 0,55 bis 0,92 m, 39 Griffe, der Roboter 68 und 60 cm vor der Kante: Alle 78 Wege in die Fahrhaltung gelingen, gefunden in höchstens 2,6 s, gefahren in 4 bis 10 s.
 

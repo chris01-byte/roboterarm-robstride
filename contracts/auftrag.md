@@ -17,7 +17,7 @@ Paket [`roboterarm_interfaces`](../src/roboterarm_interfaces), es braucht weder 
 | Feld im Auftrag | Bei | Inhalt |
 | --- | --- | --- |
 | `gegenstand` | `Holen` | Name für die Person, etwa „Dose“. Darf leer sein |
-| `form` | `Holen` | `dose`: rund, oben zu, auch eine Flasche. `becher`: rund, oben offen, auch Glas und Tasse. `schachtel`: eckig |
+| `form` | `Holen` | `dose`: rund, oben zu, auch eine Flasche, mit dünnem Hals aber noch nicht ([warum](../CURRENT_STATE.md)). `becher`: rund, oben offen, auch Glas und Tasse. `schachtel`: eckig |
 | `ort` | `Holen` | wo er steht, seine Mitte. `z` ist die Höhe der **Fläche**, wie bei `/table_approach` des HomeMY. Rahmen `base_footprint` oder einer, den TF kennt, umgerechnet beim Start des Auftrags |
 | `ungenau` | `Holen` | so weit liegt `ort` höchstens daneben, m. 0 heißt 5 cm |
 | `ort` | `Abstellen` | wohin, ebenso. Ohne `frame_id`: der beste freie Platz vor dem Arm |
@@ -107,6 +107,8 @@ Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `we
 | 0,95 m | 8 bis 11 cm |
 
 Auf 0,60 m sind es nur 5 cm, darunter geht es nicht.
+
+**Platz neben dem Roboter:** Außen neben der Schulter braucht der Arm zum Abstellen 40 cm, das sind beim HomeMY 66 cm neben seiner Mitte. Nach hinten genügen dann 10 cm. Hat der Roboter 30 cm weit hinter die Schulter gesehen, reichen 35 cm. Gerechnet am 30.12.2026 auf vollen Flächen neben einer Wand, ohne MoveIt: So fand er in 21 von 21 und in 24 von 25 Fällen einen Platz. Mit 35 cm und nur 10 cm nach hinten waren es 18 von 23, mit 30 cm fast keine: Den Weg über die Fläche gibt es dann oft noch, aber kaum eine Haltung, aus der die Handkamera am Gegenstand vorbei hinsehen kann. Der Arm meldet dann `kein_platz`.
 
 **Wie lange:** Ein Auftrag dauert Minuten. In der Simulation braucht Holen 2 bis 3 Minuten und Abstellen 2,5 bis 3,5, das meiste davon sieht sich der Arm um und rechnet. Wer wartet, setzt also keine kurze Frist, sondern verlässt sich auf `schritt` und `arm/auftrag`, das sich jede Sekunde meldet.
 

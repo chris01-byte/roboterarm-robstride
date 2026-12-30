@@ -69,11 +69,11 @@ class Versuch:
         return (lage, tiefe.render(leiser, lage, self.zu_sehen, rng=self.zufall, gripper=self.suche.blicke.bild), 3,
                 w.gripper_filter(w.arm.link6(self.q)))
 
-    def bleibt_im_gesehenen(self, weg, scene):
-        """Wie die Prüfung vor jeder Fahrt: Keine Haltung kommt einer ungesehenen Zelle näher als eine halbe."""
-        fuss = {('arm_base_link', b.name) for b in scene.obstacles}
-        nah = [d for *_, spot in along(self.world.geometry, scene, JOINTS, weg, 0.01, skip=fuss,
-                                       attached=[('arm_grasp_point', 'ding', self.haut)]) for (_, b), d in spot.items() if b == 'karte']
+    def bleibt_im_gesehenen(self, weg, scene, leer=False):
+        """Wie die Prüfung vor jeder Fahrt: Keine Haltung kommt einer ungesehenen Zelle näher als eine halbe. leer: Die Hand hält nichts."""
+        fuss, traegt = {('arm_base_link', b.name) for b in scene.obstacles}, () if leer else [('arm_grasp_point', 'ding', self.haut)]
+        nah = [d for *_, spot in along(self.world.geometry, scene, JOINTS, weg, 0.01, skip=fuss, attached=traegt)
+               for (_, b), d in spot.items() if b == 'karte']
         return min(nah, default=1.0) >= karte.ZELLE / 2 - 1e-6
 
 
@@ -134,7 +134,7 @@ def test_the_arm_only_goes_where_the_camera_saw_free_space(leer):
     p, scene = leer.platz, leer.wege[-1][1]
     assert leer.bleibt_im_gesehenen(p.weg, scene)
     vor = umsehen.erreichbar.HERAN + 1
-    assert leer.bleibt_im_gesehenen(p.stelle.haltungen[vor - 1:], scene) and leer.bleibt_im_gesehenen(p.stelle.haltungen[:vor], scene)
+    assert leer.bleibt_im_gesehenen(p.stelle.haltungen[vor - 1:], scene) and leer.bleibt_im_gesehenen(p.stelle.haltungen[:vor], scene, leer=True)
 
 
 def test_after_putting_down_the_empty_hand_finds_the_way_back(leer):
@@ -170,6 +170,16 @@ def test_between_other_things_it_touches_nothing(umsicht, huelle):
     for weg, traegt in (*((w, getragen) for w, _ in v.wege), (p.weg, getragen), (p.stelle.haltungen[vor - 1:], getragen), (p.stelle.haltungen[:vor], ())):
         assert check_path(v.world.geometry, wahr, JOINTS, weg, margin=0.005, attached=traegt) is None
     assert all(math.dist(p.stelle.ort, (d.x, d.y)) > RADIUS + d.radius + 0.005 for d in dinge if isinstance(d, tiefe.Cylinder))
+
+
+def test_beside_a_wall_it_finds_where_to_look_from_and_where_to_put_it(umsicht, huelle):
+    """40 cm neben der Schulter ist eine Wand, und weiter als 10 cm hinter ihr sah niemand nach (Fund der L2-Sitzung, 29.12.2026)."""
+    wand = tiefe.Box('wand', (0.1, -0.55, 0.0), (2.2, 0.30, 2.4))
+    v = Versuch(umsicht, huelle, flaeche.mit_seiten(flaeche_vor(umsicht.world, 0.85), (-0.40, 0.80, -0.10)), [wand])
+    assert v.platz.stelle is not None, v.platz.grund
+    wahr, getragen = replace(v.scene, obstacles=(umgebung.koerper(wand),)), [('arm_grasp_point', 'ding', v.haut)]
+    for weg in (*(w for w, _ in v.wege), v.platz.weg):
+        assert check_path(v.world.geometry, wahr, JOINTS, weg, margin=0.010, attached=getragen) is None
 
 
 def test_without_room_it_says_so(umsicht, huelle):
