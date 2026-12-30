@@ -1,0 +1,4 @@
+numpy
+scipy
+PyYAML
+pyorbbecsdk2==2.1.4
