@@ -17,7 +17,7 @@ Paket [`roboterarm_interfaces`](../src/roboterarm_interfaces), es braucht weder 
 | Feld im Auftrag | Bei | Inhalt |
 | --- | --- | --- |
 | `gegenstand` | `Holen` | Name für die Person, etwa „Dose“. Darf leer sein |
-| `form` | `Holen` | `dose`: rund, oben zu, auch eine Flasche, mit dünnem Hals aber noch nicht ([warum](../CURRENT_STATE.md)). `becher`: rund, oben offen, auch Glas und Tasse. `schachtel`: eckig |
+| `form` | `Holen` | `dose`: rund, oben zu, auch eine Flasche. `becher`: rund, oben offen, auch Glas und Tasse. `schachtel`: eckig |
 | `ort` | `Holen` | wo er steht, seine Mitte. `z` ist die Höhe der **Fläche**, wie bei `/table_approach` des HomeMY. Rahmen `base_footprint` oder einer, den TF kennt, umgerechnet beim Start des Auftrags |
 | `ungenau` | `Holen` | so weit liegt `ort` höchstens daneben, m. 0 heißt 5 cm |
 | `ort` | `Abstellen` | wohin, ebenso. Ohne `frame_id`: der beste freie Platz vor dem Arm |

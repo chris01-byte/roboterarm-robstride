@@ -90,6 +90,32 @@ def test_with_noise_the_position_is_within_5_mm(world, seed):
     assert np.linalg.norm(r.center[:2] - [x, y]) < 0.005
 
 
+@pytest.mark.parametrize('seed', range(6))
+def test_a_bottle_is_measured_where_it_is_thick(world, seed):
+    """Oben ist sie so schmal wie ihr Verschluss. So weit öffnete der Arm sonst den Greifer, und die Finger träfen den Bauch."""
+    rng = np.random.default_rng(seed)
+    x, y = spot(world)
+    dick, hoch = rng.uniform(0.025, 0.0375), rng.uniform(0.17, 0.26)
+    flasche = tiefe.Bottle('ziel', x, y, world.scene.table_top_z, dick, hoch, rng.uniform(0.45, 0.6) * hoch, rng.uniform(0.012, 0.016))
+    cam = world.look_at([x, y, world.scene.table_top_z + 0.6 * hoch], rng.uniform(0.24, 0.32), rng.uniform(38, 60), rng.uniform(150, 210))
+    _, pts, link6 = world.view(cam, [flasche], rng)
+    r = messen.measure(pts, (x + 0.01, y - 0.01), 'dose', world.cfg, world.gripper_filter(link6), z_guess=world.scene.table_top_z)
+    assert r.ok, r.reason
+    assert r.width == pytest.approx(2 * dick, abs=0.005) and r.height == pytest.approx(hoch, abs=0.003)
+    assert math.dist(r.center[:2], (x, y)) < 0.003
+
+
+@pytest.mark.parametrize('side', [0, 60, 120, 180])
+def test_the_handle_of_a_cup_does_not_count(world, side):
+    x, y = spot(world)
+    cup, a = world.objects([('becher', 'ziel', x, y, 0.0)])[0], math.radians(side)
+    handle = [tiefe.Box('henkel', (x + r * math.cos(a), y + r * math.sin(a), cup.base + z), (lang, 0.010, hoch), a)
+              for r, z, lang, hoch in ((0.047, 0.075, 0.03, 0.01), (0.047, 0.025, 0.03, 0.01), (0.058, 0.05, 0.01, 0.06))]
+    _, pts, link6 = world.view(look(world, x, y), [cup] + handle, np.random.default_rng(side))
+    r = messen.measure(pts, (x, y), 'becher', world.cfg, world.gripper_filter(link6), z_guess=world.scene.table_top_z)
+    assert r.ok and r.width == pytest.approx(2 * cup.radius, abs=0.005) and math.dist(r.center[:2], (x, y)) < 0.003
+
+
 def test_two_similar_candidates_mean_doubt(world):
     x, y = spot(world)
     bodies = world.objects([('dose', 'a', x, y - 0.045, 0.0), ('dose', 'b', x, y + 0.045, 0.0)])

@@ -19,8 +19,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 30 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 84 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_nachmessen.py` | 40 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 85 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_platz.py` | 13 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
@@ -35,6 +35,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 6. Die Oberseite vermessen. Sie ist von oben ganz zu sehen, die Seiten nur von einer Seite. Damit nahe Teile nicht mehr zählen als ferne, kommt sie erst auf ein gleichmäßiges 2-mm-Raster.
    - Dose: Mitte und Fläche des Deckels.
    - Becher: Kreis durch den Rand.
+   - Ist etwas Rundes darunter dicker, zählt seine dickste Stelle, gemessen an der Seite, die die Kamera sieht. Eine Flasche ist oben so schmal wie ihr Verschluss: Der Arm hielt sie für 30 statt 68 mm dick und hätte den Greifer viel zu wenig geöffnet (Frage des Besitzers, 29.12.2026). An 350 gewürfelten Blicken auf Flaschen liegt die Breite jetzt höchstens 4 mm daneben. Zwischen anderen Dingen griff er vorher keine von 10, denn ihren Bauch hielt er für etwas Fremdes, jetzt 17 von 23. Bei Dosen derselben Größe sind es 9 von 12 (gerechnet ohne MoveIt). Der Henkel einer Tasse zählt nicht mit.
    - Schachtel: kleinstes Rechteck um den Deckel, daraus Breite, Länge und Drehung.
 7. Die Höhe ist der Abstand der Oberseite vom Tisch.
 8. Das Ganze für drei Bilder, die nach dem Halt aufgenommen sind. Ergebnis ist der Median von Lage, Maßen und Tischhöhe.
@@ -151,7 +152,7 @@ Der ganze Ablauf mit Arm, Bahnplanung und Griff steht in `roboterarm_bringup`, s
 
 ## Grenzen
 
-- Nur drei Formen: Dose, Becher, Schachtel. Andere Gegenstände brauchen eigene Regeln für die Oberseite.
+- Nur vier Formen: Dose, Flasche, Becher, Schachtel. Andere Gegenstände brauchen eigene Regeln für die Oberseite.
 - Gegenstände, die sich berühren, sind eine Gruppe. Dann gibt es keine Messung oder eine falsche Breite.
 - Glänzende, durchsichtige und schwarze Gegenstände geben in der echten Kamera Löcher. Das bilden die künstlichen Bilder nicht ab.
 - Ob ein Bild nach dem Halt aufgenommen ist, sagt sein Zeitstempel. Der Kameratreiber (A8) muss dafür die Aufnahmezeit in der Uhr des Rechners stempeln. Mit einem Stempel in Gerätezeit gibt es keine Messung. Vorher zählte die Ankunft: Auf einem langsamen Rechner stammte das erste Bild manchmal noch aus der Fahrt, die Tischhöhe lag bis zu 21 cm daneben, und 4 von 20 Griffen ließen sich nicht planen (23.12.2026).

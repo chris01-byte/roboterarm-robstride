@@ -162,6 +162,14 @@ def test_foreign_things_are_seen_and_kept_clear_of(welt):
     assert drin.sum() > 1000 and fund.karte.gesperrt().ravel()[drin].all()
 
 
+def test_a_bottle_is_gripped_like_a_can(welt):
+    """Ihr Bauch steht weit über den schmalen Verschluss hinaus. Hielte der Arm ihn für etwas Fremdes, griffe er sie nie."""
+    scene, ort = vor(welt, 0.75)
+    fund, _ = umsehen_mit(welt, scene, ort, [tiefe.Bottle('ziel', *ort, scene.table_top_z, 0.033, 0.21, 0.12, 0.014)])
+    assert fund.plan, fund.grund
+    assert fund.messung.width == pytest.approx(0.066, abs=0.005) and math.dist(fund.messung.center[:2], ort) < 0.003
+
+
 @pytest.mark.parametrize('hoehe, tief, zufall', [(0.62, 0.12, 1), (0.90, 0.10, 4), (1.02, 0.10, 2)])
 def test_he_reaches_into_a_cupboard_like_onto_a_table(welt, hoehe, tief, zufall):
     """Darüber, daneben und dahinter ist alles zu, und im Fach steht noch mehr. Dafür gibt es keine eigene Regel."""

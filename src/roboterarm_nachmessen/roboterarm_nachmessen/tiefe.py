@@ -82,6 +82,30 @@ class Cup:
     bottom: float
 
 
+@dataclass(frozen=True)
+class Bottle:
+    """Upright closed bottle: the body up to body m, above it 5 cm of shoulder, then the neck with its cap."""
+    name: str
+    x: float
+    y: float
+    base: float
+    radius: float
+    height: float
+    body: float
+    neck: float                     # radius
+    SHOULDER = 0.05, 10             # m, and so many steps
+
+    def parts(self):
+        """The same as upright cylinders."""
+        high, steps = self.SHOULDER
+        out = [Cylinder(self.name, self.x, self.y, self.base, self.radius, self.body)]
+        for i in range(steps):
+            r = self.neck + (self.radius - self.neck) * math.cos((i + 1) / steps * math.pi / 2)
+            out.append(Cylinder(self.name, self.x, self.y, self.base + self.body + high * i / steps, r, high / steps))
+        low = self.body + high
+        return out + [Cylinder(self.name, self.x, self.y, self.base + low, self.neck, self.height - low)]
+
+
 def make_object(kind, spec, name, x, y, table_z, yaw=0.0):
     if spec['form'] == 'zylinder':
         return Cylinder(name, x, y, table_z, spec['durchmesser'] / 2, spec['hoehe'])
@@ -134,6 +158,8 @@ def _disc(o, d, x, y, z0, r_out, r_in=0.0):
 def hits(o, d, body):
     if isinstance(body, Box):
         return _box_hits(o, d, body)
+    if isinstance(body, Bottle):
+        return np.minimum.reduce([hits(o, d, part) for part in body.parts()])
     if isinstance(body, Cylinder):
         top = body.base + body.height
         return np.minimum(_cylinder_side(o, d, body.x, body.y, body.radius, body.base, top),

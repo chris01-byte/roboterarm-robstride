@@ -10,6 +10,7 @@ hand in section C, by the OAK in section D, to 5 cm) and measures it there:
 5. take the group at the reported spot; a second group of similar size
    means doubt, and doubt means no measurement
 6. the top face gives position, size and turn; the table gives the height
+7. a round object that is thicker below its top, a bottle, is measured there
 
 The top face is used because a camera looking down sees it whole, while the
 sides are only seen from one side.
@@ -28,6 +29,9 @@ THIN = 0.75                     # share of the points within 8 mm of a table tha
 UPRIGHT, PLACE, BESIDE = 0.6, 0.01, (0.012, 0.05)
 SMALL_REST = 0.17               # m: Of a table seen less wide than that, the tilt is not to be trusted, see _layer
 LEVEL = math.cos(math.radians(4.0))     # tables stand level, and the calibrated camera adds less than a degree
+# m: The side of a round object is looked at in slices of this height. Each needs so many points, and they have to lie at one distance from
+# the axis to so much. By so much it has to be thicker than the top to count.
+SLICE, SIDE_POINTS, SAME, THICKER = 0.010, 40, 0.003, 0.004
 
 
 @dataclass
@@ -211,6 +215,10 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         yaw = 0.0
     else:
         center, width, length, yaw = _rectangle(cells, cell)
+    if kind != 'schachtel':
+        side = _side_radius(obj, oh, center)
+        if side > radius + THICKER:
+            width = length = 2 * side
     here = table_at(np.asarray(center[:2]))
     return Measurement(True, '', np.array([center[0], center[1], here]), float(top), float(width), float(length),
                        float(yaw), here, len(obj), {'deckel': len(band), 'gesehen': obj[:, :2].mean(axis=0)})
@@ -242,6 +250,21 @@ def _circle(cells, cell):
     center = cells.mean(axis=0)
     radius = float(np.sqrt(len(cells) * cell * cell / np.pi)) - cell / 2
     return center, radius
+
+
+def _side_radius(points, heights, center):
+    """Radius of a round object around center where it is thickest, from the side that the camera sees. 0: too little of it.
+
+    The top of a bottle is its cap. Measured there it was 30 mm wide instead of 68, and the arm would have opened its gripper by
+    far too little (2026-12-29). In every slice counts the middle distance from the axis, so that the handle of a cup does not matter.
+    """
+    away, slice_, widest = np.linalg.norm(points[:, :2] - center, axis=1), (heights // SLICE).astype(int), 0.0
+    for k in range(1, slice_.max() + 1):
+        here = away[slice_ == k]
+        middle = float(np.median(here)) if len(here) >= SIDE_POINTS else 0.0
+        if middle > widest and np.median(np.abs(here - middle)) < SAME:
+            widest = middle
+    return widest
 
 
 def _ring(xy, cell):
