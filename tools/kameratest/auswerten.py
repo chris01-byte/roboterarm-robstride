@@ -113,7 +113,7 @@ def leerer_tisch(bilder, linse):
     z = daneben(mittel)
     werte.update(abstand_mm=1000 * tisch.abstand, neigung_grad=tisch.neigung, richtig=float(len(z) / fenster.sum()))
     immer = fenster & (bilder > 0).all(axis=0)
-    if len(z) and immer.sum() > 1000:
+    if len(bilder) > 1 and len(z) and immer.sum() > 1000:
         werte.update(rauschen_mm=1000 * float(np.median(bilder[:, immer].std(axis=0, ddof=1))),
                      uneben_mm=1000 * float(np.percentile(z, 68)), ein_bild_mm=1000 * float(np.percentile(daneben(bilder[0]), 68)))
     return tisch, werte

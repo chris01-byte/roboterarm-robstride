@@ -16,6 +16,7 @@ mkdir -p ~/kameratest-programm && curl -L https://github.com/chris01-byte/robote
 ```
 
 3. Es fragt einmal nach dem Passwort des Rechners, denn sonst gibt macOS die Kamera nicht frei. Dann sagt es jeden Schritt an.
+   Im Browser geht ein **Livebild** auf, mit einem Kreuz dort, wo die Dinge hinkommen. Darüber steht, ob die Kamera richtig steht und wohin ein Gegenstand noch muss. Nur dieser Rechner kommt an das Bild, und es wird nicht gespeichert.
 4. Am Ende liegen zwei Dateien in `~/kameratest`: der Bericht (`.json`) und die Tiefenbilder (`.npz`, unter 20 MB). Farbbilder speichert es keine. Beide gehören nicht ins Repo.
 
 ## Was es misst
@@ -48,6 +49,7 @@ Durchsichtige Gläser sind nicht dabei (Entscheidung des Besitzers vom 30.12.202
 | --- | --- |
 | `__main__.py` | Das Gespräch, Schritt für Schritt, und das Urteil |
 | `kamera.py` | Liest die Kamera über `pyorbbecsdk2` 2.1.4 von Orbbec (Apache 2.0, wird beim Start von PyPI geladen, nichts davon liegt hier). Es wechselt nur zwischen Voreinstellungen, die sie mitbringt, und stellt am Ende die alte wieder her. Die Firmware bleibt, und die Seriennummer steht in keinem Bericht |
+| `livebild.py` | Zeigt im Browser, was die Kamera sieht, solange die Person etwas einrichtet. Geht es nicht, läuft der Test ohne |
 | `auswerten.py` | Lage der Kamera aus dem Tisch, Messen, Rauschen, Lücken, Punkte in der Luft. Ohne Kamera |
 | `test/test_kameratest.py` | Prüfungen mit künstlichen Tiefenbildern, auch von glatten Flächen, einer nachgebildeten Person und einem nachgebildeten Programmpaket |
 

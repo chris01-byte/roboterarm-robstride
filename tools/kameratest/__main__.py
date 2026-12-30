@@ -21,6 +21,7 @@ import yaml  # noqa: E402
 import auswerten  # noqa: E402
 from dialog import Dialog, ablage, zeigen  # noqa: E402
 from kamera import FEIN, GROB, Gemini, KeineKamera  # noqa: E402
+from livebild import Livebild  # noqa: E402
 
 EINSTELLUNGEN = HIER.parents[1] / 'src' / 'roboterarm_nachmessen' / 'config' / 'nachmessen.yaml'
 BILDER = 12                     # so viele je Messung
@@ -49,13 +50,25 @@ def quadratisch(grenze, abstand):
 
 
 class Kameratest:
-    def __init__(self, dialog, kamera, sichern=lambda ergebnis: None, bilder=lambda name, tiefe: None):
-        self.dialog, self.kamera, self.sichern, self.bilder_sichern = dialog, kamera, sichern, bilder
+    def __init__(self, dialog, kamera, sichern=lambda ergebnis: None, bilder=lambda name, tiefe: None, livebild=None):
+        self.dialog, self.kamera, self.sichern, self.bilder_sichern, self.livebild = dialog, kamera, sichern, bilder, livebild
         self.cfg = yaml.safe_load(EINSTELLUNGEN.read_text(encoding='utf-8'))
         self.bericht, self.zeilen, self.modi, self.tisch = {'dinge': []}, [], {}, {}
 
     def zeile(self, name, text, urteil):
         self.zeilen.append((name, text, urteil))
+
+    def weiter(self, text, urteil):
+        """Wartet auf Enter und zeigt so lange das Livebild. urteil(linse, tiefe) -> (Text, passt es?) steht darüber."""
+        if self.livebild is None:
+            return self.dialog.weiter(text)
+        neu, self.livebild.urteil = self.livebild.server is None, urteil
+        with self.livebild:
+            if neu:
+                self.dialog.sagen(f'Im Browser geht jetzt das Livebild der Kamera auf. Wenn nicht, öffne dort diese Adresse: {self.livebild.adresse}')
+            self.dialog.weiter(text)
+        if self.livebild.fehler:
+            self.dialog.sagen(f'Das Livebild ging nicht ({self.livebild.fehler}). Der Test läuft auch ohne.')
 
     def aufnehmen(self):
         """Je Modus (Linse, Bilder, Takt). fein ist der, den der Arm nehmen soll, die anderen zeigen, ob einer besser wäre."""
@@ -98,7 +111,7 @@ class Kameratest:
                   'aufgeschlagene Zeitung oder ein Tuch mit Muster glatt dorthin, wo die Kamera hinsieht, und lass sie bis zum Ende liegen.',
                   'Das reicht noch nicht. Bitte mehr Licht machen, oder etwas mit noch mehr Muster hinlegen.']
         while True:
-            self.dialog.weiter('Bereit?')
+            self.weiter('Bereit?', self._stand)
             aus = self.aufnehmen()
             linse, bilder, takt = aus['fein']
             tisch, werte = auswerten.leerer_tisch(bilder, linse)
@@ -136,6 +149,30 @@ class Kameratest:
         self.zeile('Ebene', f'{ist[1]:.1f} mm uneben, erlaubt sind {eben:.1f}', 'gut' if ist[1] < eben and richtig >= GESEHEN else 'schlecht')
         self.sichern(self.bericht)
 
+    def _stand(self, linse, tiefe):
+        """Was beim Ausrichten über dem Livebild steht: (Text, passt es?)."""
+        tisch, werte = auswerten.leerer_tisch(tiefe[None], linse)
+        if werte.get('richtig', 0.0) < 0.5:
+            return 'Ich erkenne hier keine Tischfläche. Zeigt die Kamera auf den Tisch? Wenn ja: Licht an und im Terminal Enter drücken.', False
+        hinweis = self._steht_gut(tisch)
+        return hinweis or f'Passt: {zentimeter(tisch.lage[2, 3])} über dem Tisch, Blick {tisch.neigung:.0f} Grad nach unten.', not hinweis
+
+    def _platz(self, linse, tiefe):
+        """Dasselbe, während die Person etwas hinstellt."""
+        wo = auswerten.wo_steht_etwas(tiefe, linse, self.tisch['grob'])
+        if wo is None:
+            return 'Stell es dorthin, wo das Kreuz ist.', False
+        schieben = self._schieben(wo)
+        return schieben or 'Steht richtig. Hände weg, und im Terminal Enter drücken.', not schieben
+
+    @staticmethod
+    def _schieben(wo):
+        """'' oder wohin es muss. wo: (vor, links) in m von der Bildmitte aus."""
+        vor, links = wo
+        teile = [f'{abs(100 * v):.0f} cm {a if v > 0 else b}' for v, a, b in ((vor, 'zur Kamera hin', 'von der Kamera weg'),
+                                                                           (links, 'nach rechts', 'nach links')) if abs(v) > 0.03]
+        return 'Bitte verschieben, von der Kamera aus gesehen: ' + ' und '.join(teile) + '.' if teile else ''
+
     @staticmethod
     def _steht_gut(tisch):
         """'' oder was zu ändern ist."""
@@ -161,7 +198,7 @@ class Kameratest:
                 break
             self.dialog.sagen('Das ist zu hoch für diese Stellung der Kamera. Bitte etwas Niedrigeres nehmen.')
         for versuch in range(4):
-            self.dialog.weiter('Stell es allein dorthin, wo die Kamera hinsieht, und nimm die Hände weg.')
+            self.weiter('Stell es allein dorthin, wo die Kamera hinsieht, und nimm die Hände weg.', self._platz)
             aus = self.aufnehmen()
             m = self._messen(aus['fein'], 'fein', name)
             hinweis = '' if m.ok else self._hilfe(aus['fein'], m, versuch)
@@ -216,10 +253,7 @@ class Kameratest:
             return 'Da stehen zwei Dinge nebeneinander. Bitte nur eines stehen lassen.'
         if wo is None:
             return '' if versuch else 'Ich sehe nichts auf dem Tisch. Bitte prüfen, ob es im Blick der Kamera steht. Wenn ja, einfach noch einmal.'
-        vor, links = wo
-        teile = [f'{abs(100 * v):.0f} cm {a if v > 0 else b}' for v, a, b in ((vor, 'zur Kamera hin', 'von der Kamera weg'),
-                                                                           (links, 'nach rechts', 'nach links')) if abs(v) > 0.03]
-        return 'Bitte verschieben, von der Kamera aus gesehen: ' + ' und '.join(teile) + '.' if teile else ''
+        return self._schieben(wo)
 
     def massstab(self):
         """Misst sie alles zu groß oder zu klein? Die Höhen zusammen sind genauer als jede einzelne. Der dünne Rand eines Bechers zählt nicht."""
@@ -310,7 +344,7 @@ def main():
     kamera = test = gut = None
     try:
         kamera = Gemini()
-        test = Kameratest(dialog, kamera, speichern, bilder)
+        test = Kameratest(dialog, kamera, speichern, bilder, Livebild(kamera.vorschau))
         gut = test.lauf()
         kamera.schliessen()
     except KeineKamera as e:

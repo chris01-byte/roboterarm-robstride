@@ -2,7 +2,11 @@
 import importlib.util
 import json
 import math
+import struct
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +17,7 @@ ORDNER = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ORDNER)]
 import auswerten  # noqa: E402
 import kamera as echte  # noqa: E402
+import livebild  # noqa: E402
 from roboterarm_nachmessen import tiefe  # noqa: E402
 
 spec = importlib.util.spec_from_file_location('kameratest_main', ORDNER / '__main__.py')
@@ -31,6 +36,8 @@ def schneller(monkeypatch):
     monkeypatch.setattr(haupt, 'FEIN', FEIN)
     monkeypatch.setattr(haupt, 'GROB', GROB)
     monkeypatch.setattr(haupt, 'BILDER', 8)
+    monkeypatch.setattr(livebild, 'im_browser', lambda adresse: None)
+    monkeypatch.setattr(livebild, 'PORT', 0)
 
 
 def blick(abstand=0.46, neigung=50.0, seite=180.0, rollen=0.0):
@@ -88,6 +95,12 @@ class Attrappe:
             self.gemalt[groesse] = szene, [self._bild(groesse) for _ in range(4)]
         vier = self.gemalt[groesse][1]
         return vier[0][0], np.array([vier[k % 4][1] for k in range(anzahl)]), {'je_s': self.je_s, 'laengste_pause_ms': 40, 'verzug_ms': 45.0}
+
+    def vorschau(self):
+        while True:
+            linse, bilder, _ = Attrappe.bilder(self, GROB, 1)
+            time.sleep(0.01)
+            yield linse, bilder[0], ('image/bmp', b'BM')
 
     def strom(self, groesse):
         """Ein Buch kommt näher. Ab 4,5 cm misst sie nur noch Unsinn."""
@@ -384,6 +397,75 @@ def test_without_a_camera_nothing_is_saved(start):
     assert start(fehlt, p) == (1, None, None) and not any('.npz' in g for g in p.gesagt)
 
 
+# ---- das Livebild ---------------------------------------------------------------------------------------------------------
+
+
+def holen(adresse, **kopf):
+    with urllib.request.urlopen(urllib.request.Request(adresse, headers=kopf), timeout=5.0) as antwort:
+        return antwort.headers['Content-Type'], antwort.read()
+
+
+def warten(bis):
+    ende = time.time() + 10.0
+    while not bis() and time.time() < ende:
+        time.sleep(0.02)
+    assert bis()
+
+
+def test_the_live_picture_is_there_while_the_person_works_and_only_on_this_computer():
+    k = Attrappe()
+    live = livebild.Livebild(k.vorschau)
+    live.urteil = lambda linse, tiefe_: (f'{linse.breite} breit', True)
+    with live:
+        assert live.server.server_address[0] == '127.0.0.1' and live.adresse.startswith('http://127.0.0.1:')
+        warten(lambda: live.nummer > 2 and live.text)
+        art, seite = holen(live.adresse)
+        assert art.startswith('text/html') and 'Kreuz'.encode() in seite
+        stand = json.loads(holen(live.adresse + 'stand')[1])
+        assert stand['text'] == '424 breit' and stand['gut'] and stand['nummer'] > 2
+        assert holen(live.adresse + 'bild?7') == ('image/bmp', b'BM')
+        for pfad, kopf, fehler in (('bild', {'Host': 'boese.example'}, 403), ('gibtesnicht', {}, 404)):
+            with pytest.raises(urllib.error.HTTPError) as e:
+                holen(live.adresse + pfad, **kopf)
+            assert e.value.code == fehler
+    assert not live._faden.is_alive() and live.fehler is None
+    adresse, nummer = live.adresse, live.nummer
+    time.sleep(0.1)
+    assert live.nummer == nummer and 'Terminal' in json.loads(holen(adresse + 'stand')[1])['text']         # die Kamera ist frei, die Seite noch da
+    with live:
+        assert live.adresse == adresse
+
+
+def test_the_text_above_the_picture_helps_to_place_camera_and_object():
+    k = Attrappe()
+    t = haupt.Kameratest(Person(k, {}), k)
+    t.vorstellen()
+    assert t._stand(*k._bild(GROB)) == ('Passt: 35 cm über dem Tisch, Blick 50 Grad nach unten.', True)
+    assert 'zu steil' in t._stand(*Attrappe(blick(0.36, 80))._bild(GROB))[0]
+    assert 'keine Tischfläche' in t._stand(*Attrappe(glatt={'tisch'})._bild(GROB))[0]
+    t.leerer_tisch()
+    assert t._platz(*k._bild(GROB)) == ('Stell es dorthin, wo das Kreuz ist.', False)
+    k.dinge = [tiefe.Cylinder('ziel', 0.02, 0.12, 0.0, 0.033, 0.115)]
+    assert 'cm nach rechts' in t._platz(*k._bild(GROB))[0]
+    k.dinge = DOSE[1]
+    text, passt = t._platz(*k._bild(GROB))
+    assert passt and 'Steht richtig' in text
+
+
+def test_the_test_goes_on_without_a_live_picture():
+    k = Attrappe()
+
+    def kaputt():
+        raise OSError('kein Farbbild')
+        yield
+    p = Person(k, {'dose': DOSE})
+    live = livebild.Livebild(kaputt)
+    weiter = p.weiter
+    p.weiter = lambda text: (warten(lambda: live.fehler or not live.server), weiter(text))
+    t = haupt.Kameratest(p, k, livebild=live)
+    assert t.lauf() and any('Livebild ging nicht (kein Farbbild)' in g for g in p.gesagt) and any('http://127.0.0.1:' in g for g in p.gesagt)
+
+
 # ---- das Programmpaket der Kamera, nachgebildet ---------------------------------------------------------------------------
 
 
@@ -417,10 +499,35 @@ class Liste(list):
     get_name_by_index = list.__getitem__
 
 
+class Farbbild:
+    """Links rot, rechts grau, als YUYV oder als fertiges JPEG."""
+
+    def __init__(self, groesse, format_):
+        self.groesse, self.format = groesse, format_
+
+    def get_width(self):
+        return self.groesse[0]
+
+    def get_height(self):
+        return self.groesse[1]
+
+    def get_format(self):
+        return self.format
+
+    def get_data(self):
+        if self.format == 'MJPG':
+            return np.frombuffer(b'\xff\xd8JPEG', np.uint8)
+        b, h = self.groesse
+        bild = np.zeros((h, b, 2), np.uint8)
+        bild[:, :b // 2] = [[76, 85], [76, 255]] * (b // 4)
+        bild[:, b // 2:] = 128
+        return bild.reshape(-1)
+
+
 @pytest.fixture
 def paket(monkeypatch):
     """pyorbbecsdk mit einer Kamera, die immer 300 mm misst. Zählt, wie oft der Strom läuft."""
-    profile, zustand = [Profil((848, 530), 60), Profil((848, 530), 30), Profil((1280, 800), 30, 'RLE'), Profil((1280, 800), 15)], {'offen': 0, 'kameras': 1, 'jetzt': 'Default', 'nimmt': True}
+    tiefen, zustand = [Profil((848, 530), 60), Profil((848, 530), 30), Profil((1280, 800), 30, 'RLE'), Profil((1280, 800), 15)], {'offen': 0, 'kameras': 1, 'jetzt': 'Default', 'nimmt': True, 'farbe': 'YUYV'}
 
     class Bild:
         def __init__(self, groesse):
@@ -428,6 +535,15 @@ def paket(monkeypatch):
 
         def get_depth_frame(self):
             return self
+
+        def get_color_frame(self):
+            return Farbbild(self.groesse, zustand['farbe']) if zustand['farbe'] else None
+
+        def get_width(self):
+            return self.groesse[0]
+
+        def get_height(self):
+            return self.groesse[1]
 
         def get_data(self):
             return np.full(self.groesse[0] * self.groesse[1], 3000, np.uint16).tobytes()
@@ -443,11 +559,12 @@ def paket(monkeypatch):
             self.groesse = None
 
         def get_stream_profile_list(self, sensor):
+            profile = tiefen if sensor == 'd' else [Profil((848, 530), 15, zustand['farbe'])] if zustand['farbe'] else []
             return SimpleNamespace(get_count=lambda: len(profile), get_stream_profile_by_index=lambda k: profile[k])
 
         def start(self, einstellung):
             zustand['offen'] += 1
-            self.groesse = einstellung.profil.groesse
+            self.groesse = einstellung.profile[0].groesse
 
         def stop(self):
             zustand['offen'] -= 1
@@ -456,8 +573,11 @@ def paket(monkeypatch):
             return Bild(self.groesse) if zustand.get('sendet', True) else None
 
     class Einstellung:
+        def __init__(self):
+            self.profile = []
+
         def enable_stream(self, profil):
-            self.profil = profil
+            self.profile.append(profil)
     geraet = SimpleNamespace(
         get_device_info=lambda: SimpleNamespace(get_name=lambda: 'Orbbec Gemini 305', get_firmware_version=lambda: '1.0.70', get_connection_type=lambda: 'USB3.2',
                                                 get_vid=lambda: 0x2bc5, get_pid=lambda: 0x0840, get_serial_number=lambda: 'GEHEIM'),
@@ -468,7 +588,7 @@ def paket(monkeypatch):
     kontext = type('Context', (), {'set_logger_level': staticmethod(lambda stufe: None), 'query_devices': lambda self: SimpleNamespace(
         get_count=lambda: zustand['kameras'], get_device_by_index=lambda k: geraet)})
     ob = SimpleNamespace(Context=kontext, Pipeline=Leitung, Config=Einstellung, OBError=type('OBError', (Exception,), {}),
-                         OBLogLevel=SimpleNamespace(ERROR=3), OBFormat=SimpleNamespace(Y16='Y16'),
+                         OBLogLevel=SimpleNamespace(ERROR=3), OBFormat=SimpleNamespace(Y16='Y16', YUYV='YUYV', MJPG='MJPG'),
                          OBSensorType=SimpleNamespace(DEPTH_SENSOR='d', COLOR_SENSOR='c'),
                          OBPropertyID=SimpleNamespace(OB_PROP_CURRENT_DISP_SEARCH_RANGE_MODE_INT=9))
     monkeypatch.setitem(sys.modules, 'pyorbbecsdk', ob)
@@ -486,6 +606,23 @@ def test_images_come_in_metres_and_the_stream_ends(paket):
     assert paket['offen'] == 1
     strom.close()
     assert paket['offen'] == 0
+
+
+@pytest.mark.parametrize('farbe, art', [('YUYV', 'image/bmp'), ('MJPG', 'image/jpeg'), ('', None)])
+def test_the_preview_shows_colour_and_depth(paket, farbe, art):
+    paket['farbe'] = farbe
+    vorschau = echte.Gemini().vorschau()
+    linse, tiefe_, bild = next(vorschau)
+    assert (linse.breite, linse.hoehe) == echte.GROB and tiefe_.shape == (530, 848) and np.allclose(tiefe_, 0.3) and paket['offen'] == 1
+    vorschau.close()
+    assert paket['offen'] == 0 and (bild is None) == (art is None)
+    if art == 'image/bmp':
+        kopf, breite, hoehe = bild[1][:2], *struct.unpack('<ii', bild[1][18:26])
+        punkte = np.frombuffer(bild[1][54:], np.uint8).reshape(530, 848, 3)
+        assert (bild[0], kopf, breite, hoehe, len(bild[1])) == (art, b'BM', 848, 530, struct.unpack('<I', bild[1][2:6])[0])
+        assert np.abs(punkte[100, 100].astype(int) - [0, 0, 254]).max() < 3 and punkte[100, 700].tolist() == [128, 128, 128]     # blau, grün, rot
+    elif art:
+        assert bild == (art, b'\xff\xd8JPEG')
 
 
 def test_it_never_tells_the_serial_number(paket):

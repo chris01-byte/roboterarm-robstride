@@ -9,6 +9,7 @@ import time
 import numpy as np
 
 from auswerten import Linse
+from livebild import bmp
 
 FEIN, GROB = (1280, 800), (848, 530)    # Bildpunkte. Der Hersteller nimmt GROB als Voreinstellung
 EINSCHWINGEN = 20                       # so viele Bilder am Anfang zählen nicht, die Belichtung stellt sich noch ein
@@ -99,12 +100,12 @@ class Gemini:
         except self.ob.OBError:
             return None                                         # nicht jede Firmware kennt die Frage
 
-    def _profil(self, leitung, sensor, groesse, formate):
-        """Das Bildformat dieser Größe mit höchstens 30 Bildern je Sekunde, oder None."""
+    def _profil(self, leitung, sensor, groesse, formate, hoechstens=30):
+        """Das Bildformat dieser Größe mit den meisten Bildern je Sekunde, aber nicht mehr als hoechstens, oder None."""
         liste, beste = leitung.get_stream_profile_list(sensor), None
         for k in range(liste.get_count()):
             p = liste.get_stream_profile_by_index(k).as_video_stream_profile()
-            passt = (p.get_width(), p.get_height()) == groesse and p.get_fps() <= 30 and (not formate or p.get_format() in formate)
+            passt = (p.get_width(), p.get_height()) == groesse and p.get_fps() <= hoechstens and (not formate or p.get_format() in formate)
             if passt and (beste is None or p.get_fps() > beste.get_fps()):
                 beste = p
         return beste
@@ -132,25 +133,71 @@ class Gemini:
         i, einstellung = p.get_intrinsic(), ob.Config()
         linse = Linse(p.get_width(), p.get_height(), float(i.fx), float(i.fy), float(i.cx), float(i.cy))
         einstellung.enable_stream(p)
+        saetze = self._saetze(leitung, einstellung, lambda satz: satz.get_depth_frame() is not None)
+        try:
+            for n, satz in enumerate(saetze):
+                if n >= EINSCHWINGEN:
+                    bild = satz.get_depth_frame()
+                    yield linse, self._tiefe(bild), (time.monotonic(), time.time() - bild.get_global_timestamp_us() / 1e6)
+        finally:
+            saetze.close()
+
+    def vorschau(self):
+        """Zum Ausrichten, Bild für Bild: (Linse, Tiefenbild in m oder None, Farbbild (Art, Bytes) oder None)."""
+        ob, leitung, einstellung = self.ob, self.ob.Pipeline(self.geraet), self.ob.Config()
+
+        def profil(sensor, art):                                # 15 Bilder je Sekunde genügen, und zwei Ströme passen dann auch durch USB 2
+            return self._profil(leitung, sensor, GROB, (art,), 15) or self._profil(leitung, sensor, GROB, (art,))
+        p = profil(ob.OBSensorType.DEPTH_SENSOR, ob.OBFormat.Y16)
+        if p is None:
+            raise KeineKamera('Die Kamera bietet kein Tiefenbild zum Ausrichten an.')
+        i = p.get_intrinsic()
+        linse = Linse(p.get_width(), p.get_height(), float(i.fx), float(i.fy), float(i.cx), float(i.cy))
+        einstellung.enable_stream(p)
+        for art in (ob.OBFormat.YUYV, ob.OBFormat.MJPG):
+            farbe = profil(ob.OBSensorType.COLOR_SENSOR, art)
+            if farbe is not None:
+                einstellung.enable_stream(farbe)
+                break
+        saetze = self._saetze(leitung, einstellung, lambda satz: True)
+        try:
+            for satz in saetze:
+                tiefe, farbe = satz.get_depth_frame(), satz.get_color_frame()
+                yield linse, None if tiefe is None else self._tiefe(tiefe), None if farbe is None else self._farbe(farbe)
+        finally:
+            saetze.close()
+
+    def _saetze(self, leitung, einstellung, brauchbar):
+        """Startet die Kamera und liefert, was kommt. Kommt FRIST_S lang nichts Brauchbares, ist Schluss."""
         leitung.start(einstellung)
         try:
-            n, zuletzt = 0, time.monotonic()
+            zuletzt = time.monotonic()
             while True:
                 satz = leitung.wait_for_frames(1000)
-                bild = satz.get_depth_frame() if satz is not None else None
-                if bild is None:
-                    if time.monotonic() - zuletzt > FRIST_S:
-                        raise KeineKamera('Von der Kamera kommen keine Bilder. Bitte das Kabel neu stecken, am besten direkt am '
-                                          'Rechner, und noch einmal starten.')
-                    continue
-                n, zuletzt = n + 1, time.monotonic()
-                if n <= EINSCHWINGEN:
-                    continue
-                roh = np.frombuffer(bild.get_data(), np.uint16).reshape(linse.hoehe, linse.breite)
-                yield (linse, (roh * (bild.get_depth_scale() / 1000.0)).astype(np.float32),
-                       (zuletzt, time.time() - bild.get_global_timestamp_us() / 1e6))
+                if satz is not None and brauchbar(satz):
+                    zuletzt = time.monotonic()
+                    yield satz
+                elif time.monotonic() - zuletzt > FRIST_S:
+                    raise KeineKamera('Von der Kamera kommen keine Bilder. Bitte das Kabel neu stecken, am besten direkt am Rechner, und noch '
+                                      'einmal starten.')
         finally:
             leitung.stop()
+
+    @staticmethod
+    def _tiefe(bild):
+        """In m, 0 heißt: nichts gemessen."""
+        roh = np.frombuffer(bild.get_data(), np.uint16).reshape(bild.get_height(), bild.get_width())
+        return (roh * (bild.get_depth_scale() / 1000.0)).astype(np.float32)
+
+    def _farbe(self, bild):
+        """(Art, Bytes) für den Browser."""
+        roh = np.frombuffer(bild.get_data(), np.uint8)
+        if bild.get_format() == self.ob.OBFormat.MJPG:
+            return 'image/jpeg', roh.tobytes()
+        yuyv = roh.reshape(bild.get_height(), bild.get_width(), 2).astype(np.float32)
+        y, u, v = yuyv[..., 0], np.repeat(yuyv[:, 0::2, 1], 2, axis=1) - 128.0, np.repeat(yuyv[:, 1::2, 1], 2, axis=1) - 128.0
+        bgr = np.stack([y + 1.772 * u, y - 0.344 * u - 0.714 * v, y + 1.402 * v], axis=-1)
+        return 'image/bmp', bmp(np.clip(bgr, 0, 255).astype(np.uint8))
 
     def bilder(self, groesse, anzahl):
         """(Linse, Tiefenbilder (anzahl, h, w) in m, wie gleichmäßig sie kamen)."""
