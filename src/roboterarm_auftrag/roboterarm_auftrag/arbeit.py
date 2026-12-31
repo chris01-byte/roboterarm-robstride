@@ -15,7 +15,6 @@ import numpy as np
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from rclpy.time import Time
 from roboterarm_nachmessen.ablauf import ABSTAND, Steckengeblieben
 from roboterarm_nachmessen.platz import UMKREIS
 from roboterarm_planning import aufrecht, flaeche, gewicht, griff, griffablauf, griffmeldung, karte, szene
@@ -28,6 +27,7 @@ from std_msgs.msg import String
 from . import ausgang, greifer
 from .ausgang import ABSTELLEN, HALTUNG, HOLEN, STEHEN, UEBERALL, ZURUECK, Ausgang
 from .gedaechtnis import Gedaechtnis
+from .stelle import Umrechner, Unbekannt
 
 FORMEN = 'dose', 'becher', 'schachtel'
 KRAFT = 20.0                    # N je Finger
@@ -114,7 +114,7 @@ class Arbeit:
         self._abgleich = False                                  # nach einem Abbruch: MoveIt weiß vielleicht noch etwas Falsches
         self._griff = self._halten = self._ziel = None          # der letzte Griff, wohin er zum Stillhalten hebt, und was dort steht
         self._danach = None                                     # wie er absetzt, siehe _absetzen_planen
-        self._tf = None
+        self._umrechner = Umrechner(self.node)
 
     def vorbereiten(self):
         """Was beim ersten Auftrag sonst einige Sekunden kostet."""
@@ -292,25 +292,10 @@ class Arbeit:
 
     def im_roboter(self, punkt):
         """Ein Punkt aus einem Auftrag (PointStamped) im Rahmen base_footprint: (x, y, z)."""
-        rahmen, p = punkt.header.frame_id, np.array([punkt.point.x, punkt.point.y, punkt.point.z])
-        if not np.isfinite(p).all():
-            raise Ende(ausgang.UNGUELTIG)
-        if rahmen == flaeche.RAHMEN:
-            return tuple(p)
-        if self._tf is None:
-            from tf2_ros import Buffer, TransformListener
-            puffer = Buffer()
-            self._tf = puffer, TransformListener(puffer, self.node)
-        ende = self._jetzt() + 3.0
-        while rahmen and not self._tf[0].can_transform(flaeche.RAHMEN, rahmen, Time()) and self._jetzt() < ende:
-            self._warten(0.05)
         try:
-            t = self._tf[0].lookup_transform(flaeche.RAHMEN, rahmen, Time()).transform
-        except Exception as grund:                              # noqa: BLE001  tf2 hat dafür ein halbes Dutzend Arten
-            raise Ende(ausgang.UNGUELTIG, f'Der Arm weiß nicht, wo der Rahmen „{rahmen}“ liegt.') from grund
-        q = t.rotation
-        dreh = aufrecht_drehung(q.x, q.y, q.z, q.w)
-        return tuple(dreh @ p + [t.translation.x, t.translation.y, t.translation.z])
+            return self._umrechner.im_roboter(punkt, self._warten)
+        except Unbekannt as grund:
+            raise Ende(ausgang.UNGUELTIG, str(grund)) from grund
 
     # ---- Haltungen ---------------------------------------------------------------------------------------------------
 
@@ -682,12 +667,3 @@ class Arbeit:
         except Ende as grund:                                   # abgestellt ist er trotzdem
             self.log.warning(f'nach dem Abstellen: {grund}')
         return Ende(ausgang.ABGESTELLT, text=ausgang.satz(ausgang.ABGESTELLT, g.name), ort=ort)
-
-
-def aufrecht_drehung(x, y, z, w):
-    """Drehmatrix aus einem Quaternion."""
-    n = math.sqrt(x * x + y * y + z * z + w * w) or 1.0
-    x, y, z, w = x / n, y / n, z / n, w / n
-    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])

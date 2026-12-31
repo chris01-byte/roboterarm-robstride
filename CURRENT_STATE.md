@@ -1,6 +1,6 @@
 # Aktueller Stand
 
-Stand: 29.12.2026
+Stand: 31.12.2026
 
 ## Phase
 
