@@ -420,6 +420,12 @@ class Looker:
                                                            skip=self.skip, attached=attached).items())
         return not any(distance < (karte.ZELLE / 2 if body == karte.Karte.name else margin) for (_, body), distance in near)
 
+    def touches(self, result, extra=(), skip=(), attached=()):
+        """What the arm would touch on this path, or '': The check of run(). Whoever plans a path for later asks here before setting out."""
+        hit = check_path(self.world.geometry, self.world.scene, JOINTS, result.positions, extra=extra, skip=self.skip | set(skip),
+                         attached=attached)
+        return '' if hit is None else f'Bahn träfe {hit[2]} mit {hit[1]}'
+
     def run(self, result, extra=(), skip=(), attached=()):
         """Check a planned path on its own and drive exactly it. attached: what the arm carries, see check_path.
 
@@ -430,10 +436,9 @@ class Looker:
         beside = np.abs(np.subtract(self.planer.start(self.joints), result.positions[0])).max()
         if not beside <= SAME_POINT:                    # also if the arm reports no angles (NaN)
             return False, f'der Arm steht {np.degrees(beside):.1f}° neben dem Anfang dieser Bahn'
-        hit = check_path(self.world.geometry, self.world.scene, JOINTS, result.positions, extra=extra,
-                         skip=self.skip | set(skip), attached=attached)
-        if hit is not None:
-            return False, f'Bahn träfe {hit[2]} mit {hit[1]}'
+        hit = self.touches(result, extra, skip, attached)
+        if hit:
+            return False, hit
         done = self._execute(result)
         self.last = result if done else None
         return done, f'{result.pipeline.split("_")[0]}, {result.duration:.1f} s'

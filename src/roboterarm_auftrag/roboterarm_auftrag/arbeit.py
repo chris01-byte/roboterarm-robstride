@@ -640,24 +640,31 @@ class Arbeit:
         if teile is None:
             self.log.info(f'absetzen: {text}')
             return False
-        self._danach = griff_, steht, *teile
+        # Genau so prüft er gleich beim Fahren. Ginge es dort nicht, bliebe er mit dem Gegenstand über dem Platz stehen.
+        pruefen = dict(skip={('ziel_gehalten', 'tisch')}, attached=g.traegt), dict(extra=[steht], skip={('arm_link6', 'ziel')})
+        for bahn, wie in zip(teile, pruefen):
+            text = self.looker.touches(bahn, **wie)
+            if text:
+                self.log.info(f'absetzen: {text}')
+                return False
+        self._danach = griff_, steht, *zip(teile, pruefen)
         return True
 
     def _absetzen(self, platz):
-        looker, g, (griff_, steht, hinunter, zurueck) = self.looker, self.gehalten, self._danach
+        looker, g, (griff_, steht, (hinunter, voll), (zurueck, leer)) = self.looker, self.gehalten, self._danach
         looker.spin(1.0)
         self._nachstellen(platz.stelle.darueber, looker.stand().winkel)     # genau darüber, auch mit Last
         looker.spin(0.5)
         self.schritt('absetzen', 'Der Arm stellt den Gegenstand ab.')
         if not looker.arbeitet():
             raise Ende(ausgang.STOERUNG, 'Der Wächter des Arms antwortet nicht.')
-        self.fahre(hinunter, 'absetzen', skip={('ziel_gehalten', 'tisch')}, attached=g.traegt)
+        self.fahre(hinunter, 'absetzen', **voll)
         looker.spin(1.0)
         self.beobachter('steht', ort=platz.stelle.ort)
         self._griff, self._ziel = griff_, steht
         self._loslassen()
         self.planer.allow('ziel', 'arm_link6', True)
-        self.fahre(zurueck, 'die Hand zurückziehen', extra=[steht], skip={('arm_link6', 'ziel')})
+        self.fahre(zurueck, 'die Hand zurückziehen', **leer)
         self.planer.allow('ziel', 'arm_link6', False)
         self.planer.allow('ziel', 'tisch', False)
         self.wo = UNTERWEGS

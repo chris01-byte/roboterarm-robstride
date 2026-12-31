@@ -17,7 +17,7 @@ from roboterarm_auftrag.arbeit import (AM_DING, AM_TISCH, HAELT, IN_FAHRHALTUNG,
 from roboterarm_auftrag.gedaechtnis import Gedaechtnis  # noqa: E402
 from roboterarm_interfaces.action import Abstellen, Haltung, Holen  # noqa: E402
 from roboterarm_interfaces.msg import Ergebnis  # noqa: E402
-from roboterarm_planning import aufrecht, flaeche, griffablauf, griffmeldung, szene  # noqa: E402
+from roboterarm_planning import aufrecht, flaeche, griff, griffablauf, griffmeldung, szene  # noqa: E402
 from roboterarm_planning.planer import Abgebrochen  # noqa: E402
 from roboterarm_planning.pruefung import held_surface  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
@@ -49,7 +49,7 @@ class Looker:
     def __init__(self, node):
         from roboterarm_nachmessen import kuenstlich
         self.node, self.planer, self.world, self.joints, self.moveit_map, self.huelle = node, Planer(), kuenstlich.World(), np.zeros(6), None, None
-        self.fahrten, self.antworten, self.suche, self.eng = [], [], None, None
+        self.fahrten, self.antworten, self.suche, self.eng, self.im_weg, self.gefragt = [], [], None, None, [], []
 
     def _faehrt(self, name, ziel=None):
         self.planer.check_abbruch()
@@ -67,6 +67,10 @@ class Looker:
 
     def run(self, bahn, **_):
         return self._faehrt('gerade')
+
+    def touches(self, bahn, **pruefen):
+        self.gefragt.append((bahn, pruefen))
+        return self.im_weg.pop(0) if self.im_weg else ''
 
     def heim(self, traegt=(), luft=0.0, steht=None):
         return self._faehrt('heim', self.suche)
@@ -338,6 +342,19 @@ def test_a_place_out_of_reach_is_the_place_and_not_the_object(am_ziel):
     e = am_ziel.ausfuehren('abstellen', ziel)
     assert (e.grund, e.weiter, e.ort) == (griffmeldung.NICHT_ERREICHBAR, ausgang.ANDERS_STEHEN, (0.80, -0.30, 0.75))
     assert e.text.startswith('Die Stelle') and '„Dose“ ist noch im Greifer' in e.text
+
+
+@pytest.mark.parametrize('im_weg, geht', [([], True), (['Bahn träfe karte mit ziel_gehalten'], False), (['', 'Bahn träfe karte mit arm_link6'], False)])
+def test_a_place_counts_only_if_the_way_down_and_back_are_free(am_ziel, im_weg, geht):
+    """Gefragt wird vor dem Hinfahren und genau so wie beim Fahren. Sonst bliebe er mit dem Gegenstand über dem Platz stehen."""
+    g = next(g for g in griff.candidates((0.45, 0.0), -0.2, 0.04) if math.dist(g.pre, g.position) > 0.05)
+    am_ziel.looker.im_weg = list(im_weg)
+    assert am_ziel._absetzen_planen(SimpleNamespace(stelle=SimpleNamespace(ort=(0.45, 0.0), griff=g, darueber=[0.5] * 6), hoehe=None)) is geht
+    assert am_ziel.looker.fahrten == [] and (am_ziel._danach is not None) is geht
+    (_, voll), *rest = am_ziel.looker.gefragt
+    assert voll == dict(skip={('ziel_gehalten', 'tisch')}, attached=voll['attached']) and voll['attached'][0][1] == 'ziel_gehalten'
+    if geht:
+        assert [*am_ziel._danach[2:]] == am_ziel.looker.gefragt and rest[0][1]['extra'][0].name == 'ziel' and 'attached' not in rest[0][1]
 
 
 def test_if_the_way_it_came_is_gone_it_searches_another(am_ziel):

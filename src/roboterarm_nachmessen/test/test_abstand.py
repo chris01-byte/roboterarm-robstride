@@ -65,6 +65,15 @@ def test_frei_ist_der_arm_ab_dort_wo_er_bis_zum_ende_einen_zentimeter_luft_hat(l
     assert looker.drive([0.5] * 6, margin=0.02)[0] and looker.luft == [ab]
 
 
+def test_vorher_gefragt_sagt_die_pruefung_dasselbe_wie_beim_fahren(looker, monkeypatch):
+    """Wer eine Bahn für später plant, fragt vorher. So steht der Arm nicht erst über dem Platz, wenn sie nicht geht."""
+    looker.beginn = FREI[0]
+    assert looker.touches(bahn(FREI)) == ''
+    monkeypatch.setattr(ablauf, 'check_path', lambda *a, **k: (3, 'ziel_gehalten', 'karte', None))
+    text = looker.touches(bahn(FREI))
+    assert 'karte' in text and 'ziel_gehalten' in text and looker.run(bahn(FREI)) == (False, text) and looker.gefahren == []
+
+
 def test_eine_bahn_die_niemand_auf_luft_geprueft_hat_ist_arbeit(looker):
     looker.beginn = FREI[0]
     assert looker.run(bahn(FREI))[0] and looker.luft == [None]

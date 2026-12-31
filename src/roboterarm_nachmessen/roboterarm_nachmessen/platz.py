@@ -18,7 +18,7 @@ from scipy import ndimage
 
 from roboterarm_planning import aufrecht, erreichbar, flaeche, griff, szene
 from roboterarm_planning import karte as karten
-from roboterarm_planning.pruefung import duenner
+from roboterarm_planning.pruefung import fill_in
 
 from . import messen
 from .umsehen import BLOCK, Bedarf, _bildpunkt
@@ -191,7 +191,6 @@ class Suche:
         """
         self.umsicht, self.world, self.scene, self.ding, self.atem = umsicht, umsicht.world, scene, ding, atem
         self.haut = np.asarray(haut, float)
-        self.grob = duenner(self.haut, 0.008)
         self.huelle, self.zufall = huelle or aufrecht.Huelle(self.world.geometry), zufall or np.random.default_rng()
         self.karte = karte or karten.Karte(scene)
         self.punkte = []                                        # je Bild (Entfernung, Punkte der Platte), das nächste zuerst
@@ -232,7 +231,10 @@ class Suche:
         grund = self.umsicht.pruefer.stoesst(self.scene, stelle.haltungen, self._koerper(stelle))
         if grund:
             return grund
-        stelle.masken = self.umsicht.raum(self.karte, ((stelle.haltungen[vor - 1:], self.grob), (stelle.haltungen[:vor], None)))
+        # Jede Zelle, durch die er beim Absetzen kommt, muss gesehen sein, sonst hält die Prüfung vor dem Fahren den Arm über dem Platz an.
+        # Darum alle Punkte seiner Oberfläche und kleine Schritte: Mit weniger fehlten 5 bis 150 Zellen, nach denen niemand sah.
+        hinunter = fill_in(stelle.haltungen[vor - 1:], 0.5)
+        stelle.masken = self.umsicht.raum(self.karte, ((hinunter, self.haut), (stelle.haltungen[:vor], None)))
         if stelle.masken is None:
             return 'der Platz liegt am Rand dessen, was er überblickt'
         stelle.knoten = int(self.netz.dazu(stelle.darueber)[0])
@@ -343,7 +345,7 @@ class Suche:
                     continue
                 if out.weg is not None:
                     out.stelle, out.hoehe = s, self.hoehe(s)
-                    out.fuer_moveit = self.umsicht.fuer_moveit(self.karte, ((out.weg, self.grob),), s.masken[2])
+                    out.fuer_moveit = self.umsicht.fuer_moveit(self.karte, ((out.weg, self.haut),), s.masken[2])
                     if planen(out):
                         out.grund = ''
                         return out

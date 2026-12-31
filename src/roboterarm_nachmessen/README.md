@@ -21,7 +21,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 83 Prüfungen, ohne ROS und ohne Hardware |
 | `test/test_karte.py`, `test/test_umsehen.py` | 91 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
-| `test/test_platz.py` | 20 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
+| `test/test_platz.py` | 21 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -102,7 +102,7 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 1. **Blicke.** In Frage kommen nur Haltungen, in denen der Gegenstand senkrecht steht und nichts anstößt. Aus 60 000 gewürfelten, neben einer Wand aus bis zu 240 000, wählt der Arm die, die an ihm vorbei am meisten von dem zeigt, was noch fehlt, und zu der er durch schon gesehenen Raum kommt.
 2. **Stellen.** Bis zu zwölf vergleicht er: Wo fehlt am wenigsten? Eine Stelle ist gut, wenn dort Gegenstand und Hand Platz haben und die Platte selbst darunter zu sehen war. Neben einem runden Tisch ist auch alles frei.
 3. **Der Weg dorthin** kommt aus einem Netz senkrechter Haltungen ([Wegenetz](../roboterarm_planning/README.md#senkrecht-tragen)): der durch am wenigsten Ungesehenes. Was darauf fehlt, sieht er sich mit an.
-4. **Erst planen, dann fahren.** Bevor sich etwas über die Fläche bewegt, sind Absetzen und Zurückziehen der Hand geplant.
+4. **Erst planen, dann fahren.** Bevor sich etwas über die Fläche bewegt, sind Absetzen und Zurückziehen der Hand geplant und so geprüft wie beim Fahren (`Looker.touches`). Dafür muss jede Zelle gesehen sein, durch die der Gegenstand hinuntergeht. Bis zum 31.12.2026 vergaß die Suche davon 5 bis 150. Meist waren sie trotzdem frei gesehen, aber in einer von drei Ketten blieb der Arm mit der Schachtel über dem Platz stehen.
 5. **Zurück** geht er durch denselben gesehenen Raum, mit leerer Hand oder, ohne Platz, mit dem Gegenstand.
 
 **Höhe der Platte.** Was als Platte zählt, richtet sich nach dem Bild selbst (`Karte.sehen(ebene=…)`). Lag die gemessene Höhe 4 mm daneben, sah das Rauschen auf der leeren Fläche aus wie Hunderte kleine Dinge, und freie Stellen fielen weg.
@@ -115,7 +115,7 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 | waagrecht | 18 von 20 | 5,0 |
 | 40 Grad nach unten | 15 von 20, über 0,87 m Höhe meist nicht | 3,7 |
 
-Dabei kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel. Mit der wirklichkeitsnahen Kamera (nächster Abschnitt, 20 Grad) findet er in 39 von 40 Fällen einen Platz, nach 4,7 Blicken im Mittel, nie näher als 16 mm an etwas anderem und höchstens 0,2 mm neben der wahren Höhe. Drei ganze Ketten auf vollen Flächen, vom Holen bis zum Abstellen, gelangen damit auch mit Kontaktphysik, ohne etwas anzustoßen.
+Dabei kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel. Mit der wirklichkeitsnahen Kamera (nächster Abschnitt, 20 Grad) findet er in 39 von 40 Fällen einen Platz, nach 4,9 Blicken im Mittel, nie näher als 16 mm an etwas anderem und höchstens 0,2 mm neben der wahren Höhe. Drei ganze Ketten auf vollen Flächen, vom Holen bis zum Abstellen, gelangen damit auch mit Kontaktphysik, ohne etwas anzustoßen.
 
 **Eben muss es sein.** Liegt ein Viertel des Standplatzes 5 mm höher als ein anderes, nimmt er eine andere Stelle: Halb auf einem Handy kippte der Gegenstand.
 

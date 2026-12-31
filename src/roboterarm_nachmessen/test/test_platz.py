@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 pytest.importorskip('roboterarm_planning')
-from roboterarm_planning import aufrecht, flaeche, karte, szene  # noqa: E402
+from roboterarm_planning import aufrecht, erreichbar, flaeche, karte, szene  # noqa: E402
 from roboterarm_planning.koerper_pruefen import JOINTS  # noqa: E402
-from roboterarm_planning.pruefung import along, check_path, held_surface  # noqa: E402
+from roboterarm_planning.pruefung import along, check_path, fill_in, held_surface  # noqa: E402
 
 from roboterarm_nachmessen import kuenstlich, platz, tiefe, umgebung, umsehen  # noqa: E402
 
@@ -128,6 +128,22 @@ def test_the_arm_only_goes_where_the_camera_saw_free_space(leer):
     assert leer.bleibt_im_gesehenen(p.stelle.haltungen[vor - 1:], scene) and leer.bleibt_im_gesehenen(p.stelle.haltungen[:vor], scene, leer=True)
 
 
+def test_nothing_the_object_comes_through_on_its_way_down_stays_unseen(umsicht, huelle):
+    """Vor dem Absetzen prüft der Arm jede Zelle auf dem Weg. Hätte die Suche eine vergessen, bliebe er über dem Platz stehen (31.12.2026)."""
+    koerper = szene.Cylinder('d', (0.0, 0.0, 0.0), 0.0365, 0.12)
+    scene, ding, haut = flaeche_vor(umsicht.world, 0.85), aufrecht.Ding.aus(koerper, UNTEN, NEIGUNG), held_surface(koerper, UNTEN, pitch=NEIGUNG)
+    suche = platz.Suche(umsicht, scene, ding, haut, aufrecht.fahrhaltung(NEIGUNG), huelle, zufall=np.random.default_rng(0))
+    suche.netz.neues_bild(suche._raum(suche.mit_karte))
+    stellen = [s for s in suche.kandidaten(platz.stellen(scene, ding, None, platz.UMKREIS))[0][:60:4] if not suche._einrichten(s)]
+    k, arm = suche.karte, umsicht.world.arm
+    assert len(stellen) >= 5
+    for s in stellen:
+        q = np.array(fill_in(s.haltungen[erreichbar.HERAN:], 0.2))
+        zellen = np.unique(k.nummern(k.lokal(umsehen._bewegt(arm.links(q)[-1] @ arm.grasp, haut))), axis=0)
+        zellen = zellen[zellen[:, 2] >= karte.OBEN]
+        assert s.masken[1][tuple(zellen.T)].all(), f'{np.sum(~s.masken[1][tuple(zellen.T)])} von {len(zellen)} Zellen bei {s.ort}'
+
+
 def test_after_putting_down_the_empty_hand_finds_the_way_back(leer):
     """Durch gesehenen Raum, und an dem vorbei, was er gerade abgestellt hat."""
     s, stelle = leer.suche, leer.platz.stelle
@@ -144,7 +160,7 @@ def test_for_moveit_only_its_own_bulk_is_free_in_unseen_space(leer):
     p = leer.platz
     dazu = p.karte.gesperrt() & ~p.fuer_moveit.gesperrt()
     assert dazu.any() and not (dazu & (p.karte.zustand == karte.BELEGT)).any()
-    raum = leer.suche.umsicht.raum(p.karte, ((p.weg, leer.suche.grob),))
+    raum = leer.suche.umsicht.raum(p.karte, ((p.weg, leer.suche.haut),))
     assert not (dazu & raum[1]).any(), 'wo der wirkliche Arm hinkommt, ist alles gesehen'
 
 
