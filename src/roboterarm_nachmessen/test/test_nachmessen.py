@@ -12,6 +12,14 @@ def world():
     return kuenstlich.World()
 
 
+@pytest.fixture(scope='module')
+def real():
+    """Dieselbe Welt durch eine Kamera, die Kanten verschmiert und stärker rauscht, wie die wirkliche."""
+    w = kuenstlich.World()
+    w.camera = tiefe.from_config(w.cfg, real=True)
+    return w
+
+
 def spot(world, dx=0.15, y=-0.05):
     return world.scene.table_front_x + dx, y
 
@@ -91,9 +99,10 @@ def test_with_noise_the_position_is_within_5_mm(world, seed):
 
 
 @pytest.mark.parametrize('seed', range(6))
-def test_a_bottle_is_measured_where_it_is_thick(world, seed):
+@pytest.mark.parametrize('camera, exact', [('world', 0.005), ('real', 0.008)])
+def test_a_bottle_is_measured_where_it_is_thick(request, camera, exact, seed):
     """Oben ist sie so schmal wie ihr Verschluss. So weit öffnete der Arm sonst den Greifer, und die Finger träfen den Bauch."""
-    rng = np.random.default_rng(seed)
+    world, rng = request.getfixturevalue(camera), np.random.default_rng(seed)
     x, y = spot(world)
     dick, hoch = rng.uniform(0.025, 0.0375), rng.uniform(0.17, 0.26)
     flasche = tiefe.Bottle('ziel', x, y, world.scene.table_top_z, dick, hoch, rng.uniform(0.45, 0.6) * hoch, rng.uniform(0.012, 0.016))
@@ -101,8 +110,76 @@ def test_a_bottle_is_measured_where_it_is_thick(world, seed):
     _, pts, link6 = world.view(cam, [flasche], rng)
     r = messen.measure(pts, (x + 0.01, y - 0.01), 'dose', world.cfg, world.gripper_filter(link6), z_guess=world.scene.table_top_z)
     assert r.ok, r.reason
-    assert r.width == pytest.approx(2 * dick, abs=0.005) and r.height == pytest.approx(hoch, abs=0.003)
-    assert math.dist(r.center[:2], (x, y)) < 0.003
+    assert r.width == pytest.approx(2 * dick, abs=exact) and r.height == pytest.approx(hoch, abs=0.003)
+    assert math.dist(r.center[:2], (x, y)) < 0.6 * exact
+
+
+def test_the_artificial_camera_smears_edges_and_the_arm_cuts_the_rim_off(real):
+    """Gemessen an der wirklichen Kamera am 31.12.2026: links 4,5 bis 6,5 Bildpunkte zu weit, rechts 2 bis 5."""
+    x, y = spot(real)
+    can, table = tiefe.Cylinder('ziel', x, y, real.scene.table_top_z, 0.0265, 0.135), real.fixed
+    cam = real.look_at([x, y, real.scene.table_top_z + 0.06], 0.40, 45, 180)
+    true = tiefe.render(real.camera, cam, table + [can], noise=False)
+    is_can = true < tiefe.render(real.camera, cam, table, noise=False) - 0.004
+    row = int(np.median(np.nonzero(is_can)[0]))
+    left, right = np.nonzero(is_can[row])[0][[0, -1]]
+    before, after = [], []
+    for seed in range(8):
+        image = tiefe.render(real.camera, cam, table + [can], rng=np.random.default_rng(seed))
+        behind = np.median(image[row, left - 40:left - 20])
+        for picture, out in ((image, before), (real.trim(image), after)):
+            u = np.nonzero((picture[row] > 0) & (picture[row] < (true[row, (left + right) // 2] + behind) / 2))[0]
+            u = u[(u > left - 20) & (u < right + 20)]
+            out.append((left - u[0], u[-1] - right))
+    before, after = np.mean(before, axis=0), np.mean(after, axis=0)
+    assert before[0] > before[1] + 1.0 and before[1] > 1.8, before       # auf der Seite, die nur ein Auge sieht, mehr
+    assert np.abs(after).max() < 2.0, after
+    flat = tiefe.render(tiefe.averaged(real.camera, 3), real.look_at([x, y, real.scene.table_top_z], 0.40, 25, 180), table, rng=np.random.default_rng(1))
+    near = (flat > 0) & (flat < 0.6)
+    assert (real.trim(flat)[near] > 0).mean() > 0.95, 'flach gesehen bleibt die Platte, wo sie ist'
+
+
+@pytest.mark.parametrize('seed', range(8))
+@pytest.mark.parametrize('kind, body, width', [
+    ('dose', lambda x, y, z, yaw: tiefe.Cylinder('ziel', x, y, z, 0.0325, 0.115), 0.065),
+    ('becher', lambda x, y, z, yaw: tiefe.Cup('ziel', x, y, z, 0.0325, 0.095, 0.003, 0.006), 0.065),
+    ('schachtel', lambda x, y, z, yaw: tiefe.Box('ziel', (x, y, z + 0.05), (0.060, 0.040, 0.100), yaw), 0.040)])
+def test_what_the_arm_measures_with_the_real_camera(real, kind, body, width, seed):
+    """Aus 18 bis 32 cm wie am Arm. Vor dem 31.12.2026 kam alles 3 bis 5 mm zu breit heraus."""
+    rng = np.random.default_rng(seed)
+    x, y = spot(real)
+    cam = real.look_at([x, y, real.scene.table_top_z + 0.06], rng.uniform(0.18, 0.32), rng.uniform(35, 65), rng.uniform(150, 210))
+    _, pts, link6 = real.view(cam, [body(x, y, real.scene.table_top_z, rng.uniform(0, 3))], rng)
+    r = messen.measure(pts, (x + 0.01, y - 0.01), kind, real.cfg, real.gripper_filter(link6), z_guess=real.scene.table_top_z)
+    assert r.ok and math.dist(r.center[:2], (x, y)) < 0.005 and r.width == pytest.approx(width, abs=0.007), r
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_things_measured_from_twice_as_far_as_usual(real, seed):
+    """So stand die Kamera im ersten Test mit wirklichen Dingen: 35 cm über dem Tisch. Eine niedrige Schachtel kam mit 13 statt 95 mm heraus."""
+    rng = np.random.default_rng(seed)
+    x, y = spot(real)
+    top = real.scene.table_top_z
+    cam = real.look_at([x, y, top], 0.48, 46, rng.uniform(165, 195))
+    quiet = tiefe.averaged(real.camera, 4)
+    for kind, body, width, height in (
+            ('schachtel', tiefe.Box('ziel', (x, y, top + 0.0305), (0.095, 0.107, 0.061), rng.uniform(0, 1.5)), 0.095, 0.061),
+            ('dose', tiefe.Cylinder('ziel', x, y, top, 0.0265, 0.135), 0.053, 0.135)):
+        depth = real.trim(tiefe.render(quiet, cam, real.fixed + [body], rng=rng))
+        r = messen.measure(real.camera.points(depth) @ cam[:3, :3].T + cam[:3, 3], (x, y), kind, real.cfg, z_guess=top)
+        assert r.ok and r.width == pytest.approx(width, abs=0.015) and r.height == pytest.approx(height, abs=0.008), (kind, r)
+        assert math.dist(r.center[:2], (x, y)) < 0.008
+
+
+def test_a_can_with_a_shiny_lid_is_as_thick_as_its_side(real):
+    """Von dem blanken Deckel einer wirklichen Dose war nur ein Teil zu sehen. Allein nach ihm war sie 41 statt 53 mm dick."""
+    x, y = spot(real)
+    can = tiefe.Cylinder('ziel', x, y, real.scene.table_top_z, 0.0265, 0.135)
+    _, pts, link6 = real.view(look(real, x, y, distance=0.30, down=42), [can], np.random.default_rng(3))
+    lid = pts[:, 2] > real.scene.table_top_z + 0.130
+    pts = pts[~lid | (np.hypot(pts[:, 0] - x + 0.006, pts[:, 1] - y - 0.004) < 0.014)]
+    r = messen.measure(pts, (x, y), 'dose', real.cfg, real.gripper_filter(link6), z_guess=real.scene.table_top_z)
+    assert r.ok and r.width == pytest.approx(0.053, abs=0.006) and math.dist(r.center[:2], (x, y)) < 0.004
 
 
 @pytest.mark.parametrize('side', [0, 60, 120, 180])

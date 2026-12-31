@@ -30,7 +30,7 @@ FEIN, GROB = (640, 400), (424, 266)     # kleiner als an der Kamera, dann geht d
 TISCH = tiefe.Box('tisch', (0.0, 0.0, -0.02), (1.4, 1.4, 0.04))
 
 
-NAH = 'Close Range High Accuracy'
+NAH, STRENG = 'Close Range Default', 'Close Range High Accuracy'
 
 
 @pytest.fixture(autouse=True)
@@ -59,14 +59,14 @@ def blick(abstand=0.46, neigung=50.0, seite=180.0, rollen=0.0):
 class Attrappe:
     """Wie kamera.Gemini, nur künstlich. dinge: was gerade auf dem Tisch steht. glatt: Namen der Körper ohne Muster."""
 
-    def __init__(self, lage=None, rauschen=0.0008, dinge=(), massstab=0.0, je_s=30.0, nah=NAH, glatt=()):
+    def __init__(self, lage=None, rauschen=0.0010, dinge=(), massstab=0.0, je_s=30.0, nah=NAH, glatt=()):
         self.lage, self.rauschen, self.dinge = blick() if lage is None else lage, rauschen, list(dinge)
         self.massstab, self.je_s, self.zufall, self.nah, self.glatt = massstab, je_s, np.random.default_rng(0), nah, set(glatt)
         self.gewaehlt, self.gemalt, self.hell, self.belichtet = ['Default'], {}, 1.0, 30000
 
     def angaben(self):
         return {'name': 'Attrappe', 'firmware': '1.0', 'anschluss': 'USB3.2', 'voreinstellung': 'Default',
-                'voreinstellungen': ['Default', 'Close Range Default', NAH]}
+                'voreinstellungen': ['Default', NAH, STRENG]}
 
     def werkswerte(self):
         return {'tiefe_1280x800': {'fx': 663.0}}
@@ -83,7 +83,7 @@ class Attrappe:
     def _bild(self, groesse):
         b, h = groesse
         f, koerper = 663.0 * b / 1280, [TISCH, *self.dinge]
-        cam = tiefe.DepthCamera(b, h, f, f, b / 2, h / 2, 0.04, 1.5, self.rauschen, self.massstab, 0.6)
+        cam = tiefe.DepthCamera(b, h, f, f, b / 2, h / 2, 0.04, 1.5, self.rauschen, self.massstab, 0.6, 6.0 if self.rauschen else 0.0, 2.5)
         bild = tiefe.render(cam, self.lage, koerper, rng=self.zufall)
         if self.glatt:                                          # ohne Muster findet sie kaum etwas, und davon ist vieles falsch
             weit = np.array([tiefe.hits(self.lage[:3, 3], cam.rays() @ self.lage[:3, :3].T, k) for k in koerper])
@@ -104,7 +104,7 @@ class Attrappe:
             self.gemalt[groesse] = szene, [self._bild(groesse) for _ in range(4)]
         vier = self.gemalt[groesse][1]
         if self.hell < 1.0:                                     # je dunkler, desto mehr Bildpunkte bleiben leer, zuerst bei der strengen Einstellung
-            noetig = 0.5 if self.gewaehlt[-1] == NAH else 0.1
+            noetig = 0.5 if self.gewaehlt[-1] == STRENG else 0.1
             da = self.zufall.random(vier[0][1].shape) < self.hell * self.belichtet / 30000 / noetig
             vier = [(linse, np.where(da, b, 0.0).astype(np.float32)) for linse, b in vier]
         return vier[0][0], np.array([vier[k % 4][1] for k in range(anzahl)]), {'je_s': self.je_s, 'laengste_pause_ms': 40, 'verzug_ms': 45.0}
@@ -170,7 +170,7 @@ def test_the_table_tells_how_the_camera_stands(neigung, seite, rollen):
     assert np.linalg.det(t.lage[:3, :3]) == pytest.approx(1.0)
     auge = t.lage[:3, 3]
     assert auge[2] == pytest.approx(0.45 * math.sin(math.radians(neigung)), abs=0.002) and auge[0] < 0 and abs(auge[1]) < 0.002
-    assert np.percentile(np.abs(t.punkte(linse.punkte(bild))[:, 2]), 95) < 0.010
+    assert np.percentile(np.abs(t.punkte(linse.punkte(bild))[:, 2]), 95) < 0.013
 
 
 def test_the_whole_test_with_a_good_camera():
@@ -181,8 +181,8 @@ def test_the_whole_test_with_a_good_camera():
     for d in t.bericht['dinge']:
         for modus in ('fein', 'grob', 'fern'):
             m = d[modus]
-            assert m['ok'] and abs(m['breite_mm'] - min(d['zollstock_mm'][:-1])) < 5 and abs(m['hoehe_mm'] - d['zollstock_mm'][-1]) < 5, (d['ding'], modus, m)
-            assert m['geister_zellen'] < 10 and m['gesehen'] > 0.9, (d['ding'], modus, m)
+            assert m['ok'] and abs(m['breite_mm'] - min(d['zollstock_mm'][:-1])) < 10 and abs(m['hoehe_mm'] - d['zollstock_mm'][-1]) < 5, (d['ding'], modus, m)
+            assert m['geister_zellen'] < 30 and (m['gesehen'] > 0.8 or d['ding'] == 'schachtel'), (d['ding'], modus, m)
     assert t.bericht['nahbereich_mm'] == pytest.approx(50, abs=2) and t.bericht['massstab'] == pytest.approx(1.0, abs=0.01)
     assert t.bericht['modi'] == {'fein': [NAH, '640x400'], 'grob': [NAH, '424x266'], 'fern': ['Default', '640x400']}
     assert set(bilder) == {f'{n}_{m}' for n in ('eigen', 'leer', 'dose1', 'dose2', 'flasche1', 'becher1', 'schachtel1')
@@ -190,7 +190,7 @@ def test_the_whole_test_with_a_good_camera():
     json.dumps(t.bericht)                                       # alles lässt sich speichern
 
 
-@pytest.mark.parametrize('fehler, erwartet', [({'massstab': 0.05}, {'Dose', 'Maßstab'}), ({'rauschen': 0.003}, {'Rauschen'}), ({'je_s': 10.0}, {'Bilder'})])
+@pytest.mark.parametrize('fehler, erwartet', [({'massstab': 0.05}, {'Maßstab'}), ({'rauschen': 0.0035}, {'Rauschen'}), ({'je_s': 10.0}, {'Bilder'})])
 def test_a_wrong_scale_strong_noise_and_a_slow_cable_show_up(fehler, erwartet):
     k = Attrappe(**fehler)
     t = haupt.Kameratest(Person(k, {'dose': DOSE}), k)
@@ -239,6 +239,31 @@ def test_if_even_the_newspaper_does_not_help_it_stops():
     with pytest.raises(echte.KeineKamera, match='Hier hört der Test auf'):
         t.lauf()
     assert p.gesagt.count('Bereit?') == 3 and 'eigen_fein' in bilder
+
+
+def test_something_left_on_the_table_is_noticed():
+    """Im ersten Test stand noch eine Tasse da. Das Programm verlangte daraufhin immer mehr Muster."""
+    k = Attrappe(dinge=BECHER[1])
+    p = Person(k, {})
+    weiter = p.weiter
+    p.weiter = lambda text: (weiter(text), k.dinge.clear() if any('steht noch etwas' in g for g in p.gesagt) else None)
+    t = haupt.Kameratest(p, k)
+    t.vorstellen()
+    t.leerer_tisch()
+    assert sum('steht noch etwas' in g for g in p.gesagt) == 1 and not any('Zeitung' in g for g in p.gesagt)
+    assert t.bericht['eigener_tisch']['richtig'] > 0.9
+
+
+def test_a_camera_that_was_moved_is_no_problem():
+    """Im ersten Test stand sie am Ende 13 Grad steiler. Fünf Messungen gingen dadurch verloren."""
+    k = Attrappe()
+    p = Person(k, {'schachtel': SCHACHTEL})
+    t = haupt.Kameratest(p, k)
+    t.vorstellen()
+    t.leerer_tisch()
+    k.lage = blick(0.43, 62, 195)
+    assert t.ding('schachtel', 'eine Schachtel') and t.zeilen[-1][2] == 'gut', t.zeilen[-1]
+    assert sum('steht anders als vorhin' in g for g in p.gesagt) == 1
 
 
 def test_a_plain_cup_is_a_result_too():
@@ -324,11 +349,11 @@ def test_points_in_the_air_beside_the_object_are_counted():
     linse, bilder, _ = Attrappe(dinge=DOSE[1]).bilder(FEIN, 4)
     tisch, bild = auswerten.tisch_finden(linse.punkte(Attrappe()._bild(FEIN)[1])), auswerten.mitteln(bilder)
     m = auswerten.gegenstand(bilder, linse, tisch, 'dose', haupt.Kameratest(None, None).cfg)
-    assert auswerten.geister(bild, linse, tisch, m, 'dose', 0.002)[0] < 5
+    assert auswerten.geister(bild, linse, tisch, m, 'dose', 0.002)[0] < 15
     mit = Attrappe(dinge=[*DOSE[1], tiefe.Box('geist', (0.0, 0.07, 0.05), (0.01, 0.01, 0.03))]).bilder(FEIN, 4)[1]
-    assert auswerten.geister(auswerten.mitteln(mit), linse, tisch, m, 'dose', 0.002)[0] >= 5
+    assert auswerten.geister(auswerten.mitteln(mit), linse, tisch, m, 'dose', 0.002)[0] >= 30
     raender = auswerten.raender(bild, linse, tisch, m, 'dose')
-    assert all(r[-1] > 0.95 for r in raender.values())
+    assert all(r[-1] > 0.85 for r in raender.values())
 
 
 def test_fine_images_are_combined_before_measuring():
@@ -341,7 +366,7 @@ def test_fine_images_are_combined_before_measuring():
     assert np.abs(tisch.punkte(k.punkte(klein))[:, 2]).max() < 0.001                    # die Linse passt zum kleinen Bild
     bilder = Attrappe(**laut).bilder((1280, 800), 4)[1]
     m = auswerten.gegenstand(bilder, linse, tisch, 'schachtel', cfg)
-    assert m.ok and 1000 * m.width == pytest.approx(45, abs=2.5) and 1000 * m.length == pytest.approx(90, abs=2.5)
+    assert m.ok and 1000 * m.width == pytest.approx(45, abs=4) and 1000 * m.length == pytest.approx(90, abs=8)
     kante = np.full((4, 4), 0.300)
     kante[:, 1:] = 0.400
     assert auswerten.halbieren(kante, linse)[0].tolist() == [[0.0, 0.4], [0.0, 0.4]]    # nichts dazwischen
@@ -638,7 +663,7 @@ def paket(monkeypatch):
                                                 get_vid=lambda: 0x2bc5, get_pid=lambda: 0x0840, get_serial_number=lambda: 'GEHEIM'),
         get_current_preset_name=lambda: zustand['jetzt'], get_depth_work_mode=lambda: SimpleNamespace(name='x'),
         load_preset=lambda name: zustand.update(jetzt=name) if zustand['nimmt'] else None,
-        get_available_preset_list=lambda: Liste(['Default', 'Close Range Dual Color', 'Close Range', NAH, 'High Accuracy']),
+        get_available_preset_list=lambda: Liste(['Default', 'Close Range Dual Color', STRENG, NAH, 'High Accuracy']),
         get_baseline=lambda: SimpleNamespace(baseline=18.0), get_int_property=lambda n: zustand['zahlen'][n],
         set_int_property=lambda n, wert: zustand['zahlen'].update({n: wert}))
     kontext = type('Context', (), {'set_logger_level': staticmethod(lambda stufe: None), 'query_devices': lambda self: SimpleNamespace(

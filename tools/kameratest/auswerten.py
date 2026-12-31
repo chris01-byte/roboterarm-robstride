@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from roboterarm_nachmessen import messen
+from roboterarm_nachmessen import messen, tiefe
 
 EBENE = 0.004                   # m, so nah liegen Punkte an der Ebene
 AUF_DEM_TISCH = 0.010           # m, so nah an der Platte ist ein Bildpunkt des leeren Tisches richtig gemessen
@@ -140,9 +140,10 @@ def halbieren(bild, linse):
     return np.where((da >= 3) & ~sprung, mitte, 0.0), Linse(w, h, linse.fx / 2, linse.fy / 2, (linse.cx - 0.5) / 2, (linse.cy - 0.5) / 2)
 
 
-def fuer_den_arm(bilder, linse):
-    """(Bild, Linse): ein Bild aus mehreren, so fein, wie der Arm sie braucht."""
-    bild = mitteln(bilder[:BILDER])
+def fuer_den_arm(bilder, linse, saum):
+    """(Bild, Linse): ein Bild aus mehreren, ohne die verschmierten Ränder (tiefe.trim) und so fein, wie der Arm sie braucht."""
+    kamera = tiefe.DepthCamera(linse.breite, linse.hoehe, linse.fx, linse.fy, linse.cx, linse.cy, 0.0, WEIT, 0.0, 0.0, 0.0)
+    bild = tiefe.trim(kamera, mitteln(bilder[:BILDER]), saum)
     return halbieren(bild, linse) if linse.breite > BREIT else (bild, linse)
 
 
@@ -153,7 +154,7 @@ def gegenstand(bilder, linse, tisch, art, cfg):
     teile = [bilder[i:i + BILDER] for i in range(0, max(1, len(bilder) - BILDER + 1), BILDER)]
     alle = []
     for teil in teile:
-        bild, l = fuer_den_arm(teil, linse)
+        bild, l = fuer_den_arm(teil, linse, cfg['messen']['saum'])
         alle.append(messen.measure(tisch.punkte(l.punkte(bild)), (0.0, 0.0), art, cfg, z_guess=0.0))
     gut = [m for m in alle if m.ok]
     return messen.median_of(gut) if len(gut) > len(alle) / 2 else next(m for m in alle if not m.ok)
@@ -225,10 +226,10 @@ def raender(bild, linse, tisch, m, art):
     return aus
 
 
-def wo_steht_etwas(bild, linse, tisch):
+def wo_steht_etwas(bild, linse, tisch, umkreis=0.4):
     """(vor, links) in m von der Bildmitte aus: Dort steht das meiste, was höher als 2 cm ist. None: nichts."""
     p = tisch.punkte(linse.punkte(bild))
-    p = p[(p[:, 2] > 0.02) & (p[:, 2] < 0.35) & (np.hypot(p[:, 0], p[:, 1]) < 0.4)]
+    p = p[(p[:, 2] > 0.02) & (p[:, 2] < 0.35) & (np.hypot(p[:, 0], p[:, 1]) < umkreis)]
     return tuple(float(v) for v in np.median(p[:, :2], axis=0)) if len(p) > 300 else None
 
 

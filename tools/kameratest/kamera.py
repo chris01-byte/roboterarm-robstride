@@ -54,9 +54,12 @@ class Gemini:
         return [liste.get_name_by_index(k) for k in range(len(liste))]
 
     def fuer_die_naehe(self):
-        """Name der Voreinstellung, mit der sie am nächsten misst, oder ''."""
+        """Name der Voreinstellung, mit der sie am nächsten misst, oder ''.
+
+        Nicht die strenge „High Accuracy“: Mit ihr fehlte auf einem gewöhnlichen Tisch bei Zimmerlicht die Hälfte (31.12.2026).
+        """
         namen = [n for n in self.voreinstellungen() if 'close' in n.lower() and 'dual' not in n.lower()]
-        return min(namen, key=lambda n: 'accuracy' not in n.lower(), default='')
+        return min(namen, key=lambda n: 'accuracy' in n.lower(), default='')
 
     def waehlen(self, name):
         """Nimmt eine der Voreinstellungen."""

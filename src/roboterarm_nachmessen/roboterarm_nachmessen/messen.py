@@ -9,11 +9,14 @@ hand in section C, by the OAK in section D, to 5 cm) and measures it there:
 4. points above the table within the search radius, grouped on a grid
 5. take the group at the reported spot; a second group of similar size
    means doubt, and doubt means no measurement
-6. the top face gives position, size and turn; the table gives the height
-7. a round object that is thicker below its top, a bottle, is measured there
+6. the top face gives position, size and turn of a box, the table gives the height
+7. a can or bottle is measured by a circle through its side, where it is
+   thickest, a cup by its rim
 
 The top face is used because a camera looking down sees it whole, while the
-sides are only seen from one side.
+sides are only seen from one side. The side of a can is seen from one side
+too, but its curve says how thick it is, and that does not depend on where
+exactly the image makes it end.
 """
 import math
 from dataclasses import dataclass, field, replace
@@ -32,6 +35,10 @@ LEVEL = math.cos(math.radians(4.0))     # tables stand level, and the calibrated
 # m: The side of a round object is looked at in slices of this height. Each needs so many points, and they have to lie at one distance from
 # the axis to so much. By so much it has to be thicker than the top to count.
 SLICE, SIDE_POINTS, SAME, THICKER = 0.010, 40, 0.003, 0.004
+# The side of a can or bottle: circles around one upright axis. A slice counts if half of its points lie so close to its circle (m, or this
+# share of the noise). Its radius is in between these (m), and so many slices next to each other have to agree on it. A top that much
+# smaller than the side is only a cap.
+ON_CIRCLE, OF_NOISE, ROUND, NEIGHBOURS, CAP = 0.0015, 0.7, (0.008, 0.075), 5, 0.8
 
 
 @dataclass
@@ -203,6 +210,12 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     if len(band) < 30:
         return Measurement(False, 'Oberseite nicht zu sehen', table_z=table_at(hint))
     top = float(np.median(oh[in_band]))                               # the face itself, not its noise
+    noise = 1.48 * float(np.median(np.abs(height[(np.abs(height) < 0.015) & (dist < reach)])))         # of the table around it
+    if kind != 'becher':                                              # a rim is too thin to pile up
+        wide = max(m['deckel_band'], 2.5 * noise)
+        face = _face(oh, noise, m['deckel_band'])
+        if np.sum(np.abs(oh - face) < wide) >= 30:
+            band = obj[np.abs(oh - face) < wide]
     # the near half of the top is covered by more pixels than the far half; work on an even grid instead
     cells, cell = _face_cells(band[:, :2], m['deckel_raster'])
     if kind == 'becher':
@@ -216,9 +229,13 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     else:
         center, width, length, yaw = _rectangle(cells, cell)
     if kind != 'schachtel':
-        side = _side_radius(obj, oh, center)
-        if side > radius + THICKER:
-            width = length = 2 * side
+        if kind == 'dose':
+            center, radius = _can(obj, oh, face, center, radius, noise)
+            width = length = 2 * radius
+        else:
+            side = _side_radius(obj, oh, center)
+            if side > radius + THICKER:
+                width = length = 2 * side
     here = table_at(np.asarray(center[:2]))
     return Measurement(True, '', np.array([center[0], center[1], here]), float(top), float(width), float(length),
                        float(yaw), here, len(obj), {'deckel': len(band), 'gesehen': obj[:, :2].mean(axis=0)})
@@ -250,6 +267,93 @@ def _circle(cells, cell):
     center = cells.mean(axis=0)
     radius = float(np.sqrt(len(cells) * cell * cell / np.pi)) - cell / 2
     return center, radius
+
+
+def _face(heights, noise, band):
+    """Height of the top face: the highest level where the points pile up.
+
+    The highest per cent of the points is not enough to find it: From 0.4 m the noise lifted it 10 mm above a box, and the band below
+    it held none of the face (2026-12-31).
+    """
+    highest = np.percentile(heights, 99.5)
+    upper = heights[heights > highest - band - 4 * noise]
+    levels = np.arange(highest - band - 4 * noise, highest + 0.004, 0.0005)
+    counts, _ = np.histogram(upper, np.append(levels, levels[-1] + 0.0005))
+    pile = ndimage.gaussian_filter1d(counts.astype(float), max(0.0015, noise) / 0.0005, mode='constant')
+    tops = np.nonzero((pile[1:-1] >= pile[:-2]) & (pile[1:-1] > pile[2:]) & (pile[1:-1] > 0.5 * pile.max()))[0] + 1
+    return float(levels[tops[-1] if len(tops) else np.argmax(pile)])
+
+
+def _axis(xy, slice_, center):
+    """Upright axis with the points of every slice at one distance from it: (centre, distance of each point, distance of its slice)."""
+    _, index = np.unique(slice_, return_inverse=True)
+    count = np.bincount(index).astype(float)
+    weight = np.ones(len(xy))
+    for _ in range(25):
+        away = xy - center
+        distance = np.maximum(np.linalg.norm(away, axis=1), 1e-6)
+        out = away / distance[:, None]
+        total = np.maximum(np.bincount(index, weight), 1e-9)
+        radius = np.bincount(index, weight * distance) / total
+        mean_out = np.column_stack([np.bincount(index, weight * out[:, k]) / total for k in (0, 1)])
+        off, lever = distance - radius[index], out - mean_out[index]
+        share = weight / count[index]                                       # every slice counts the same, however many points it has
+        step = np.linalg.lstsq((lever * share[:, None]).T @ lever, (lever * share[:, None]).T @ off, rcond=None)[0]
+        center = center + np.clip(step, -0.01, 0.01)
+        weight = 1.0 / (1.0 + (off / 0.002) ** 2)
+        if np.abs(step).max() < 2e-5:
+            break
+    return center, distance, radius[index]
+
+
+def _thickest(radii):
+    """The largest middle value of NEIGHBOURS slices next to each other: A single slice may be off by 5 mm."""
+    some = min(NEIGHBOURS, len(radii))
+    return max(float(np.median(radii[i:i + some])) for i in range(len(radii) - some + 1))
+
+
+def _side(points, heights, face, center, noise):
+    """A can or bottle where it is thickest, from the side that the camera sees: (centre, radius from the curve, half the outline, direction
+    to the camera), or None if too little of it is to be seen."""
+    side = (np.linalg.norm(points[:, :2] - center, axis=1) < ROUND[1] + 0.02) & (heights > SLICE) & (heights < face - max(0.004, 2 * noise))
+    xy, slice_ = points[side][:, :2], (heights[side] // SLICE).astype(int)
+    if len(xy):
+        full = np.bincount(slice_)[slice_] >= SIDE_POINTS
+        xy, slice_ = xy[full], slice_[full]
+    if len(np.unique(slice_)) < 2:
+        return None
+    middle, distance, ring = _axis(xy, slice_, center)
+    off = np.abs(distance - ring)
+    curve, outline = [], []
+    for k in np.unique(slice_):
+        here = slice_ == k
+        if np.median(off[here]) > max(ON_CIRCLE, OF_NOISE * noise):
+            continue
+        flat = xy[here] - xy[here].mean(axis=0)
+        across = flat @ np.linalg.eigh(flat.T @ flat)[1][:, 1]
+        curve.append(float(np.median(distance[here])))
+        outline.append(float(np.ptp(np.percentile(across, [1, 99]))) / 2)
+    toward = xy.mean(axis=0) - middle
+    if len(curve) < 2 or np.linalg.norm(toward) < 1e-4:
+        return None
+    return middle, _thickest(curve), _thickest(outline), toward / np.linalg.norm(toward)
+
+
+def _can(points, heights, face, center, radius, noise):
+    """(centre, radius) of a can or bottle, the middle of three measures. center, radius: of its top face.
+
+    Each of them fails on its own: The shiny lid of a real can was only half seen (41 mm instead of 53). The curve of the side is noisy, the
+    outline ends a few pixels too far out or in. The top of a bottle is its cap and says nothing. The front is where it is seen, so the
+    radius decides how far behind it the axis lies.
+    """
+    side = _side(points, heights, face, center, noise)
+    if side is None:
+        return center, radius
+    middle, curve, outline, toward = side
+    best = (curve + outline) / 2 if radius < CAP * min(curve, outline) else float(np.median([radius, curve, outline]))
+    if not ROUND[0] < best < ROUND[1]:
+        return center, radius
+    return middle + (curve - best) * toward, best
 
 
 def _side_radius(points, heights, center):

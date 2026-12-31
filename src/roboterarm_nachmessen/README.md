@@ -10,8 +10,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | --- | --- |
 | `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
 | `config/blicke.txt` | Vorrat an 12900 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
-| `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Oberseite vermessen |
-| `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger |
+| `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Schachteln nach ihrer Oberseite vermessen, Dosen und Flaschen dazu nach ihrer Seite |
+| `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger, auf Wunsch so verschmiert und verrauscht wie die der wirklichen Kamera. `trim` schneidet die verschmierten Ränder weg, auch aus wirklichen Bildern |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
 | `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
 | `roboterarm_nachmessen/platz.py` | Sucht mit dem Gegenstand in der Hand einen Platz zum Abstellen, siehe [Abstellen](#abstellen) |
@@ -19,7 +19,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 40 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_nachmessen.py` | 78 Prüfungen, ohne ROS und ohne Hardware |
 | `test/test_karte.py`, `test/test_umsehen.py` | 85 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_platz.py` | 13 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
@@ -138,6 +138,36 @@ Mit `tools/nachmessen/studie.py`: je 30 Gegenstände jeder Art an zufälligen St
 
 Alle 360 Fälle wurden gemessen. Der Fehler liegt fast ganz längs der Blickrichtung. Quer dazu bleibt er unter 0,3 mm. Daraus folgt für B2: Der Maßstab der Tiefe muss auf 1 % stimmen.
 
+## Mit der wirklichen Kamera
+
+Am 31.12.2026 stand die Gemini zum ersten Mal über wirklichen Dingen ([`tools/kameratest`](../../tools/kameratest/README.md)). Drei Dinge waren anders als in den künstlichen Bildern:
+
+- **Kanten verschmieren.** Ein Gegenstand reicht im Bild 2 bis 6,5 Bildpunkte (von 640) über seine Kante hinaus, links weiter als rechts, und von dort zieht sich ein Schleier zum Tisch. Das macht jede Kamera so, die kleine Ausschnitte zweier Bilder vergleicht. `tiefe.trim` lässt deshalb 3,5 Bildpunkte neben jedem Tiefensprung weg.
+- **Das Rauschen hängt zusammen,** über etwa 5 Bildpunkte. Über Nachbarn zu mitteln hilft also nicht. Die Oberseite sucht `messen.py` jetzt dort, wo sich die Höhen häufen, nicht mehr dicht unter dem höchsten Punkt.
+- **Blanke Deckel** sind nur teilweise zu sehen. Eine Dose oder Flasche misst der Arm darum dreifach: nach der Oberseite, nach der Rundung ihrer Seite und nach ihrem Umriss. Der mittlere Wert zählt.
+
+Dieselben elf Aufnahmen, 1280 × 800, Kamera 40 bis 49 cm entfernt, also etwa doppelt so weit wie am Arm (Abweichung vom Zollstock in mm):
+
+| Ding | Breite vorher | Breite jetzt |
+| --- | --- | --- |
+| Dose 53 mm | +19 | +4 |
+| Flasche 55 mm | +11 | +5 |
+| Tassen 88 und 75 mm | −2, +4 | −3, +1 |
+| Schachteln 57 und 96 mm | +2, −5 | +1, +1 |
+| niedrige Schachtel 95 × 107 × 61 mm, fünfmal | −82, −75, 0, 0, −27 | +2, +3, +7, +5, 0 |
+
+Höhen stimmen auf 5 mm, vorher in acht von elf Fällen auf 1,5 mm und sonst bis 12 mm daneben. Der abgeschnittene Rand kostet bei dünnen Rändern oben etwas.
+
+Die künstliche Kamera kann das jetzt nachmachen (`tiefe_echt` in `nachmessen.yaml`). Dieselbe Studie damit, 40 Gegenstände je Art, 18 bis 32 cm entfernt:
+
+| Art | Lage vorher, größter Fehler | Lage jetzt | Breite vorher | Breite jetzt |
+| --- | --- | --- | --- | --- |
+| Dose | 6,6 mm | 1,2 bis 1,9 mm (rms), höchstens 4,5 mm | +4,1 bis +6,4 mm | −0,9 bis −0,1 mm |
+| Becher | 91 mm | 1,1 bis 1,4 mm, höchstens 2,2 mm | +5,4 bis +14,7 mm | +1,1 bis +2,5 mm |
+| Schachtel | 110 mm | 1,2 bis 1,9 mm, höchstens 2,9 mm | +4,5 bis +8,0 mm | +1,1 bis +2,6 mm |
+
+Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von 120 wurde jetzt einer nicht gemessen (Zweifel). Umsehen, Karte und Abstellen rechnen noch mit der alten Kamera, das ist der nächste Schritt.
+
 ## Prüfen
 
 ```bash
@@ -146,6 +176,10 @@ pytest src/roboterarm_nachmessen/test
 
 ```bash
 python3 tools/nachmessen/studie.py 90 0.01
+```
+
+```bash
+python3 tools/nachmessen/studie.py 90 0 0 echt
 ```
 
 Der ganze Ablauf mit Arm, Bahnplanung und Griff steht in `roboterarm_bringup`, siehe dort `nachmessen_sim.launch.py` und `test/ablauf_nachmessen.py`.

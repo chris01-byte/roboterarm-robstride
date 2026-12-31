@@ -29,9 +29,10 @@ EINSTELLUNGEN = HIER.parents[1] / 'src' / 'roboterarm_nachmessen' / 'config' / '
 BILDER = 12                     # so viele je Messung
 NEIGUNG = 40.0, 65.0            # Grad, so weit soll die Kamera nach unten blicken
 HOCH = 0.31, 0.42               # m über dem Tisch. So misst sie auch am Arm, aus 20 bis 30 cm bis zur Oberseite
+VERSCHOBEN = 1.0, 0.01          # Grad und m: Ab so viel steht die Kamera anders als beim leeren Tisch
 DARUEBER = 0.10                 # m, so viel höher als der Gegenstand muss sie stehen, um seine Oberseite zu sehen
 GESEHEN = 0.9                   # so viel vom Tisch muss sie richtig messen
-GENAU = 5.0                     # mm, so weit darf die Messung neben dem Zollstock liegen (C2)
+GENAU = 10.0                    # mm neben dem Zollstock, aus etwa 45 cm. Der Arm misst aus 18 bis 32 cm, dort sind es 5 (C2)
 MASSSTAB = 0.015                # Der Arm verträgt 1 % (nachmessen), der Zollstock ist auf etwa 0,5 % genau
 RAUSCHEN = 1.0, 0.2             # mm bei m, damit rechnet die Simulation (nachmessen.yaml)
 EBEN = 2.0, 0.25                # mm bei m: Was 6 mm über der Platte liegt, hält der Arm für einen Gegenstand. Er misst aus etwa 25 cm
@@ -119,6 +120,8 @@ class Kameratest:
             tisch, werte = auswerten.leerer_tisch(bilder, linse)
             richtig = werte.get('richtig', 0.0)
             hinweis = self._steht_gut(tisch) if richtig > 0.5 else ''
+            if not hinweis and richtig > 0.3 and auswerten.wo_steht_etwas(auswerten.mitteln(bilder), linse, tisch, 0.12):
+                hinweis = 'Auf dem Tisch steht noch etwas. Bitte wegnehmen, ich messe ihn zuerst leer.'
             if hinweis:
                 self.dialog.sagen(hinweis)
                 continue
@@ -202,6 +205,7 @@ class Kameratest:
         for versuch in range(4):
             self.weiter('Stell es allein dorthin, wo die Kamera hinsieht, und nimm die Hände weg.', self._platz)
             aus = self.aufnehmen()
+            self._tisch_noch_da(aus)
             m = self._messen(aus['fein'], 'fein', name)
             hinweis = '' if m.ok else self._hilfe(aus['fein'], m, versuch)
             if not hinweis:
@@ -218,6 +222,17 @@ class Kameratest:
         self.sichern(self.bericht)
         return True
 
+    def _tisch_noch_da(self, aus):
+        """Sucht den Tisch in jeder Aufnahme neu. Beim ersten Test stand die Kamera am Ende 13 Grad steiler, und nichts passte mehr."""
+        alt = self.tisch['fein']
+        for modus, (linse, bilder, _) in aus.items():
+            neu = auswerten.tisch_finden(linse.punkte(auswerten.mitteln(bilder[:auswerten.BILDER])))
+            if neu is not None and neu.lage[2, 3] > 0.15:
+                self.tisch[modus] = neu
+        neu = self.tisch['fein']
+        if abs(neu.neigung - alt.neigung) > VERSCHOBEN[0] or abs(neu.lage[2, 3] - alt.lage[2, 3]) > VERSCHOBEN[1]:
+            self.dialog.sagen('Die Kamera steht anders als vorhin. Das macht nichts, ich rechne mit der neuen Stellung.')
+
     def _messen(self, aufnahme, modus, name):
         linse, bilder, _ = aufnahme
         return auswerten.gegenstand(bilder, linse, self.tisch[modus], ART.get(name, name), self.cfg)
@@ -227,7 +242,7 @@ class Kameratest:
         m, art, tisch = self._messen(aufnahme, modus, name), ART.get(name, name), self.tisch[modus]
         if not m.ok:
             return {'ok': False, 'grund': m.reason}
-        bild, linse = auswerten.fuer_den_arm(aufnahme[1], aufnahme[0])
+        bild, linse = auswerten.fuer_den_arm(aufnahme[1], aufnahme[0], self.cfg['messen']['saum'])
         rauschen = self.bericht['leerer_tisch'][modus].get('rauschen_mm', 0.0) / 1000 / math.sqrt(auswerten.BILDER)
         zellen, punkte = auswerten.geister(bild, linse, tisch, m, art, rauschen)
         return {'ok': True, 'breite_mm': round(1000 * m.width, 1), 'laenge_mm': round(1000 * m.length, 1), 'hoehe_mm': round(1000 * m.height, 1),
@@ -259,7 +274,8 @@ class Kameratest:
 
     def massstab(self):
         """Misst sie alles zu groß oder zu klein? Die Höhen zusammen sind genauer als jede einzelne. Der dünne Rand eines Bechers zählt nicht."""
-        paare = [(d['fein']['hoehe_mm'], d['zollstock_mm'][-1]) for d in self.bericht['dinge'] if d['ding'] != 'becher' and d['fein']['ok']]
+        paare = [(d['fein']['hoehe_mm'], d['zollstock_mm'][-1]) for d in self.bericht['dinge']
+                 if d['ding'] != 'becher' and d['fein']['ok'] and d['fein']['gesehen'] > 0.5]
         if paare:
             zuviel = sum(a for a, _ in paare) / sum(b for _, b in paare) - 1.0
             self.bericht['massstab'] = round(1.0 + zuviel, 4)

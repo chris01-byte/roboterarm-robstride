@@ -6,21 +6,23 @@ neighbour close by, the reported spot off by the OAK's error, the camera
 looking at the spot from 0.18 to 0.32 m and 35 to 65 degrees down. Errors are
 split into along the view (horizontal) and across it.
 
-usage: python studie.py [trials] [scale_error] [seed]
+usage: python studie.py [trials] [scale_error] [seed] [echt]
+    echt: with what was measured on the real camera (tiefe_echt in nachmessen.yaml)
 """
 import math
 import sys
+from dataclasses import replace
 
 import numpy as np
 
-from roboterarm_nachmessen import kuenstlich, messen
+from roboterarm_nachmessen import kuenstlich, messen, tiefe
 
 KINDS = ('dose', 'becher', 'schachtel')
 
 
-def run(trials=60, scale=0.0, seed=0, oak_sigma=0.025, neighbour=0.3, log=print):
+def run(trials=60, scale=0.0, seed=0, oak_sigma=0.025, neighbour=0.3, log=print, real=False):
     world = kuenstlich.World()
-    world.camera = world.camera.__class__(**{**world.camera.__dict__, 'scale': scale})
+    world.camera = replace(tiefe.from_config(world.cfg, real), scale=scale)
     rng = np.random.default_rng(seed)
     sc = world.scene
     rows = {k: [] for k in KINDS}
@@ -78,5 +80,5 @@ def run(trials=60, scale=0.0, seed=0, oak_sigma=0.025, neighbour=0.3, log=print)
 
 
 if __name__ == '__main__':
-    args = sys.argv[1:]
-    run(int(args[0]) if args else 60, float(args[1]) if len(args) > 1 else 0.0, int(args[2]) if len(args) > 2 else 0)
+    args = [a for a in sys.argv[1:] if a != 'echt']
+    run(int(args[0]) if args else 60, float(args[1]) if len(args) > 1 else 0.0, int(args[2]) if len(args) > 2 else 0, real='echt' in sys.argv)

@@ -37,7 +37,7 @@ Wie dunkel darf es werden, und hilft eine Lampe neben der Kamera? Dafür gibt es
 | Bilder je Sekunde, Verzug der Aufnahmezeit | mindestens 14 je Sekunde | Kabel und Anschluss, später der Treiber (A8) |
 | Rauschen von Bild zu Bild | höchstens 1 mm bei 20 cm, 5,3 mm bei 46 cm | Damit rechnet die Simulation (`nachmessen.yaml`) |
 | Ebene: Ist der Tisch auch im Bild flach? | auf 2 mm bei 25 cm, 6,8 mm bei 46 cm | Was 6 mm über der Platte liegt, hält der Arm für einen Gegenstand |
-| Breite und Höhe von Dose, Flasche, Becher, Schachtel | auf 5 mm wie mit dem Zollstock | C2 |
+| Breite und Höhe von Dose, Flasche, Becher, Schachtel | auf 10 mm wie mit dem Zollstock | C2. Die Kamera steht hier doppelt so weit weg wie am Arm, dort sind es 5 mm |
 | Maßstab aus allen Höhen | auf 1,5 % | Der Arm verträgt 1 %, der Zollstock ist auf etwa 0,5 % genau |
 | Wie nah etwas sein darf | ab 60 mm | Die Finger stehen 5 bis 12 cm vor der Kamera |
 
@@ -47,8 +47,8 @@ Jede Messung läuft dreimal, damit klar ist, was der Arm nehmen soll:
 
 | Name | Voreinstellung der Kamera | Auflösung |
 | --- | --- | --- |
-| `fein` | Nähe („Close Range“), nur damit misst sie ab 5 cm | 1280 × 800, danach richtet sich das Urteil |
-| `grob` | Nähe | 848 × 530 |
+| `fein` | „Close Range Default“, nur mit einer Einstellung für die Nähe misst sie ab 5 cm | 1280 × 800, danach richtet sich das Urteil |
+| `grob` | dieselbe | 848 × 530 |
 | `fern` | die, mit der sie startet | 1280 × 800 |
 
 Durchsichtige Gläser sind nicht dabei (Entscheidung des Besitzers vom 30.12.2026).
