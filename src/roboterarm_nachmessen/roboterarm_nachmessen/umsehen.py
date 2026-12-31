@@ -40,6 +40,9 @@ GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noc
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
 MIT_NEIGUNG = 4                 # so viele Blicke lang wartet er auf einen Griff mit der gewünschten Neigung (griffe)
 BLIND = 'neben der Schulter hat der Roboter nicht weit genug nach hinten gesehen'
+# Wäre ohne das schon ein Griff bekannt, sieht er noch so oft hin. Fehlen dem besten anderen dann noch so viele Zellen, hört er auf: Von
+# weiter weg heranfahren geht schneller. Vorher sah er zehnmal hin und bat die Person, Platz zu machen (31.12.2026).
+NOCH, ZU_VIEL = 4, 100
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
 HEBEN = griffablauf.HOCH_HALTEN, 0.04
@@ -565,6 +568,20 @@ class Wege:
                     break
         return (sorted(out, key=lambda w: w[:2]) + sorted(zuletzt, key=lambda w: w[:2]))[:anzahl]
 
+    def nur_blind(self, karte):
+        """Wäre jetzt ein Griff ganz bekannt, wenn der Roboter beim Heranfahren weiter nach hinten gesehen hätte?"""
+        belegt = karte.nur_belegtes()
+        for n, (g, haltungen, grund) in enumerate(self.strecken):
+            if grund or n in self.ohne or self.geht(n) or self._geht[n] != BLIND or self._versperrt(belegt, haltungen):
+                continue
+            if n not in self._raeume:
+                self._raeume[n] = self._raum(g, haltungen)
+            if self._raeume[n] is not None:
+                frei, gesehen, _ = self._raeume[n]
+                if not (frei & (karte.zustand == karten.BELEGT) | gesehen & (karte.zustand == karten.UNBEKANNT)).any():
+                    return True
+        return False
+
     def fuer_moveit(self, karte, nummern):
         """Dieselbe Karte, nur frei, wo für diese Griffe allein MoveIts Hülle in Ungesehenes ragt, nicht der wirkliche Arm.
 
@@ -593,6 +610,7 @@ class Fund:
     ziel: object = None                                 # Hülle des Gegenstands für die Planung
     etwas_da: bool = False                              # An der Stelle steht etwas, wenn auch vielleicht nicht ganz zu sehen
     erreichbar: bool = False                            # Gäbe es einen Griff, wenn sonst nichts da wäre?
+    blind: bool = False                                 # Ohne wahl: Es gäbe einen, wenn der Roboter weiter nach hinten gesehen hätte
     blicke: int = 0
     unbekannt: list = field(default_factory=list)       # je Blick: so viele Zellen fehlten danach noch auf dem Weg
 
@@ -601,6 +619,8 @@ class Fund:
         """Ergebnis für arm/griff, wenn es keinen Griff gibt (contracts/griff.md)."""
         if self.messung is None:                        # ohne einen einzigen Blick weiß er nicht, ob dort etwas steht
             return griffmeldung.ZUGESTELLT if self.etwas_da or not self.blicke else griffmeldung.NICHT_GEFUNDEN
+        if self.blind:
+            return griffmeldung.ZU_KURZ
         return griffmeldung.ZUGESTELLT if self.erreichbar else griffmeldung.NICHT_ERREICHBAR
 
     def ort(self, scene):
@@ -628,6 +648,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     bestaetigt = False                                  # Hat die Handkamera die Fläche schon in der gemessenen Höhe gesehen?
     vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
     verweigert, geduld = set(), False                   # Blicke, zu denen MoveIt keinen Weg fand
+    blind = None                                        # nach so vielen Blicken lag es nur noch daran, siehe Wege.nur_blind
 
     def suchen(ganz):
         """Die besten Blicke, die noch nicht dran waren, und welche Zellen sie zeigen sollen, None beim Messen aus der Nähe.
@@ -721,13 +742,19 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             out.plan = planen(out)
             if out.plan:
                 out.unbekannt.append(0)
-                out.grund = ''
+                out.grund, out.blind = '', False
                 return out
             abgelehnt.update(n for _, n, *_ in bekannt)
             wege.ohne.update(abgelehnt)
             out.wahl, out.karte, out.fuer_moveit = [], karte, None
         masken = [w[-1] for w in wahl] if wahl and wahl[0][0] else []       # leer: Der Weg zum besten Griff ist schon bekannt
         out.erreichbar = bool(wahl) or wege.erreichbar
+        if genau and blind is None and wege.nur_blind(frei):
+            blind = out.blicke
+        out.blind = blind is not None
+        if out.blind and (not out.erreichbar or out.blicke - blind >= NOCH and (not wahl or wahl[0][0] > ZU_VIEL)):
+            out.grund = BLIND
+            break
         if wahl:
             out.unbekannt.append(wahl[0][0])
             out.grund = (f'auf dem Weg zum Griff sind {wahl[0][0]} Zellen nicht zu sehen' if wahl[0][0] else

@@ -242,6 +242,20 @@ def test_driving_back_draws_the_elbow_only_through_what_somebody_saw(welt):
     assert geht[-0.50] == geht[None] and geht[-0.50] > geht[-0.40] >= geht[-0.21], 'einen halben Meter weit muss jemand gesehen haben'
 
 
+@pytest.mark.parametrize('hinten, ergebnis', [(0.32, griffmeldung.ZU_KURZ), (0.50, None)])
+def test_if_only_the_view_to_the_rear_is_missing_he_says_that(welt, hinten, ergebnis):
+    """Fund der Fahr-Sitzung vom 31.12.2026: Der Roboter fuhr aus zu kurzer Entfernung an, und der Arm bat dreimal die Person, vor einem
+    leeren Tisch Platz zu machen."""
+    scene, ort = vor(welt, 0.75, tief=0.15, seitlich=-0.115)
+    eng = flaeche.mit_seiten(scene, (-0.80, 0.80, -hinten))
+    fund, war = umsehen_mit(welt, eng, ort, [dose(scene, ort)], wahr=scene)
+    if ergebnis is None:
+        assert fund.wahl and not fund.blind, fund.grund
+    else:
+        assert not fund.wahl and fund.blind and fund.grund == umsehen.BLIND and fund.meldung == ergebnis
+        assert len(war) < umsehen.BLICKE and 'weiter weg' in griffmeldung.satz(fund.meldung, 'Dose')
+
+
 def test_in_a_lane_too_narrow_to_look_he_says_so(welt):
     """Nicht „nicht gefunden“: Er hat gar nicht hingesehen."""
     scene, ort = vor(welt, 0.90, 0.10, seitlich=0.0)

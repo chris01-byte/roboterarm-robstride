@@ -10,8 +10,8 @@ import uuid
 from .flaeche import RAHMEN
 
 GEGRIFFEN, ZU_SCHWER, NICHT_GEFUNDEN, NICHT_ERREICHBAR = 'gegriffen', 'zu_schwer', 'nicht_gefunden', 'nicht_erreichbar'
-ZUGESTELLT, LEER, VERLOREN, ABGEBROCHEN = 'zugestellt', 'leer', 'verloren', 'abgebrochen'
-ERGEBNISSE = (GEGRIFFEN, ZU_SCHWER, NICHT_GEFUNDEN, NICHT_ERREICHBAR, ZUGESTELLT, LEER, VERLOREN, ABGEBROCHEN)
+ZUGESTELLT, ZU_KURZ, LEER, VERLOREN, ABGEBROCHEN = 'zugestellt', 'zu_kurz_angefahren', 'leer', 'verloren', 'abgebrochen'
+ERGEBNISSE = (GEGRIFFEN, ZU_SCHWER, NICHT_GEFUNDEN, NICHT_ERREICHBAR, ZUGESTELLT, ZU_KURZ, LEER, VERLOREN, ABGEBROCHEN)
 THEMA = 'arm/griff'
 
 
@@ -33,6 +33,8 @@ def satz(ergebnis, gegenstand=None, gewicht=None):
         NICHT_ERREICHBAR: f'{name} ist für den Arm nicht erreichbar.',
         ZUGESTELLT: f'{name} ist für den Arm zugestellt: Er sieht keinen Weg, auf dem er sicher nichts anderes berührt. '
                     'Bitte Platz machen oder den Gegenstand weiter nach vorn stellen.',
+        ZU_KURZ: f'{name} ist von hier nicht sicher zu greifen: Der Roboter hat neben sich nicht weit genug nach hinten gesehen. '
+                 'Er muss noch einmal von weiter weg heranfahren.',
         LEER: f'{name} war beim Zugreifen nicht mehr da.',
         VERLOREN: f'{name} ist aus dem Greifer gerutscht. Bitte nachsehen.',
         ABGEBROCHEN: 'Der Griff wurde abgebrochen. Bitte nachsehen, wo der Gegenstand steht.',

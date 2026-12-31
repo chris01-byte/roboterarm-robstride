@@ -48,6 +48,7 @@ Bei allen drei gleich, `Ergebnis.msg`. Es sagt nicht nur, ob es ging, sondern au
 | `eingenommen` | haltung | `WEITER` | der Roboter darf fahren |
 | `leer` | holen | `NOCHMAL` | beim Zugreifen war er nicht mehr da |
 | `zugestellt` | holen | `ANDERS_STEHEN` | kein Weg, auf dem der Arm sicher nichts anderes berührt. Beim zweiten Mal muss jemand Platz machen |
+| `zu_kurz_angefahren` | holen | `ANDERS_STEHEN` | es läge ein Griff bereit, aber neben der Schulter hat der Roboter nicht 0,5 m weit nach hinten gesehen ([`flaeche.md`](flaeche.md), Regel 9). Dieselbe Stelle noch einmal anfahren hilft nur von weiter weg, am Tisch ab 1,05 m vor der Kante |
 | `nicht_erreichbar` | holen, abstellen | `ANDERS_STEHEN`, ohne `ort` `PERSON` | von hier aus kommt der Arm nicht hin |
 | `kein_platz` | abstellen | `ANDERS_STEHEN` | vor dem Arm ist kein freier Platz. Er behält den Gegenstand |
 | `zu_nah` | haltung, abstellen | `ANDERS_STEHEN` | am Tisch ist für die Fahrhaltung kein Platz: erst gerade zurückfahren, dann noch einmal. Beim Abstellen: Der Roboter steht näher als 39 cm vor der Kante |
