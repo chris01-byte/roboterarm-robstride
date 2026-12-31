@@ -187,7 +187,9 @@ def ganz_zu_sehen(kamera, lage, davor, ziel, rand):
     """Liegt die Oberseite eines Gegenstands mit etwas Rand ganz im Bild, und nichts davor?
 
     davor: Tiefenbild, in dem nichts näher sein darf als sie, das der Finger, ein aufgenommenes oder ein grobes (_davor).
-    Sieht die Kamera nur einen Teil von ihm, misst sie ihn zu schmal und an der falschen Stelle.
+    Sieht die Kamera nur einen Teil von ihm, misst sie ihn zu schmal und an der falschen Stelle. Auch der verwischte Rand von etwas
+    zählt, das davor steht (negativ, tiefe.trim): Sonst hielt er den schmalen Streifen einer halb verdeckten Dose für die ganze. Sein
+    eigener verwischter Rand darf dabei näher sein als er selbst, je flacher der Blick, desto mehr.
     """
     w = np.linspace(0.0, 2 * np.pi, 24, endpoint=False)
     x, y, z = ziel.center
@@ -199,8 +201,10 @@ def ganz_zu_sehen(kamera, lage, davor, ziel, rand):
     if u.min() < 3 or v.min() < 3 or u.max() > kamera.width - 4 or v.max() > kamera.height - 4:
         return False
     je = kamera.width // davor.shape[1]
-    hier = davor[v // je, u // je]
-    return not np.any((hier > 0) & (hier < p[:, 2] - 0.010))
+    hier = np.abs(davor[v // je, u // je])
+    flach = min(4.0, np.hypot(*(lage[:2, 3] - (x, y))) / max(lage[2, 3] - z - ziel.height / 2, 1e-3))
+    saum = kamera.smear * kamera.width / 640 / kamera.fx * p[:, 2] * flach
+    return not np.any((hier > 0) & (hier < p[:, 2] - 0.010 - saum))
 
 
 def messfehler(ziel, orte):
@@ -241,6 +245,7 @@ class Umsicht:
         self._am_koerper = {}                           # Nummer der Haltung -> hält sie Abstand zum Roboter selbst?
         self._eng_in = None, 0, None                    # Karte, Bilder darin, und siehe _eng für jede Haltung
         self.q = np.radians(np.loadtxt(kuenstlich.share('roboterarm_nachmessen') / 'config' / 'blicke.txt'))
+        self.q = self.q[~sieht_sich_selbst(world, self.q)]          # wie weit das Bild reicht, ist bei jeder Kamera etwas anders
         self.punkte = punkte(arm, self.q)
         # Der Körper des Roboters steht fest, was an ihn stößt, fällt gleich weg.
         self.koerper = self._koerper(world.scene)
@@ -687,6 +692,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             if weg > (ANDERER if ganz_da else world.cfg['messen']['halb']):
                 messung = replace(messung, ok=False, reason='dort steht etwas anderes')
         out.etwas_da |= messung.ok or 'Zweifel' in messung.reason
+        if messung.ok and messung.width > griff.GREIFBAR:       # von Weitem verschmilzt er manchmal mit dem, was dicht daneben steht
+            messung = replace(messung, ok=False, reason='breiter, als der Greifer sich öffnet, oder etwas steht direkt daneben')
         if messung.ok:
             if ganz_da:
                 hier = float(messfehler(ziel, lage[:3, 3])[0])
@@ -694,7 +701,9 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                     out.messung, out.ziel, fehler, genau = messung, ziel, hier, hier <= GENAU
                     wege, abgelehnt = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben, neigung)), Counter()
             elif out.messung is None and math.dist(messung.details['gesehen'], stelle) > UNGEFAEHR[0]:
-                stelle = messung.details['gesehen']                 # halb gesehen sagt immerhin, wo er ungefähr steht
+                weg = messung.details['gesehen'] - np.asarray(ort, float)[:2]       # halb gesehen sagt immerhin, wo er ungefähr steht
+                weiter = 1.0 if daneben is None else min(1.0, daneben / max(np.linalg.norm(weg), 1e-9))    # aber nicht weiter weg, als es sein kann
+                stelle = ort[:2] + weiter * weg
         if out.messung is None:
             out.grund = 'der Gegenstand ist nicht ganz zu sehen' if messung.ok else messung.reason
             if not out.etwas_da and leer_gesehen(karte, stelle, world.cfg['messen']['suchradius']):

@@ -16,16 +16,6 @@ NEIGUNG, UNTEN, RADIUS, HOCH = math.radians(20), 0.06, 0.0325, 0.115
 VORN = 0.42                     # m vor der Kante steht der Roboter beim Abstellen
 
 
-@pytest.fixture(scope='module', autouse=True)
-def schneller():
-    """Weniger Haltungen als am Arm. Er sieht dann öfter hin, aber die Prüfungen dauern halb so lange."""
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(aufrecht, 'KNOTEN', 700)
-        m.setattr(platz, 'VORRAT', 20000)
-        m.setattr(platz, 'STELLEN', 6)
-        yield
-
-
 @pytest.fixture(scope='module')
 def umsicht():
     """Ohne den breitesten Teil der Glocke: An ihm steht die Hand des Beispielkörpers in der Fahrhaltung nur 6 mm. HomeMYs ist schmaler."""
@@ -65,8 +55,8 @@ class Versuch:
 
     def aufnehmen(self):
         w, lage = self.world, self.world.arm.camera(self.q)
-        leiser = replace(w.camera, noise_02=w.camera.noise_02 / math.sqrt(3))
-        return (lage, tiefe.render(leiser, lage, self.zu_sehen, rng=self.zufall, gripper=self.suche.blicke.bild), 3,
+        leiser = tiefe.averaged(w.camera, 3)
+        return (lage, w.trim(tiefe.render(leiser, lage, self.zu_sehen, rng=self.zufall, gripper=self.suche.blicke.bild), lage), 3,
                 w.gripper_filter(w.arm.link6(self.q)))
 
     def bleibt_im_gesehenen(self, weg, scene, leer=False):
@@ -111,7 +101,8 @@ def test_the_object_hides_the_middle_of_every_picture(leer):
 
 def test_on_an_empty_surface_it_finds_a_place(leer):
     p = leer.platz
-    assert p.stelle is not None and p.grund == '' and 1 <= p.blicke <= platz.BLICKE and p.unbekannt[-1] == 0
+    assert p.stelle is not None and p.grund == '' and 1 <= p.blicke <= platz.BLICKE
+    assert not leer.suche._fehlt(p.stelle).any(), 'am Platz ist alles gesehen'
     tisch = next(b for b in leer.scene.obstacles if b.name == 'tisch')
     rand = [(p.stelle.ort[0] + RADIUS * math.cos(a), p.stelle.ort[1] + RADIUS * math.sin(a), leer.scene.table_top_z - 0.005)
             for a in np.linspace(0, 2 * math.pi, 24)]
@@ -170,6 +161,35 @@ def test_between_other_things_it_touches_nothing(umsicht, huelle):
     for weg, traegt in (*((w, getragen) for w, _ in v.wege), (p.weg, getragen), (p.stelle.haltungen[vor - 1:], getragen), (p.stelle.haltungen[:vor], ())):
         assert check_path(v.world.geometry, wahr, JOINTS, weg, margin=0.005, attached=traegt) is None
     assert all(math.dist(p.stelle.ort, (d.x, d.y)) > RADIUS + d.radius + 0.005 for d in dinge if isinstance(d, tiefe.Cylinder))
+
+
+@pytest.mark.parametrize('bis, hoch, eben', [(0.0, 0.0, True), (0.0, 0.008, False), (0.01, 0.008, False), (0.03, 0.008, True), (0.09, 0.008, True),
+                                            (0.0, 0.003, True)])
+def test_a_place_with_something_flat_under_half_of_it_is_not_level(leer, monkeypatch, bis, hoch, eben):
+    """Bis zu dieser Stelle hinter seiner Mitte liegt etwas, so hoch. Liegt es weit genug unter ihm, steht er darauf gerade."""
+    s, zufall = leer.suche, np.random.default_rng(1)
+    stelle = platz.Stelle((0.50, -0.05), None, None)
+    xy = np.array(stelle.ort) + zufall.uniform(-0.08, 0.08, (3000, 2))
+    z = leer.scene.table_top_z + np.where(xy[:, 0] < stelle.ort[0] + bis, hoch, 0.0) + zufall.normal(0.0, 0.002, 3000)
+    monkeypatch.setattr(s, 'punkte', [(0.35, np.column_stack([xy, z]))])
+    assert s._eben(stelle) == eben
+    monkeypatch.setattr(s, 'punkte', [(0.35, np.zeros((0, 3)))])
+    assert s._eben(stelle), 'was niemand sah, sagt nichts, danach fragt schon die Karte'
+
+
+@pytest.mark.parametrize('zufall', [1])
+def test_it_does_not_stand_half_on_a_phone(umsicht, huelle, zufall):
+    """8 mm hoch, das ist für die Karte aus der Ferne noch Platte. Halb darauf stünde er schief."""
+    scene = flaeche_vor(umsicht.world, 0.75)
+    x, y = scene.table_front_x + platz.AM_LIEBSTEN[0] + 0.02, platz.AM_LIEBSTEN[1] - 0.045
+    handy = tiefe.Box('handy', (x, y, scene.table_top_z + 0.004), (0.15, 0.075, 0.008), 0.3 * zufall)
+    v = Versuch(umsicht, huelle, scene, [handy], zufall=zufall)
+    assert v.platz.stelle is not None, v.platz.grund
+    c, s = math.cos(handy.yaw), math.sin(handy.yaw)
+    mitte = v.platz.stelle.ort[0] - x, v.platz.stelle.ort[1] - y
+    fuss = [(mitte[0] + r * math.cos(a), mitte[1] + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 48) for r in (0.5 * RADIUS, RADIUS)]
+    darauf = np.mean([abs(c * dx + s * dy) < 0.075 and abs(c * dy - s * dx) < 0.0375 for dx, dy in fuss])
+    assert darauf < 0.05 or darauf > 0.95, f'{darauf:.0%} von ihm auf dem Handy'
 
 
 def test_beside_a_wall_it_finds_where_to_look_from_and_where_to_put_it(umsicht, huelle):

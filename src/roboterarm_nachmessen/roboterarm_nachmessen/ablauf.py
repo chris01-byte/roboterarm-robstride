@@ -309,8 +309,8 @@ class Looker:
         depths = np.stack(depths)
         seen = (depths > 0).sum(axis=0) * 2 > len(depths)               # a pixel counts if most images have a value there
         depth = np.nanmedian(np.where(~seen, 0.0, np.where(depths > 0, depths, np.nan)), axis=0)
-        return (self.world.arm.camera(self.joints), self.world.trim(depth), len(depths),
-                self.world.gripper_filter(self.world.arm.link6(self.joints)))
+        cam = self.world.arm.camera(self.joints)
+        return cam, self.world.trim(depth, cam), len(depths), self.world.gripper_filter(self.world.arm.link6(self.joints))
 
     def _on_joints(self, msg):
         if all(n in msg.name for n in JOINTS):
@@ -478,7 +478,7 @@ class Looker:
         results = []
         for msg in self._fresh(frames):
             cam = self.world.arm.camera(self.joints)
-            world_pts = self.world.camera.points(self.world.trim(depth_of(msg))) @ cam[:3, :3].T + cam[:3, 3]
+            world_pts = self.world.camera.points(self.world.trim(depth_of(msg), cam)) @ cam[:3, :3].T + cam[:3, 3]
             results.append(messen.measure(world_pts, hint, kind, self.world.cfg,
                                           self.world.gripper_filter(self.world.arm.link6(self.joints)),
                                           self.world.scene.table_top_z))

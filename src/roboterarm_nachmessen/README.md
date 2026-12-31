@@ -19,9 +19,9 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 78 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 85 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
-| `test/test_platz.py` | 13 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
+| `test/test_nachmessen.py` | 83 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 89 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_platz.py` | 20 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -64,6 +64,10 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 | --- | --- | --- |
 | Die Kamera sah durch eine Zelle hindurch | frei | Dahinter war etwas zu messen, also ist davor nichts |
 | Etwas getroffen | belegt | Bleibt es auch bei Zweifel, bis ein deutlich näherer Blick anderes zeigt |
+| Höchstens zwölf getroffene Zellen, die ringsum an Freies grenzen | frei | Ein Krümel aus Rauschen, er müsste schweben. In den wirklichen Bildern lag neben jedem zweiten Ding einer |
+| Verwischter Rand eines Dings | davor frei, dort gesperrt | Bis dorthin sah die Kamera nichts. Ob dort noch das Ding ist, weiß sie nicht |
+| Durch die Mitte der Zelle ging ein Blick ins Freie, und höchstens 15 mm daneben steht etwas Bekanntes | frei | Nur dessen verwischter Rand ließ das offen. Kein anderer Blick könnte es klären |
+| Die Platte, aus höchstens 33 cm gesehen | darüber frei bis 3 cm | Von weiter weg rauscht das Bild so stark, dass etwas 1 cm Hohes darauf liegen könnte |
 | Kein Messwert dahinter | gesperrt | Weiter als 1 m misst die Gemini laut Hersteller nicht. Glas gibt auch keinen Wert |
 | Schmale Lücken an Kanten, bis 6 mm | zählen wie das Nächste daneben | Die hat jede Stereokamera. Wie breit sie wirklich sind, zeigt A8 |
 | Schatten hinter dem Gegenstand, bis 25 mm | zählt nicht | Er selbst verdeckt den Blick, und die Finger gehen neben ihm vorbei |
@@ -83,6 +87,8 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 - **Glas und Spiegelndes** sieht eine Stereokamera schlecht. Zeigt sie an einem Glas vorbei die Platte dahinter, gilt es als frei. Das muss A8 mit echten Gläsern klären; helfen kann die OAK, die sie im Farbbild erkennt.
 - **Weiter als 9 cm vor der Kante** sieht er nicht selbst nach. Wie viel Platz neben dem Roboter ist, sagt ihm der Roboter, siehe [Vertrag](../../contracts/flaeche.md).
 - **Bewegt sich etwas** nach dem letzten Blick, merkt er es nicht.
+- **Was flacher ist als 1 cm,** etwa ein Handy, übersieht er von weiter weg. Jede Bahn bleibt so weit über der Platte. Beim Abstellen prüft er, ob der Platz eben ist (`Suche._eben`).
+- **Dünnes** wie Trinkhalm oder Kabel kann die Kamera ganz verlieren, sie vergleicht kleine Bildausschnitte. Wie dünn es sein darf, zeigt A8.
 - **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 
 Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Er zieht Blicke vor, auf deren Weg dorthin schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
@@ -109,7 +115,9 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 | waagrecht | 18 von 20 | 5,0 |
 | 40 Grad nach unten | 15 von 20, über 0,87 m Höhe meist nicht | 3,7 |
 
-Dabei kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel.
+Dabei kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel. Mit der wirklichkeitsnahen Kamera (nächster Abschnitt, 20 Grad) findet er in 39 von 40 Fällen einen Platz, nach 4,7 Blicken im Mittel, nie näher als 16 mm an etwas anderem und höchstens 0,2 mm neben der wahren Höhe. Drei ganze Ketten auf vollen Flächen, vom Holen bis zum Abstellen, gelangen damit auch mit Kontaktphysik, ohne etwas anzustoßen.
+
+**Eben muss es sein.** Liegt ein Viertel des Standplatzes 5 mm höher als ein anderes, nimmt er eine andere Stelle: Halb auf einem Handy kippte der Gegenstand.
 
 ## Wie der Arm fährt
 
@@ -127,7 +135,7 @@ Ein Griff gilt nur als geplant, wenn auch Vorgriff, Anfahrt, Anheben und das sti
 
 ## Genauigkeit in künstlichen Bildern
 
-Mit `tools/nachmessen/studie.py`: je 30 Gegenstände jeder Art an zufälligen Stellen, manchmal ein Nachbar 9 bis 14 cm daneben, gemeldete Stelle mit 2,5 cm Streuung daneben, Kamera 18 bis 32 cm entfernt, 35 bis 65° abwärts. Rauschen 1 mm bei 20 cm, mit dem Quadrat des Abstands wachsend, 60 % der Bildpunkte an Kanten ohne Wert.
+Mit `tools/nachmessen/studie.py` und der Kamera ohne verschmierte Kanten (`ideal`): je 30 Gegenstände jeder Art an zufälligen Stellen, manchmal ein Nachbar 9 bis 14 cm daneben, gemeldete Stelle mit 2,5 cm Streuung daneben, Kamera 18 bis 32 cm entfernt, 35 bis 65° abwärts. Rauschen 1 mm bei 20 cm, mit dem Quadrat des Abstands wachsend, 60 % der Bildpunkte an Kanten ohne Wert.
 
 | Maßstabsfehler der Tiefe | Lage, Mittel (rms) | größter Fehler | Breite |
 | --- | --- | --- | --- |
@@ -158,15 +166,29 @@ Dieselben elf Aufnahmen, 1280 × 800, Kamera 40 bis 49 cm entfernt, also etwa do
 
 Höhen stimmen auf 5 mm, vorher in acht von elf Fällen auf 1,5 mm und sonst bis 12 mm daneben. Der abgeschnittene Rand kostet bei dünnen Rändern oben etwas.
 
-Die künstliche Kamera kann das jetzt nachmachen (`tiefe_echt` in `nachmessen.yaml`). Dieselbe Studie damit, 40 Gegenstände je Art, 18 bis 32 cm entfernt:
+Die künstliche Kamera macht das alles nach (`tiefe` in `nachmessen.yaml`). `tiefe.ideal` ist die alte, zu gute, für Prüfungen der reinen Geometrie. Dieselbe Studie mit der wirklichkeitsnahen, 40 Gegenstände je Art, 18 bis 32 cm entfernt:
 
 | Art | Lage vorher, größter Fehler | Lage jetzt | Breite vorher | Breite jetzt |
 | --- | --- | --- | --- | --- |
-| Dose | 6,6 mm | 1,2 bis 1,9 mm (rms), höchstens 4,5 mm | +4,1 bis +6,4 mm | −0,9 bis −0,1 mm |
-| Becher | 91 mm | 1,1 bis 1,4 mm, höchstens 2,2 mm | +5,4 bis +14,7 mm | +1,1 bis +2,5 mm |
-| Schachtel | 110 mm | 1,2 bis 1,9 mm, höchstens 2,9 mm | +4,5 bis +8,0 mm | +1,1 bis +2,6 mm |
+| Dose | 6,6 mm | 0,5 bis 1,2 mm (rms), höchstens 3,3 mm | +4,1 bis +6,4 mm | −1,1 bis −0,4 mm |
+| Becher | 91 mm | 0,9 bis 1,3 mm, höchstens 2,1 mm | +5,4 bis +14,7 mm | +0,9 bis +2,3 mm |
+| Schachtel | 110 mm | 1,0 bis 1,5 mm, höchstens 2,9 mm | +4,5 bis +8,0 mm | +1,1 bis +2,6 mm |
 
-Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von 120 wurde jetzt einer nicht gemessen (Zweifel). Umsehen, Karte und Abstellen rechnen noch mit der alten Kamera, das ist der nächste Schritt.
+Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von 120 wurde jetzt einer nicht gemessen (Zweifel).
+
+**Umsehen.** Ohne Anpassung hielt der Arm Krümel aus Rauschen für Dinge und sah immer wieder auf dieselbe Stelle, weil ihm ein verwischter Rand den Blick verstellte. Gewürfelte Umgebungen aus `ablauf_ankunft.py`, ohne MoveIt gerechnet:
+
+| Reihe | Griffe gefunden, von möglichen | Blicke im Mittel | am engsten |
+| --- | --- | --- | --- |
+| 50 eng vollgestellte Flächen | 32 von 37 | 2,8 | 19 mm |
+| 40 Schrankfächer | 39 von 39 | 2,5 | 18 mm |
+| 60 Fächer und Arbeitsplatten zwischen geschlossenen Türen | 58 von 59 | 2,3 | 19 mm |
+| 44 Fächer und Flächen neben offenen Türen, Wänden, Kühlschränken | 37 von 38 | 2,8 | 25 mm |
+| 40 runde Tische | 39 von 40 | 3,3 | 39 mm |
+
+Mit der zu guten Kamera waren es auf den vollgestellten Flächen 34 von 37 nach 2,4 Blicken. Ohne die Anpassung fand er mit der wirklichkeitsnahen in den ersten 24 davon 10 von 15 Griffen, nach 5,6 Blicken. Wo es jetzt nicht klappt, stehen die Nachbarn meist weniger als 4 cm neben ihm. Er bleibt dann stehen und meldet `zugestellt`. Für frei hielt er je Fall höchstens 23 Zellen (3 cm³), in denen in Wahrheit etwas ist. Die nachgesehenen lagen am Fuß einer Wand oder Tasse, 4 bis 6 mm tief. Der Arm bleibt 1 cm weg.
+
+**Breiter als 81 mm greift er nicht.** Der Greifer geht 85 mm auf. Misst der Arm mehr, ist der Gegenstand zu breit oder von Weitem mit einem Nachbarn verschmolzen. Er sieht noch einmal hin und meldet sonst `zugestellt`. Vorher prüfte das niemand.
 
 ## Prüfen
 
@@ -175,11 +197,11 @@ pytest src/roboterarm_nachmessen/test
 ```
 
 ```bash
-python3 tools/nachmessen/studie.py 90 0.01
+python3 tools/nachmessen/studie.py 90 0.01 0 ideal
 ```
 
 ```bash
-python3 tools/nachmessen/studie.py 90 0 0 echt
+python3 tools/nachmessen/serie.py voll 1 50
 ```
 
 Der ganze Ablauf mit Arm, Bahnplanung und Griff steht in `roboterarm_bringup`, siehe dort `nachmessen_sim.launch.py` und `test/ablauf_nachmessen.py`.

@@ -25,16 +25,25 @@ SEITE = -0.60, 0.40             # m neben der Schulter, außen und zur Robotermi
 VORN, UNTEN = 0.09, 0.05
 NIEDRIG = 0.03                  # m: Wo die Platte selbst zu sehen ist, steht darauf nichts. So weit darüber gilt das.
 PLATTE = 0.006                  # m, darunter gehört ein Punkt zur Fläche. Weiter weg mehr, siehe rauschen
-TREFFER, BEDECKT = 3, 0.10      # Bildpunkte in einer Zelle, und so viel ihrer Fläche müssen sie bedecken: Dann ist dort etwas.
+# Bildpunkte in einer Zelle, und so viel ihrer Fläche müssen sie bedecken: Dann ist dort etwas. Mit einem Zehntel legte das Rauschen vor jede
+# Wand noch eine Schicht Zellen, und zwischen zwei Dingen fehlte ein Zentimeter.
+TREFFER, BEDECKT = 3, 0.30
 SCHARF = 0.7                    # ein Blick aus weniger als dem 0,7-fachen Abstand zählt mehr als der alte
 HALB = 0.87                     # halbe Raumdiagonale einer Zelle, in Zellen
+DANEBEN = 3                     # Zellen: So weit kann der verwischte Rand von etwas Bekanntem den Blick auf seine Nachbarn stören, siehe sehen
 FENSTER = (3, 5, 7, 9, 13, 17, 23, 31, 45, 65)  # Bildpunkte, so groß erscheint eine Zelle, je näher, desto größer
 # An Kanten fehlen einer Stereokamera immer Werte. Lücken bis 4 Bildpunkte werden gefüllt, breitere bis 12 nur, wenn das dort,
 # wo sie sind, höchstens LUECKE m sind. Wie breit sie bei der echten Kamera sind, zeigt A8.
 LUECKEN, LUECKE = (5, 7, 9, 11, 13), 0.006
-MITTELN = 4                     # Mehr Bilder machen das Rauschen nicht kleiner, der Rest ist in jedem Bild derselbe.
+# Das Rauschen der wirklichen Kamera (31.12.2026): Dieser Anteil der Varianz ist in jedem Bild derselbe, Mitteln hilft nur beim Rest. Und
+# Nachbarn weichen gemeinsam ab. Mit dem Dreifachen der Streuung lagen auf einer leeren Platte Dutzende Dinge, die es nicht gab.
+BLEIBT, SICHER = 0.2, 4.0
+FLACH = 0.010                   # m: Flacheres darf er übersehen, so viel Abstand hält jede Bahn zur Platte (ablauf.ABSTAND)
 GEHOERT_DAZU, SCHATTEN = 0.010, 0.025       # m um einen vermessenen Gegenstand, siehe ohne
 INSEL = 1e-4                    # m³, 100 Zellen von 1 cm: Bis zu dieser Größe gilt „nichts schwebt“, siehe _inseln
+# Zellen: So viel Getroffenes ist noch ein Krümel aus Rauschen. In den wirklichen Bildern lagen neben jedem zweiten Ding welche aus 1 bis 9
+# Zellen in der Luft, 10 bis 20 mm neben ihm. Ein einziger davon versperrte jeden Griff (31.12.2026).
+KRUEMEL = 12
 GRUND, GRUND_SEITE = 0.05, -0.60    # m, so grob merkt sich die Karte, wo die Platte zu Ende ist, und ab wo, neben der Karte
 GRUND_FORM = 30, 44             # Felder: 1,5 m hinter der Kante, 2,2 m breit
 VOR = 0.01                      # m: So genau stimmt die gemessene Kante meistens,
@@ -64,6 +73,7 @@ class Karte:
         self.zustand = np.zeros(self.form, np.uint8)
         self.zustand[KANTE:, :, :OBEN] = FREI                       # in der Platte: Darum kümmert sich der Tisch in der Szene
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
+        self.mitte = np.zeros(self.form, bool)                      # durch die Mitte dieser Zellen ging schon ein Blick ins Freie
         self.bilder = 0
         self.platte = np.zeros(self.form[:2], bool)                 # Säulen, in denen die Platte zu sehen war und nichts darauf steht
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
@@ -97,13 +107,13 @@ class Karte:
         return [(np.ogrid[tuple(slice(0, n) for n in self.form)][k] + 0.5) * ZELLE + self.ecke[k] for k in range(3)]
 
     def sehen(self, kamera, lage, tiefe, bilder=1, eigenes=None, ebene=None):
-        """Ein Tiefenbild eintragen. lage: optischer Rahmen im Rahmen des Arms (4x4), z in Blickrichtung.
+        """Ein Tiefenbild eintragen. lage: optischer Rahmen im Rahmen des Arms (4x4), z in Blickrichtung. 0: kein Wert, negativ: Hier
+        verwischt die Kamera eine Kante. Bis dorthin ist nichts im Weg, was dort ist, weiß niemand (tiefe.trim).
 
         bilder: aus so vielen Bildern gemittelt, das macht das Rauschen kleiner. eigenes(punkte) sagt, welche Punkte auf dem
         eigenen Greifer liegen. ebene: die Platte, wie dieses Bild sie zeigt, (Normale, Abstand) wie von messen.table_plane. Sonst
         gilt die Höhe, die der Roboter gemessen hat. Ist die 4 mm falsch, sieht das Rauschen darauf aus wie viele kleine Dinge.
         """
-        bilder = min(bilder, MITTELN)
         strahlen = kamera.rays()
         punkte = (strahlen * tiefe[..., None]).reshape(-1, 3) @ lage[:3, :3].T + lage[:3, 3]
         gueltig = (tiefe > 0).ravel()
@@ -111,15 +121,15 @@ class Karte:
             gueltig[gueltig] = ~eigenes(punkte[gueltig])
         bild = np.where(gueltig.reshape(tiefe.shape), tiefe, 0.0)
         weit = bild.ravel()[gueltig]
-        voll = _luecken_fuellen(bild, kamera.fx)
+        voll = _luecken_fuellen(np.where(tiefe < 0, -tiefe, bild), kamera.fx)
         self._grund(kamera, lage, tiefe, voll)
         treffer, platte, platte_weit = self._treffer(punkte[gueltig], weit, self._streuung(kamera, weit, bilder),
                                                      (weit / (kamera.fx * ZELLE)) ** 2, ebene)
-        frei, zu_sehen, entfernung = self._durchgesehen(kamera, lage, voll, bilder)
+        frei, mitte, zu_sehen, entfernung = self._durchgesehen(kamera, lage, voll, bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
         unten = slice(OBEN, OBEN + round(NIEDRIG / ZELLE))
-        daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)), iterations=round(0.01 / ZELLE))
+        daneben = ndimage.binary_dilation(treffer.any(axis=2), np.ones((3, 3)))
         frei[:, :, unten] |= (platte & ~daneben)[:, :, None]
         self.platte = (self.platte | platte) & ~treffer[:, :, OBEN:].any(axis=2)
         entfernung[:, :, unten] = np.minimum(entfernung[:, :, unten], platte_weit[:, :, None])
@@ -132,22 +142,27 @@ class Karte:
         dazu = gesehen & ~besser & (neu == BELEGT)                  # im Zweifel belegt
         self.zustand[besser | dazu] = neu[besser | dazu]
         self.abstand[besser] = entfernung[besser]
+        # Ging der Blick schon einmal durch die Mitte der Zelle ins Freie, und steht gleich daneben etwas Bekanntes, dann ließ nur
+        # dessen verwischter Rand sie offen. Kein Blick könnte das ändern: Neben jedem Ding blieben ein paar Zellen für immer gesperrt.
+        self.mitte = self.mitte | mitte & ~treffer
+        neben = ndimage.binary_dilation(self.zustand == BELEGT, np.ones((3, 3, 3)), iterations=DANEBEN)
+        self.zustand[(self.zustand == UNBEKANNT) & self.mitte & neben] = FREI
         self.zustand[KANTE:, :, :OBEN] = FREI
         self.bilder += 1
         self._inseln()
 
     @staticmethod
     def platte_bis(kamera, bilder):
-        """Bis zu dieser Entfernung, m, ist die Platte von einem dünnen Brett darauf zu unterscheiden, siehe _treffer."""
-        return 0.2 * math.sqrt(PLATTE * math.sqrt(min(bilder, MITTELN)) / (3.0 * max(kamera.noise_02, 1e-9)))
+        """Bis zu dieser Entfernung, m, ist die Platte von allem zu unterscheiden, was höher ist als FLACH, siehe _treffer."""
+        return 0.2 * math.sqrt(FLACH / (SICHER * max(Karte._streuung(kamera, 0.2, bilder), 1e-9)))
 
     @staticmethod
     def _streuung(kamera, weit, bilder):
         """Rauschen eines Bildpunkts in dieser Entfernung, m, es wächst mit ihrem Quadrat."""
-        return kamera.noise_02 / math.sqrt(bilder) * (weit / 0.2) ** 2
+        return kamera.noise_02 * math.sqrt(BLEIBT + (1.0 - BLEIBT) / bilder) * (weit / 0.2) ** 2
 
     def _inseln(self):
-        """Ungesehenes, das ringsum an freien Raum grenzt, ist frei: Was dort wäre, müsste schweben.
+        """Ungesehenes, das ringsum an freien Raum grenzt, ist frei: Was dort wäre, müsste schweben. Getroffenes auch, wenn es ein Krümel ist.
 
         Es bleibt gesperrt, wenn es an die Fläche, an ihre Vorderseite, an etwas Belegtes oder an den Rand der Karte stößt,
         außer nach vorn, wo der Roboter steht.
@@ -159,8 +174,7 @@ class Karte:
             self.zustand[i, :, OBEN:][(self.zustand[i, :, OBEN:] == UNBEKANNT) & (self.zustand[i + 1, :, OBEN:] == FREI)] = FREI
         teile, anzahl = ndimage.label(self.zustand != FREI, np.ones((3, 3, 3)))
         groesse = np.bincount(teile.ravel(), minlength=anzahl + 1)
-        fest = groesse * ZELLE ** 3 > INSEL
-        fest[np.unique(teile[self.zustand == BELEGT])] = True
+        fest = (groesse * ZELLE ** 3 > INSEL) | (np.bincount(teile[self.zustand == BELEGT], minlength=anzahl + 1) > KRUEMEL)
         for rand in (teile[-1], teile[:, 0], teile[:, -1], teile[KANTE:, :, OBEN], teile[KANTE - 1, :, :OBEN], teile[:KANTE, :, 0],
                      teile[:, :, -1]):
             fest[np.unique(rand)] = True
@@ -217,7 +231,7 @@ class Karte:
         if ebene is not None:
             flach = np.flatnonzero((p[:, 0] >= 0.0) & (np.abs(p[:, 2]) < NIEDRIG))
             p[flach, 2] = punkte[flach] @ ebene[0] - ebene[1]
-        grenze = np.maximum(PLATTE, 3.0 * streuung)
+        grenze = np.maximum(PLATTE, SICHER * streuung)
         davor = (p[:, 0] < 0.0) & ((p[:, 0] < -VOR_HOECHSTENS) | (p[:, 2] < -grenze))
         zelle = self.nummern(p)
         nx, ny, nz = self.form
@@ -226,7 +240,7 @@ class Karte:
         nummer = np.ravel_multi_index(zelle[drin].T, self.form)
         zahl, bedeckt = (np.bincount(nummer, weights=w, minlength=nx * ny * nz) for w in (None, anteil[drin]))
         # Aus der Ferne ist ein Brett nicht von der Platte zu unterscheiden. Dann sagt das Bild über das Flache nichts.
-        auf = neben & (p[:, 0] >= 0) & (np.abs(p[:, 2]) <= PLATTE) & (grenze <= PLATTE)
+        auf = neben & (p[:, 0] >= 0) & (np.abs(p[:, 2]) <= grenze) & (grenze <= FLACH)
         saeule = zelle[auf, 0] * ny + zelle[auf, 1]
         platte = np.bincount(saeule, minlength=nx * ny)
         weit = np.bincount(saeule, weights=entfernung[auf], minlength=nx * ny) / np.maximum(platte, 1)
@@ -234,19 +248,20 @@ class Karte:
                 np.where(platte > 0, weit, np.inf).reshape(nx, ny))
 
     def _durchgesehen(self, kamera, lage, bild, bilder):
-        """Zellen, die ganz vor allem liegen, was die Kamera in ihrer Richtung sieht, Zellen, die nichts verdeckt, Entfernung."""
+        """Zellen, die ganz vor allem liegen, was die Kamera in ihrer Richtung sieht, die es mit ihrer Mitte tun, die nichts verdeckt, Entfernung."""
         inv = np.linalg.inv(lage)
         p = self.mitten() @ inv[:3, :3].T + inv[:3, 3]
         z = p[:, 2]
-        frei, zu_sehen, weit = np.zeros(len(p), bool), np.zeros(len(p), bool), np.full(len(p), np.inf, np.float32)
+        frei, mitte, zu_sehen, weit = *(np.zeros(len(p), bool) for _ in range(3)), np.full(len(p), np.inf, np.float32)
         vorn = np.flatnonzero(z > kamera.min_range)
         u = np.round(kamera.fx * p[vorn, 0] / z[vorn] + kamera.cx).astype(int)
         v = np.round(kamera.fy * p[vorn, 1] / z[vorn] + kamera.cy).astype(int)
         im_bild = (u >= 0) & (u < kamera.width) & (v >= 0) & (v < kamera.height)
         vorn, u, v = vorn[im_bild], u[im_bild], v[im_bild]
         breite = 2 * kamera.fx * HALB * ZELLE / z[vorn] + 1             # Bildpunkte, über die sich die Zelle erstreckt
-        luft = HALB * ZELLE + 3.0 * self._streuung(kamera, z[vorn], bilder)
+        luft = HALB * ZELLE + SICHER * self._streuung(kamera, z[vorn], bilder)
         zu_sehen[vorn] = bild[v, u] > z[vorn] - luft
+        mitte[vorn] = ndimage.minimum_filter(bild, FENSTER[0], mode='constant', cval=0.0)[v, u] > z[vorn] + luft
         stufe = np.searchsorted(FENSTER, breite)
         for k in range(len(FENSTER)):
             hier = stufe == k
@@ -255,7 +270,7 @@ class Karte:
             naechstes = ndimage.minimum_filter(bild, FENSTER[k], mode='constant', cval=0.0)
             frei[vorn[hier]] = z[vorn[hier]] + luft[hier] < naechstes[v[hier], u[hier]]
         weit[vorn] = z[vorn]
-        return frei.reshape(self.form), zu_sehen.reshape(self.form), weit.reshape(self.form)
+        return tuple(w.reshape(self.form) for w in (frei, mitte, zu_sehen, weit))
 
     # ---- in der Szene ------------------------------------------------------------------------------------------------
 

@@ -19,7 +19,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import CameraInfo, Image, JointState
 from std_msgs.msg import String
 
-from . import kuenstlich, umgebung
+from . import kuenstlich, tiefe, umgebung
 
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 
@@ -33,6 +33,7 @@ class DepthFake(Node):
         self.world = kuenstlich.World(kuenstlich.config(self.get_parameter('config_file').value or None))
         self.rng = np.random.default_rng(int(self.get_parameter('seed').value))
         self.q = None
+        self.still = None, None                                 # von wo aus, und der Teil des Rauschens, der dort in jedem Bild derselbe ist
         self.bodies = []
         self.create_subscription(JointState, 'sim/joint_states', self.on_truth, 10)
         gehalten = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -55,7 +56,9 @@ class DepthFake(Node):
             return
         stamp = self.get_clock().now().to_msg()                 # Aufnahmezeit. Das Zeichnen dauert 0,5 bis 1,5 s
         cam = self.world.arm.camera(self.q)
-        depth, _, _ = self.world.view(cam, self.bodies, self.rng)
+        if self.still[0] is None or np.abs(self.still[0] - cam).max() > 1e-3:
+            self.still = cam, tiefe.flicker(self.world.camera, self.rng)
+        depth, _, _ = self.world.view(cam, self.bodies, self.rng, steady=self.still[1])
         mm = np.clip(np.round(depth * 1000), 0, 65535).astype(np.uint16)
         c = self.world.camera
         img = Image(height=c.height, width=c.width, encoding='16UC1', is_bigendian=0, step=2 * c.width)

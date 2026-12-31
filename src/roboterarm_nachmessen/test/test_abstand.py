@@ -436,10 +436,10 @@ def test_mehrere_bilder_werden_zu_einem(looker, monkeypatch):
     monkeypatch.setattr(looker, '_fresh', lambda n: [bild(400, 0, 0, 500), bild(410, 0, 300, 502), bild(700, 0, 300, 0)])
     looker.world.arm = SimpleNamespace(camera=lambda q: 'Lage', link6=lambda q: 'Glied')
     beschnitten = []
-    looker.world.trim = lambda bild: beschnitten.append(bild) or bild       # der verschmierte Rand muss immer weg
+    looker.world.trim = lambda bild, lage: beschnitten.append(lage) or bild     # der verschmierte Rand muss immer weg
     looker.world.gripper_filter = lambda glied: glied
     lage, tiefe, anzahl, finger = looker.pictures()
-    assert len(beschnitten) == 1
+    assert beschnitten == ['Lage']
     assert (lage, anzahl, finger) == ('Lage', 3, 'Glied')
     assert np.allclose(tiefe, [[0.410, 0.0, 0.300, 0.501]])
     monkeypatch.setattr(looker, '_fresh', lambda n: [])

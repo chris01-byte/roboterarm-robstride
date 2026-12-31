@@ -30,9 +30,10 @@ def blick_auf(world, scene, dinge, ziel, abstand=0.40, ab=45, seite=180, bilder=
     x, y, z = ziel
     lage = world.look_at([x, y, scene.table_top_z + z], abstand, ab, seite)
     koerper = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in scene.obstacles if b.name in ('tisch', 'boden')]
-    kamera = replace(world.camera, noise_02=world.camera.noise_02 / 2, max_range=mehr.pop('weit', 3.0))
+    kamera, laut = replace(tiefe.averaged(world.camera, 4), max_range=mehr.pop('weit', 3.0)), mehr.pop('rauschen', True)
     wand = [tiefe.Box('wand', (KANTE + 1.2, 0.0, 0.3), (0.05, 6.0, 4.0))]
-    bild = tiefe.render(kamera, lage, koerper + wand + dinge, rng=np.random.default_rng(1), noise=mehr.pop('rauschen', True))
+    bild = tiefe.render(kamera, lage, koerper + wand + dinge, rng=np.random.default_rng(1), noise=laut)
+    bild = world.trim(bild, lage) if laut else bild
     k.sehen(world.camera, lage, bild, bilder)
     return k, lage, bild
 
@@ -61,11 +62,15 @@ def test_at_first_everything_is_blocked_but_where_the_robot_came_from(world):
 
 def test_what_the_camera_saw_through_is_free(world):
     scene = tisch(world)
-    k, lage, _ = blick_auf(world, scene, [], (KANTE + 0.15, 0.0, 0.05))
-    for z in (0.02, 0.05, 0.10):
+    k, _, _ = blick_auf(world, scene, [], (KANTE + 0.15, 0.0, 0.05), abstand=0.42)
+    assert zustand(k, scene, 0.15, 0.0, 0.05) == karte.FREI
+    assert zustand(k, scene, 0.15, 0.0, 0.01) == karte.UNBEKANNT, 'von so weit weg könnte dort etwas Flaches liegen'
+    k, lage, _ = blick_auf(world, scene, [], (KANTE + 0.15, 0.0, 0.05), abstand=0.28)
+    for z in (0.003, 0.01, 0.02, 0.05, 0.10):
         assert zustand(k, scene, 0.15, 0.0, z) == karte.FREI
     assert zustand(k, scene, 0.15, 0.0, 0.45) == karte.UNBEKANNT        # darüber sah sie nicht hin
     frei = k.mitten()[~k.gesperrt().ravel()]
+    frei = frei[frei[:, 0] > KANTE]                                     # davor gilt vor_der_oeffnung, auch neben der Kamera
     hinein = (frei - lage[:3, 3]) @ lage[:3, 2]
     assert hinein.min() > 0                                             # nie hinter der Kamera
 
@@ -75,7 +80,7 @@ def test_an_object_and_its_shadow_stay_blocked(world):
     x, y = KANTE + 0.12, 0.0
     vase = tiefe.Cylinder('vase', x, y, scene.table_top_z, 0.04, 0.20)
     k, _, _ = blick_auf(world, scene, [vase], (x, y, 0.08), ab=35)
-    assert zustand(k, scene, 0.12 - 0.035, 0.0, 0.10) == karte.BELEGT   # vorn getroffen
+    assert karte.BELEGT in [zustand(k, scene, x, 0.0, 0.10) for x in (0.075, 0.080, 0.085)]     # vorn getroffen, auf eine Zelle genau
     assert zustand(k, scene, 0.20, 0.0, 0.05) == karte.UNBEKANNT        # dahinter sieht niemand etwas
     assert zustand(k, scene, 0.05, 0.0, 0.05) == karte.FREI
     drin = umgebung.koerper(vase).contains(k.mitten(), -0.003)
@@ -124,15 +129,15 @@ def test_a_flat_board_seen_from_afar_is_not_taken_for_the_table_top(world):
 def test_a_wrong_height_does_not_turn_noise_into_things(world):
     """Der Roboter misst die Fläche auf wenige mm. Was die Handkamera selbst als Platte sieht, gilt für dieses Bild."""
     scene = tisch(world)
-    gemessen = replace(scene, table_top_z=scene.table_top_z - 0.004)
-    brett = tiefe.Box('brett', (KANTE + 0.10, 0.08, scene.table_top_z + 0.008), (0.06, 0.06, 0.016))
+    gemessen = replace(scene, table_top_z=scene.table_top_z - 0.006)
+    brett = tiefe.Box('brett', (KANTE + 0.10, 0.08, scene.table_top_z + 0.01), (0.06, 0.06, 0.02))
     eben = (np.array([0.0, 0.0, 1.0]), scene.table_top_z)
     falsch, richtig = [], []
     for ebene, aus in ((None, falsch), (eben, richtig)):
         k = karte.Karte(gemessen)
-        lage = world.look_at([KANTE + 0.12, 0.0, scene.table_top_z], 0.42, 55, 180)
+        lage = world.look_at([KANTE + 0.12, 0.0, scene.table_top_z], 0.30, 55, 180)
         koerper = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in scene.obstacles if b.name in ('tisch', 'boden')]
-        bild = tiefe.render(replace(world.camera, noise_02=world.camera.noise_02 / 2), lage, koerper + [brett], rng=np.random.default_rng(1))
+        bild = world.trim(tiefe.render(tiefe.averaged(world.camera, 4), lage, koerper + [brett], rng=np.random.default_rng(1)), lage)
         k.sehen(world.camera, lage, bild, 4, ebene=ebene)
         belegt = k.mitten()[(k.zustand == karte.BELEGT).ravel()]
         belegt = belegt[belegt[:, 0] > KANTE]                   # davor ist es die Vorderseite der Platte
@@ -174,7 +179,7 @@ def test_nothing_floats_but_what_is_attached_stays(world):
     ungesehen((A + 20, A + 22), (50, 52), (O + 20, O + 22), False)
     ungesehen((A + 20, A + 22), (70, 72), (O, O + 12), True)            # steht auf der Fläche
     ungesehen((A + 30, A + 32), (50, 52), (O + 20, O + 22), True)       # hängt an etwas Belegtem
-    k.zustand[A + 32, 51, O + 21] = karte.BELEGT
+    k.zustand[A + 32:A + 35, 50:53, O + 20:O + 23] = karte.BELEGT
     ungesehen((A + 8, A + 22), (20, 34), (O + 20, O + 34), True)        # schwebt, ist aber zu groß, um es zu glauben
     ungesehen((0, 1), (30, 32), (O + 20, O + 22), False)                # vorn grenzt es an den Roboter, nicht an etwas
     ungesehen((A - 8, A - 6), (90, 92), (0, 4), True)                   # kommt von unten: ein Griff, eine Stuhllehne
@@ -185,14 +190,76 @@ def test_nothing_floats_but_what_is_attached_stays(world):
     assert all(sperre[teil].all() for teil in stehen) and not any(sperre[teil].any() for teil in schweben)
 
 
+def test_a_crumb_of_hits_that_floats_is_noise(world):
+    """Aus den wirklichen Bildern: Neben jedem zweiten Ding lagen Krümel aus 1 bis 9 Zellen in der Luft, und einer genügte, um jeden
+    Griff zu versperren (31.12.2026)."""
+    k = karte.Karte(tisch(world))
+    k.zustand[:] = karte.FREI
+    weg, bleibt = [], []
+
+    def getroffen(x, y, z, aus):
+        teil = tuple(slice(v, v + n) for v, n in (x, y, z))
+        k.zustand[teil] = karte.BELEGT
+        aus.append(teil)
+    getroffen((A + 20, 1), (50, 1), (O + 20, 1), weg)
+    getroffen((A + 20, 2), (60, 2), (O + 20, 3), weg)                   # 12 Zellen
+    getroffen((A + 20, 2), (70, 2), (O + 20, 4), bleibt)                # 16 sind schon etwas
+    getroffen((A + 20, 1), (80, 1), (O, 2), bleibt)                     # steht auf der Fläche
+    getroffen((A + 20, 1), (90, 1), (O + 20, 1), bleibt)                # hängt an Ungesehenem, das unten aufsteht
+    k.zustand[A + 21, 90, O:O + 20] = karte.UNBEKANNT
+    k._inseln()
+    sperre = k.gesperrt()
+    assert all(sperre[teil].all() for teil in bleibt) and not any(sperre[teil].any() for teil in weg)
+
+
+def test_up_to_a_smeared_rim_the_way_is_free_but_nothing_is_there(world):
+    """Negativ heißt: Hier verwischt eine Kante (tiefe.trim). Als Ding zählt das nicht, aber bis dorthin war nichts im Weg."""
+    scene = tisch(world)
+    lage = world.look_at([KANTE + 0.15, 0.0, scene.table_top_z + 0.10], 0.30, 10, 180)
+    wand = np.full((world.camera.height, world.camera.width), 0.40)
+    zustaende = {}
+    for name, bild in (('Wert', wand), ('Rand', -wand), ('nichts', 0.0 * wand)):
+        k = karte.Karte(scene)
+        k.sehen(world.camera, lage, bild, 4)
+        zustaende[name] = [zustand(k, scene, x, 0.0, 0.10) for x in (0.10, 0.25)]
+        assert (k.zustand[A:] == karte.BELEGT).any() == (name == 'Wert')
+    assert zustaende['Wert'][0] == zustaende['Rand'][0] == karte.FREI
+    assert zustaende['Rand'][1] == zustaende['nichts'][0] == zustaende['nichts'][1] == karte.UNBEKANNT
+
+
+def test_beside_something_known_a_look_through_the_middle_of_a_cell_is_enough(world, monkeypatch):
+    """Sein verwischter Rand ragt in jedes Bild dieser Zellen. Aus keiner Richtung wären sie je ganz frei zu sehen."""
+    scene = tisch(world)
+    vase = tiefe.Cylinder('vase', KANTE + 0.15, 0.0, scene.table_top_z, 0.04, 0.25)
+
+    def frei_daneben():
+        k, _, _ = blick_auf(world, scene, [vase], (KANTE + 0.15, 0.0, 0.12), abstand=0.25, ab=20)
+        p, hoch = k.mitten(), scene.table_top_z + 0.12
+        assert k.gesperrt().ravel()[umgebung.koerper(vase).contains(p, -0.004)].all()
+        weg = np.hypot(p[:, 0] - vase.x, p[:, 1] - vase.y) - vase.radius
+        ring = (np.abs(p[:, 2] - hoch) < 0.04) & (p[:, 0] < vase.x) & (weg > 0.008) & (weg < 0.012)
+        assert ring.sum() > 200
+        return (k.zustand.ravel()[ring] == karte.FREI).mean()
+    mit = frei_daneben()
+    sehen = karte.Karte._durchgesehen
+    monkeypatch.setattr(karte.Karte, '_durchgesehen', lambda self, *a: (lambda frei, mitte, *rest: (frei, mitte & False, *rest))(*sehen(self, *a)))
+    assert mit > 0.8 and frei_daneben() < 0.5
+    monkeypatch.undo()
+    # Steht daneben nichts Bekanntes, reicht die Mitte nicht: Dann weiß niemand, was am Rand der Zelle ist.
+    k, leer = karte.Karte(scene), np.zeros((world.camera.height, world.camera.width))
+    k.mitte[A + 20, 100, O + 20] = True
+    k.sehen(world.camera, world.look_at([KANTE + 0.1, 0.0, scene.table_top_z + 0.1], 0.3, 20, 180), leer, 4)
+    assert k.zustand[A + 20, 100, O + 20] == karte.UNBEKANNT
+
+
 def test_the_layer_on_the_edge_follows_the_one_behind_it(world):
     """Die Kante stimmt nur auf 1 cm, und am Tisch vorbei sieht die Kamera auf den fernen Boden, also nichts."""
     k = karte.Karte(tisch(world))
     k.zustand[A + 1:, 40:80, O:O + 20] = karte.FREI
-    k.zustand[A, 60, O + 5] = karte.BELEGT
+    k.zustand[A, 58:62, O + 4:O + 8] = karte.BELEGT
     k._inseln()
     vorn = k.zustand[A, :, O:]
-    assert (vorn[40:80, 0:20] == karte.FREI).sum() == 40 * 20 - 1 and vorn[60, 5] == karte.BELEGT
+    assert (vorn[40:80, 0:20] == karte.FREI).sum() == 40 * 20 - 16 and (vorn[58:62, 4:8] == karte.BELEGT).all()
     assert (vorn[:40] == karte.UNBEKANNT).all() and (vorn[:, 20:] == karte.UNBEKANNT).all()
 
 
@@ -400,7 +467,7 @@ def test_the_map_learns_where_the_table_ends(tief, zu_ende):
     ab = math.radians(48)
     lage[:3, :3] = np.column_stack([[0, -1, 0], [-math.sin(ab), 0, -math.cos(ab)], [math.cos(ab), 0, -math.sin(ab)]])
     lage[:3, 3] = vorn - 0.10, -0.05, scene.table_top_z + 0.38
-    k.sehen(welt.camera, lage, tiefe.render(welt.camera, lage, wahr, rng=np.random.default_rng(1)), 3)
+    k.sehen(welt.camera, lage, welt.trim(tiefe.render(welt.camera, lage, wahr, rng=np.random.default_rng(1)), lage), 3)
 
     def da(x):
         feld, drin = k.grundfeld([[vorn + x, -0.05, scene.table_top_z]])

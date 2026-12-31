@@ -5,10 +5,10 @@ import time
 from action_msgs.msg import GoalStatus
 from control_msgs.action import GripperCommand
 from rclpy.action import ActionClient
+from roboterarm_planning.griff import GANZ_OFFEN
 from std_msgs.msg import String
 
 GEGRIFFEN, LEER, KLEMMT = 'gegriffen', 'leer', 'klemmt'
-GANZ_OFFEN = 0.085              # m
 
 
 class Greifer:

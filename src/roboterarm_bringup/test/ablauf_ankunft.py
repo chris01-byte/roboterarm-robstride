@@ -507,8 +507,8 @@ def main():
 
         def pictures(self, frames=3):
             w, cam = self.world, self.world.arm.camera(self.joints)
-            leiser = replace(w.camera, noise_02=w.camera.noise_02 / math.sqrt(frames))
-            bild = tiefe.render(leiser, cam, w.fixed + list(self.dinge), rng=self.rng, gripper=w.gripper_depth())
+            leiser = tiefe.averaged(w.camera, frames)
+            bild = w.trim(tiefe.render(leiser, cam, w.fixed + list(self.dinge), rng=self.rng, gripper=w.gripper_depth()), cam)
             return cam, bild, frames, w.gripper_filter(w.arm.link6(self.joints))
 
     netz.nur_dieser_rechner()

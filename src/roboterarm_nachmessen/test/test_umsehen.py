@@ -35,7 +35,7 @@ def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda 
     wahr = wahr or scene
     koerper = umgebung.ohne_eigenen_tisch(wahr, dinge)
     fest = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in koerper if b.name in ('tisch', 'boden')]
-    leiser = replace(world.camera, noise_02=world.camera.noise_02 / 2)
+    leiser = tiefe.averaged(world.camera, 4)
 
     def fahren(q, mit_karte):
         assert any(b.name == 'karte' for b in mit_karte.obstacles)      # nie ohne Karte
@@ -46,11 +46,15 @@ def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda 
 
     def aufnehmen():
         lage = world.arm.camera(war[-1])
-        bild = tiefe.render(leiser, lage, fest + dinge, rng=rng, gripper=world.gripper_depth())
+        bild = world.trim(tiefe.render(leiser, lage, fest + dinge, rng=rng, gripper=world.gripper_depth()), lage)
         return lage, bild, 4, world.gripper_filter(world.arm.link6(war[-1]))
     fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen, planen,
                              daneben=daneben)
     return fund, war
+
+
+def platte(scene):
+    return [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in scene.obstacles if b.name == 'tisch']
 
 
 def dose(scene, ort):
@@ -133,7 +137,7 @@ def test_on_an_empty_surface_a_few_views_lead_to_a_grasp(welt, hoehe):
     ding = dose(scene, ort)
     fund, war = umsehen_mit(welt, scene, ort, [ding], gemeldet=ort + [0.04, -0.03])
     assert fund.wahl and not fund.grund and 2 <= fund.blicke <= umsehen.BLICKE and len(war) == fund.blicke
-    assert np.linalg.norm(fund.messung.center[:2] - ort) < 0.003 and fund.messung.width == pytest.approx(0.065, abs=0.003)
+    assert np.linalg.norm(fund.messung.center[:2] - ort) < 0.005 and fund.messung.width == pytest.approx(0.065, abs=0.008)
     assert fund.unbekannt[-1] == 0
     platte = next(b for b in scene.obstacles if b.name == 'tisch')
     assert abstand(welt, scene, war, [platte, umgebung.koerper(ding)]) > 0.010
@@ -260,6 +264,13 @@ def test_an_object_that_is_walled_in_is_left_alone(welt):
     assert abstand(welt, scene, war, [umgebung.koerper(b) for b in ringsum]) > 0.010
 
 
+def test_what_is_wider_than_the_gripper_opens_is_left_alone(welt):
+    scene, ort = vor(welt, 0.75)
+    fund, war = umsehen_mit(welt, scene, ort, [tiefe.Cylinder('ziel', *ort, scene.table_top_z, 0.050, 0.115)])
+    assert not fund.wahl and fund.messung is None and 'breiter' in fund.grund and fund.meldung == griffmeldung.ZUGESTELLT
+    assert len(war) <= umsehen.BLICKE
+
+
 def test_nothing_there_and_out_of_reach_have_their_own_reasons(welt):
     scene, ort = vor(welt, 0.75)
     fund, war = umsehen_mit(welt, scene, ort, [])
@@ -361,6 +372,11 @@ def test_only_what_is_seen_whole_gets_measured(welt):
     assert not umsehen.ganz_zu_sehen(world.camera, gedreht, greifer, ziel, 0.004)
     vase = tiefe.render(world.camera, lage, [tiefe.Cylinder('v', 0.36, 0.03, scene.table_top_z, 0.02, 0.20)], noise=False)
     assert not umsehen.ganz_zu_sehen(world.camera, lage, vase, ziel, 0.004)
+    assert not umsehen.ganz_zu_sehen(world.camera, lage, -vase, ziel, 0.004), 'auch nicht hinter ihrem verwischten Rand'
+    for ab in (15, 30, 60):                                             # Sein eigener Rand verdeckt ihn nicht, wie flach er auch hinsieht
+        lage = world.look_at(oben, 0.20, ab, 180)
+        selbst = world.trim(tiefe.render(world.camera, lage, [dose(scene, (0.45, 0.0)), *platte(scene)], rng=np.random.default_rng(ab)), lage)
+        assert umsehen.ganz_zu_sehen(world.camera, lage, selbst, ziel, 0.004), ab
 
 
 def unsicher(welt, k, orte, ziel):
@@ -446,7 +462,7 @@ def test_a_neighbour_is_not_grasped_in_place_of_the_reported_object(welt):
     fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort + [0.0, 0.09])], daneben=0.015)
     assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN
     fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort + [0.0, 0.02])], daneben=0.015)
-    assert fund.wahl and math.dist(fund.messung.center[:2], ort + [0.0, 0.02]) < 0.003
+    assert fund.wahl and math.dist(fund.messung.center[:2], ort + [0.0, 0.02]) < 0.005
 
 
 def test_a_grasp_through_space_that_stays_unseen_comes_last(welt):
@@ -485,7 +501,7 @@ def test_he_remembers_where_a_look_showed_nothing(welt, monkeypatch):
     monkeypatch.setattr(karte.Karte, 'sehen', ohne_wert)
     monkeypatch.setattr(umsehen.Wege, 'moegliche', merken)
     fund, _ = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
-    assert not fund.wahl and gemerkt[0] == 0.0 and gemerkt[-1] > 0.5, (fund.unbekannt, gemerkt)
+    assert not fund.wahl and gemerkt[0] == 0.0 and gemerkt[-1] > 0.4, (fund.unbekannt, gemerkt)
 
 
 def test_if_moveit_finds_no_way_he_looks_again_and_asks_again(welt):

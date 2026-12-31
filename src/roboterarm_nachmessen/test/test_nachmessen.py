@@ -8,15 +8,16 @@ from roboterarm_nachmessen import blick, kuenstlich, messen, tiefe
 
 
 @pytest.fixture(scope='module')
-def world():
+def real():
+    """Die Kamera verschmiert Kanten und rauscht körnig, wie die wirkliche."""
     return kuenstlich.World()
 
 
 @pytest.fixture(scope='module')
-def real():
-    """Dieselbe Welt durch eine Kamera, die Kanten verschmiert und stärker rauscht, wie die wirkliche."""
+def world():
+    """Dieselbe Welt durch eine Kamera, die das nicht tut. So lässt sich prüfen, ob die Geometrie stimmt."""
     w = kuenstlich.World()
-    w.camera = tiefe.from_config(w.cfg, real=True)
+    w.camera = tiefe.ideal(w.camera)
     return w
 
 
@@ -127,16 +128,37 @@ def test_the_artificial_camera_smears_edges_and_the_arm_cuts_the_rim_off(real):
     for seed in range(8):
         image = tiefe.render(real.camera, cam, table + [can], rng=np.random.default_rng(seed))
         behind = np.median(image[row, left - 40:left - 20])
-        for picture, out in ((image, before), (real.trim(image), after)):
+        for picture, out in ((image, before), (real.trim(image, cam), after)):
             u = np.nonzero((picture[row] > 0) & (picture[row] < (true[row, (left + right) // 2] + behind) / 2))[0]
             u = u[(u > left - 20) & (u < right + 20)]
             out.append((left - u[0], u[-1] - right))
     before, after = np.mean(before, axis=0), np.mean(after, axis=0)
     assert before[0] > before[1] + 1.0 and before[1] > 1.8, before       # auf der Seite, die nur ein Auge sieht, mehr
     assert np.abs(after).max() < 2.0, after
-    flat = tiefe.render(tiefe.averaged(real.camera, 3), real.look_at([x, y, real.scene.table_top_z], 0.40, 25, 180), table, rng=np.random.default_rng(1))
-    near = (flat > 0) & (flat < 0.6)
-    assert (real.trim(flat)[near] > 0).mean() > 0.95, 'flach gesehen bleibt die Platte, wo sie ist'
+
+
+def test_averaging_helps_only_down_to_what_every_image_shares(real):
+    """In den wirklichen Bildern war ein Fünftel der Varianz in jedem Bild dasselbe. averaged() rechnet genau das vor."""
+    x, y = spot(real)
+    cam, rng = real.look_at([x, y, real.scene.table_top_z], 0.30, 60, 180), np.random.default_rng(3)
+    clean, still = tiefe.render(real.camera, cam, real.fixed, noise=False), tiefe.flicker(real.camera, rng)
+    middle = (slice(100, 300), slice(200, 440))
+    images = [(tiefe.render(real.camera, cam, real.fixed, rng=rng, steady=still) - clean)[middle] for _ in range(8)]
+    for n in (1, 4, 8):
+        expected = np.median(clean[middle] ** 2) / 0.04 * tiefe.averaged(real.camera, n).noise_02
+        assert np.std(np.mean(images[:n], axis=0)) == pytest.approx(expected, rel=0.15), n
+
+
+@pytest.mark.parametrize('distance, down', [(0.40, 25), (0.25, 30), (0.20, 35), (0.20, 60)])
+def test_the_table_is_no_rim_however_flat_and_near_the_arm_looks_at_it(real, distance, down):
+    """Aus 12 cm Höhe ändert sich die Tiefe von Bildpunkt zu Bildpunkt so stark wie an einer Kante. Erst galt dort der ganze Tisch als Rand."""
+    x, y = spot(real)
+    cam = real.look_at([x, y, real.scene.table_top_z], distance, down, 180)
+    flat = tiefe.render(tiefe.averaged(real.camera, 3), cam, real.fixed, rng=np.random.default_rng(1))
+    near, trimmed = (flat > 0) & (flat < 0.6), real.trim(flat, cam)
+    assert (trimmed[near] > 0).mean() > 0.95
+    height = (real.camera.points(np.where(near, trimmed, 0.0)) @ cam[:3, :3].T + cam[:3, 3])[:, 2] - real.scene.table_top_z
+    assert abs(np.median(height)) < 0.001, 'und die künstliche Kamera verschiebt ihn nicht'
 
 
 @pytest.mark.parametrize('seed', range(8))
@@ -165,7 +187,7 @@ def test_things_measured_from_twice_as_far_as_usual(real, seed):
     for kind, body, width, height in (
             ('schachtel', tiefe.Box('ziel', (x, y, top + 0.0305), (0.095, 0.107, 0.061), rng.uniform(0, 1.5)), 0.095, 0.061),
             ('dose', tiefe.Cylinder('ziel', x, y, top, 0.0265, 0.135), 0.053, 0.135)):
-        depth = real.trim(tiefe.render(quiet, cam, real.fixed + [body], rng=rng))
+        depth = real.trim(tiefe.render(quiet, cam, real.fixed + [body], rng=rng), cam)
         r = messen.measure(real.camera.points(depth) @ cam[:3, :3].T + cam[:3, 3], (x, y), kind, real.cfg, z_guess=top)
         assert r.ok and r.width == pytest.approx(width, abs=0.015) and r.height == pytest.approx(height, abs=0.008), (kind, r)
         assert math.dist(r.center[:2], (x, y)) < 0.008

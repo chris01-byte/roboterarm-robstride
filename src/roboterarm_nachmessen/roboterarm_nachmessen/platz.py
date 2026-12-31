@@ -29,6 +29,7 @@ AM_LIEBSTEN = 0.10, -0.05       # m hinter der Kante und neben der Schulter, wen
 RAND = 0.02                     # m: So weit bleibt sein Rand von der Kante weg
 RUNDUM = 0.010                  # m um ihn herum muss die Platte zu sehen sein, mindestens GENUG davon
 GENUG = 0.90
+STUFE = 0.005                   # m: Liegt ein Viertel seines Standplatzes so viel höher als ein anderes, liegt dort etwas Flaches, etwa ein Handy
 RASTER = 0.03                   # m zwischen zwei Stellen
 HOCH = 0.04                     # m, so hoch hält er ihn über dem Platz, bevor er gerade hinuntergeht
 BLICKE, AUFGEBEN = 12, 10       # öfter sieht er nicht hin, meist reichen drei bis fünf. Und so viele Stellen, die kein Blick zeigt
@@ -255,9 +256,25 @@ class Suche:
             return None
         fehlt = gesehen & (self.karte.zustand == karten.UNBEKANNT)
         fuss = self._fuss(stelle)
-        if not fehlt.any() and self.karte.platte[fuss].mean() < GENUG:
-            return None                                         # alles frei gesehen, aber keine Platte darunter
+        if not fehlt.any() and (self.karte.platte[fuss].mean() < GENUG or not self._eben(stelle)):
+            return None                                         # alles frei gesehen, aber keine Platte darunter, oder er stünde schief
         return fehlt
+
+    def _eben(self, stelle):
+        """Liegt unter ihm nichts Flaches? Die Karte übersieht aus der Ferne alles, was niedriger ist als karte.FLACH, halb darauf kippte er.
+
+        Verglichen werden die Viertel seines Standplatzes, gemittelt über die nächsten Bilder: Ein Viertel misst die Kamera aus 35 cm auf 1 mm.
+        Liegt er ganz auf etwas, etwa auf einem Tischset, sind sie gleich hoch.
+        """
+        viertel = []
+        for _, p in self.punkte:
+            x, y = (p[:, :2] - stelle.ort).T
+            wo = np.where(np.hypot(x, y) < self.ding.radius + RUNDUM, 2 * (x > 0) + (y > 0), -1)
+            if min(np.sum(wo == k) for k in range(4)) >= 40:
+                viertel.append([np.median(p[wo == k, 2]) for k in range(4)])
+            if len(viertel) == 3:
+                break
+        return not viertel or np.ptp(np.mean(viertel, axis=0)) < STUFE
 
     def _fuss(self, stelle):
         """Säulen der Karte unter dem Gegenstand und RUNDUM."""

@@ -17,6 +17,8 @@ BOX_TURN_MAX_DEG = 60   # so weit darf der Greifer an einer Schachtel seitlich s
 # Dazwischen verkantet sie und rutscht bis 2,2 mm. Deshalb ist jede Richtung erlaubt, und die flachste geht vor.
 # So gibt es an jedem Platz der Griffserie waagrechte Griffe.
 BOX_SKEW_STEP_DEG = 5
+GANZ_OFFEN = 0.085      # m zwischen den Backen, weiter geht der Greifer nicht auf
+GREIFBAR = 0.081        # m: Breiter darf nicht sein, was dazwischen soll. So bleiben auf jeder Seite 2 mm, genauer kennt der Arm die Mitte nicht
 PRE_GRASP = 0.10        # Abstand vor dem Griff, entlang der Anfahrrichtung
 # Näher als NAH an der Schulter fehlt dafür manchmal der Platz: Der Ellbogen müsste sich weiter beugen, als er kann. An
 # Tischen ab 0,78 m gab es dadurch 7 bis 11 cm hinter der Kante Stellen ohne Griff (25.12.2026). Dort reicht ein kürzerer
@@ -78,7 +80,7 @@ def box_candidates(center, grip_height, yaw, width, length, lift=LIFT):
     width, along the short side over the length (Grasp.side). The arm reaches only part of them, so the gripper may
     stand askew, the flattest poses first, up to 45 degrees, where the pads hold two opposite edges. Tilted poses come
     last, because the box then hangs tilted in „Tragen am Tisch“. Grasp.width is the room the box needs between the
-    jaws. If it turns itself flat while they close, it ends up as wide as side.
+    jaws. If it turns itself flat while they close, it ends up as wide as side. Poses with more room than the jaws open are left out.
     """
     base = math.atan2(center[1], center[0])
     turns = []
@@ -87,6 +89,8 @@ def box_candidates(center, grip_height, yaw, width, length, lift=LIFT):
         for k in range(4):
             side, depth = (width, length) if k % 2 == 0 else (length, width)
             room = side * math.cos(math.radians(skew)) + depth * math.sin(math.radians(skew))
+            if room > GREIFBAR:
+                continue
             flat = math.degrees(math.remainder(yaw + k * math.pi / 2 - base, math.tau))
             # 45 Grad von dieser Seite sind auch 45 Grad von der nächsten, deshalb dort nur eine Richtung
             here += [(flat + s, room, side) for s in sorted({skew, -skew} - {-45}) if abs(flat + s) <= BOX_TURN_MAX_DEG]

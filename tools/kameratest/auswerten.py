@@ -130,12 +130,12 @@ def halbieren(bild, linse):
     """Fasst je 2 x 2 Bildpunkte zusammen: (Bild, Linse). So groß wie die Bilder, mit denen der Arm bisher rechnet.
 
     Bei 1 mm Rauschen aus 20 cm maß er eine Schachtel aus 30 cm in 1280 x 800 um 4,9 mm zu breit, zusammengefasst um 1,4 mm. An einer
-    Kante, wo die vier verschieden weit weg sind, bleibt eine Lücke.
+    Kante, wo die vier verschieden weit weg sind, bleibt eine Lücke. Verwischte Ränder (negativ, tiefe.trim) zählen nicht mit.
     """
     h, w = bild.shape[0] // 2, bild.shape[1] // 2
     vier = bild[:2 * h, :2 * w].reshape(h, 2, w, 2).transpose(0, 2, 1, 3).reshape(h, w, 4)
     da = (vier > 0).sum(axis=2)
-    mitte = vier.sum(axis=2) / np.maximum(da, 1)
+    mitte = np.maximum(vier, 0.0).sum(axis=2) / np.maximum(da, 1)
     sprung = np.where(vier > 0, np.abs(vier - mitte[..., None]), 0.0).max(axis=2) > 0.004 + 0.03 * mitte
     return np.where((da >= 3) & ~sprung, mitte, 0.0), Linse(w, h, linse.fx / 2, linse.fy / 2, (linse.cx - 0.5) / 2, (linse.cy - 0.5) / 2)
 

@@ -1,27 +1,20 @@
 # Nachmessen mit der Gemini 305 (Meilenstein C2): an einer gemeldeten Stelle Lage, Breite und Höhe bestimmen.
 
-tiefe:                      # Tiefenbild, auf das Farbbild ausgerichtet. Annahme bis A8, dann die Werte der Kamera.
-  breite: 640               # halbe Auflösung des Farbbilds, das reicht und spart Rechenzeit
+tiefe:                      # Tiefenbild der Gemini 305, auf ihr linkes Auge bezogen. Gemessen am 31.12.2026 mit tools/kameratest
+  breite: 640               # halbe Auflösung: Der Arm fasst je 2 x 2 Bildpunkte zusammen
   hoehe: 400
-  fx: 331.5
-  fy: 331.5
+  fx: 310.5                 # 621 bei 1280 x 800. Die genauen Werte der einzelnen Kamera kommen von ihr selbst (B2)
+  fy: 310.5
   cx: 319.75
   cy: 199.75
   min: 0.05                 # m, näher misst die Kamera nicht
   max: 1.0                  # weiter misst sie laut Hersteller nicht. Was dort ist, bleibt unbekannt.
-  rauschen_02m: 0.001       # m, Streuung eines Bildpunkts bei 0,2 m, wächst mit dem Quadrat des Abstands
-  massstab: 0.0             # systematischer Maßstabsfehler der Tiefe, 0.01 = 1 %
-  kanten_ausfall: 0.6       # Anteil der Bildpunkte an Tiefensprüngen ohne Wert
-
-# Was davon an der wirklichen Kamera anders ist, gemessen am 31.12.2026 mit tools/kameratest. Das Messen (messen.py) ist damit geprüft.
-# Umsehen, Karte und Abstellen rechnen noch mit den Annahmen oben; das umzustellen ist der nächste Schritt.
-tiefe_echt:
-  fx: 310.5                 # 621 bei 1280 x 800, der Arm fasst je 2 x 2 Bildpunkte zusammen. Genaue Werte kommen von der Kamera selbst (B2)
-  fy: 310.5
-  rauschen_02m: 0.00135
+  rauschen_02m: 0.00135     # m, Streuung eines Bildpunkts bei 0,2 m, wächst mit dem Quadrat des Abstands
   korn: 2.5                 # Bildpunkte: Über so viele Nachbarn hängt das Rauschen zusammen, Mitteln über sie hilft also nicht
   saum: 6.0                 # Bildpunkte: So weit reicht ein Gegenstand höchstens über seine Kante hinaus (links 4,5 bis 6,5, rechts 2 bis 5)
   augenabstand: 0.0179      # m
+  massstab: 0.0             # systematischer Maßstabsfehler der Tiefe, 0.01 = 1 %. Gemessen waren es 0,1 %
+  kanten_ausfall: 0.6       # Anteil der Bildpunkte an Tiefensprüngen ohne Wert
 
 messen:
   saum: 3.5                 # Bildpunkte: So viel neben jedem Tiefensprung lässt der Arm weg, wenn die Kamera Kanten verschmiert

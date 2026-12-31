@@ -50,11 +50,15 @@ class DepthCamera:
         return rays[valid] * d[valid][:, None]
 
 
-def from_config(cfg, real=False):
-    """The camera as assumed so far, or with what was measured on the real one."""
-    t = {**cfg['tiefe'], **(cfg['tiefe_echt'] if real else {})}
+def from_config(cfg):
+    t = cfg['tiefe']
     return DepthCamera(t['breite'], t['hoehe'], t['fx'], t['fy'], t['cx'], t['cy'], t['min'], t['max'],
                        t['rauschen_02m'], t['massstab'], t['kanten_ausfall'], t.get('saum', 0.0), t.get('korn', 0.0), t.get('augenabstand', 0.018))
+
+
+def ideal(cam):
+    """The same camera without smeared edges and grain, as it was assumed until 2026-12-31. For tests of the geometry alone."""
+    return replace(cam, smear=0.0, grain=0.0, noise_02=0.001)
 
 
 STEADY = 0.2                    # share of the noise (as variance) that is the same in all images from one place
@@ -77,31 +81,67 @@ def _patch(radius):
     return x * x + y * y <= radius * radius + 0.5
 
 
-def trim(cam, depth, rim):
-    """Depth image without the rim: 0 wherever something further away, by a STEP, begins within rim pixels (of an image 640 wide).
+def trim(cam, depth, rim, slope=(0.0, 0.0)):
+    """Depth image with the rim marked: negative wherever something further away, by a STEP, begins within rim pixels (of an image 640 wide).
 
     A stereo camera compares small patches, and at an edge the nearer side wins. Seen from 0.45 m a can of 53 mm looked 66 mm wide,
-    with a veil from its sides back to the table. In disparity a plane is linear, so a table seen at a flat angle stays.
+    with a veil from its sides back to the table. Negative means: What is there, nobody knows, it counts as no value. But up to that
+    distance there is nothing in the way, and the map (karte.py) needs that. Without it, the rim of a cup hid the free space above it
+    from every side (2026-12-31).
+
+    slope: disparity per pixel to the right and down of the table in this image (slope_of). A plane is linear in disparity, but close
+    and flat above the table it changes by more than a STEP within the rim. Then the whole table counted as rim.
     """
     if rim <= 0:
         return depth
     seen, scale = depth > 0, cam.width / 640
     disparity = np.full(depth.shape, 1e3)
     disparity[seen] = cam.fx * cam.baseline / depth[seen]
-    behind = ndimage.minimum_filter(disparity, footprint=_patch(rim * scale))
-    return np.where(seen & (disparity - behind < STEP[0] * scale + STEP[1] * disparity), depth, 0.0)
+    v, u = np.mgrid[:depth.shape[0], :depth.shape[1]]
+    edge = seen.copy()
+    for right, down in {(0.0, 0.0), tuple(slope)}:                  # an edge is one whichever way the surface may lean
+        level = disparity - right * u - down * v
+        behind = ndimage.minimum_filter(level, footprint=_patch(rim * scale), mode='nearest')
+        edge &= level - behind >= STEP[0] * scale + STEP[1] * disparity
+    return np.where(edge, -depth, depth)
+
+
+def slope_of(cam, camera_pose, height):
+    """Disparity per pixel to the right and down of a horizontal plane at this height, see trim()."""
+    above = camera_pose[2, 3] - height
+    if above <= 0:
+        return 0.0, 0.0
+    return tuple(-cam.fx * cam.baseline / above * camera_pose[2, i] / f for i, f in ((0, cam.fx), (1, cam.fy)))
 
 
 def _smeared(cam, depth, rng):
     """What the camera makes of true depths: the nearer side grows and runs into what is behind it."""
     disparity = np.where(depth > 0, cam.fx * cam.baseline / np.maximum(depth, 1e-6), 0.0)
     scale = cam.width / 640
-    before = ndimage.maximum_filter(disparity, footprint=_patch(cam.smear * scale * rng.uniform(*SMEARED)), origin=(0, -round(LEFT * scale)))
-    edge = before - disparity > STEP[0] * scale + STEP[1] * before                              # a tilted plane stays where it is
+    patch, shift = _patch(cam.smear * scale * rng.uniform(*SMEARED)), (0, -round(LEFT * scale))
+    before = ndimage.maximum_filter(disparity, footprint=patch, origin=shift)
+    near_edge = ndimage.maximum_filter(_jumps(disparity), footprint=patch, origin=shift)        # a leaning plane stays where it is
+    edge = near_edge & (before - disparity > STEP[0] * scale + STEP[1] * before)
     wide = np.where(edge, before, disparity)
     known = ndimage.gaussian_filter((wide > 0).astype(float), 0.2 * cam.smear * scale)
     soft = ndimage.gaussian_filter(wide, 0.2 * cam.smear * scale) / np.maximum(known, 1e-6)
     return np.where(wide > 0, cam.fx * cam.baseline / np.maximum(soft, 1e-6), 0.0)
+
+
+def _jumps(disparity):
+    """Pixels of a perfect image where a surface ends: The next one is further off than the slope on both sides explains."""
+    out = np.zeros(disparity.shape, bool)
+    for axis in (0, 1):
+        step = np.diff(disparity, axis=axis)
+        size = np.abs(np.moveaxis(step, axis, 0))
+        beside = np.zeros_like(size)
+        beside[1:-1] = np.minimum(size[:-2], size[2:])
+        jump = np.moveaxis(size > 0.2 + 3.0 * beside, 0, axis)
+        here, there = [slice(None)] * 2, [slice(None)] * 2
+        here[axis], there[axis] = slice(None, -1), slice(1, None)
+        out[tuple(here)] |= jump
+        out[tuple(there)] |= jump
+    return out
 
 
 # ---- bodies ------------------------------------------------------------------------------
@@ -272,8 +312,20 @@ def gripper_layer(cam, seat, link6_triangles):
     return rasterise(cam, seat, link6_triangles)
 
 
-def render(cam, camera_pose, bodies, gripper_triangles=None, rng=None, noise=True, gripper=None):
-    """Depth image in metres, 0 = no value. gripper: a precomputed gripper_layer instead of triangles."""
+def flicker(cam, rng):
+    """Noise of variance 1 for every pixel. With cam.grain neighbours deviate together."""
+    out = rng.normal(0, 1, (cam.height, cam.width))
+    if cam.grain > 0:
+        grain = cam.grain * cam.width / 640
+        out = ndimage.gaussian_filter(out, grain) * 2.0 * math.sqrt(math.pi) * grain
+    return out
+
+
+def render(cam, camera_pose, bodies, gripper_triangles=None, rng=None, noise=True, gripper=None, steady=None):
+    """Depth image in metres, 0 = no value. gripper: a precomputed gripper_layer instead of triangles.
+
+    steady: flicker() that stays the same as long as the camera does not move, its share is STEADY. None: averaged() counts it in.
+    """
     rng = rng or np.random.default_rng()
     rays_opt = cam.rays()
     d = rays_opt @ camera_pose[:3, :3].T                             # world direction, scaled so that z_opt = 1
@@ -292,11 +344,10 @@ def render(cam, camera_pose, bodies, gripper_triangles=None, rng=None, noise=Tru
             depth = _smeared(cam, depth, rng)
         valid, clean = depth > 0, depth
         sigma = cam.noise_02 * (depth / 0.2) ** 2
-        flicker = rng.normal(0, 1, depth.shape)
-        if cam.grain > 0:
-            grain = cam.grain * cam.width / 640
-            flicker = ndimage.gaussian_filter(flicker, grain) * 2.0 * math.sqrt(math.pi) * grain
-        depth = np.where(valid, depth * (1 + cam.scale) + flicker * sigma, 0.0)
+        fresh = flicker(cam, rng)
+        if steady is not None:
+            fresh = math.sqrt(1.0 - STEADY) * fresh + math.sqrt(STEADY) * steady
+        depth = np.where(valid, depth * (1 + cam.scale) + fresh * sigma, 0.0)
         if cam.edge_dropout > 0:
             # An edge is a jump of the scene, not of the noise: Beyond 0.45 m two neighbours differ by 1 cm from noise alone.
             # A flat view over the table top steps by 1 cm per pixel, too, from 0.8 m on.

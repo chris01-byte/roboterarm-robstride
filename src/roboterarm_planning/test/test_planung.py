@@ -137,6 +137,13 @@ def test_box_grasps_lie_flat_on_a_side(center, turned):
     assert directions[0] < -55.0 and directions[-1] > 55.0
 
 
+def test_a_box_is_gripped_only_where_the_jaws_open_wide_enough():
+    """Bis zum 31.12.2026 bot er auch Griffe über Seiten an, für die der Greifer nicht weit genug aufgeht."""
+    schmal = griff.box_candidates((0.44, 0.0), -0.25, 0.3, 0.060, 0.100)
+    assert schmal and {g.side for g in schmal} == {0.060} and max(g.width for g in schmal) <= griff.GREIFBAR < griff.GANZ_OFFEN
+    assert griff.box_candidates((0.44, 0.0), -0.25, 0.3, 0.095, 0.107) == []
+
+
 @pytest.mark.parametrize('height, expected', [(0.115, 0.06), (0.095, 0.06), (0.100, 0.06), (0.070, 0.045), (0.04, 0.03)])
 def test_grip_height_stays_high_but_below_the_top(height, expected):
     assert griff.grip_height(height) == pytest.approx(expected)
