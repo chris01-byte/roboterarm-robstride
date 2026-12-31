@@ -19,6 +19,16 @@ mkdir -p ~/kameratest-programm && curl -L https://github.com/chris01-byte/robote
    Im Browser geht ein **Livebild** auf, mit einem Kreuz dort, wo die Dinge hinkommen. Darüber steht, ob die Kamera richtig steht und wohin ein Gegenstand noch muss. Nur dieser Rechner kommt an das Bild, und es wird nicht gespeichert.
 4. Am Ende liegen zwei Dateien in `~/kameratest`: der Bericht (`.json`) und die Tiefenbilder (`.npz`, unter 20 MB). Farbbilder speichert es keine. Beide gehören nicht ins Repo.
 
+## Lichttest
+
+Wie dunkel darf es werden, und hilft eine Lampe neben der Kamera? Dafür gibt es einen eigenen kurzen Test von etwa 5 Minuten, ohne Zollstock und ohne genaues Ausrichten: dieselbe Zeile, am Ende mit ` licht`. Kamera und Dinge bleiben stehen, nur das Licht ändert sich: hell, wie abends, dunkel, dunkel mit Taschenlampe. Was die Kamera bei hellem Licht misst, gilt als richtig.
+
+| Name | Einstellung |
+| --- | --- |
+| `streng` | „Close Range High Accuracy“: lässt lieber eine Lücke, als etwas Falsches zu melden |
+| `normal` | „Close Range Default“ |
+| `lang` | dasselbe mit 5 statt 30 Bildern je Sekunde, dafür bis zu 0,19 s Belichtung. Beim Messen steht der Arm still |
+
 ## Was es misst
 
 | Was | Gut, wenn | Wofür |
@@ -48,6 +58,7 @@ Durchsichtige Gläser sind nicht dabei (Entscheidung des Besitzers vom 30.12.202
 | Datei | Aufgabe |
 | --- | --- |
 | `__main__.py` | Das Gespräch, Schritt für Schritt, und das Urteil |
+| `licht.py` | Der Lichttest |
 | `kamera.py` | Liest die Kamera über `pyorbbecsdk2` 2.1.4 von Orbbec (Apache 2.0, wird beim Start von PyPI geladen, nichts davon liegt hier). Es wechselt nur zwischen Voreinstellungen, die sie mitbringt, und stellt am Ende die alte wieder her. Die Firmware bleibt, und die Seriennummer steht in keinem Bericht |
 | `livebild.py` | Zeigt im Browser, was die Kamera sieht, solange die Person etwas einrichtet. Geht es nicht, läuft der Test ohne |
 | `auswerten.py` | Lage der Kamera aus dem Tisch, Messen, Rauschen, Lücken, Punkte in der Luft. Ohne Kamera |

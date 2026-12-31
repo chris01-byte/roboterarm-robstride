@@ -1,6 +1,7 @@
 """Kameratest für die Handkamera Orbbec Gemini 305 am Stativ (Meilensteine A8 und C2). Es bewegt sich nichts.
 
     bash tools/kameratest/start.sh
+    bash tools/kameratest/start.sh licht       nur wie dunkel es sein darf (licht.py)
 
 Die Kamera sieht schräg von oben auf einen Tisch. Das Programm sagt, was hinzustellen ist, misst es so, wie der Arm es tut, und
 vergleicht mit dem Zollstock. Der Bericht und die Tiefenbilder liegen danach in ~/kameratest. Farbbilder speichert es keine.
@@ -21,6 +22,7 @@ import yaml  # noqa: E402
 import auswerten  # noqa: E402
 from dialog import Dialog, ablage, zeigen  # noqa: E402
 from kamera import FEIN, GROB, Gemini, KeineKamera  # noqa: E402
+from licht import Lichttest  # noqa: E402
 from livebild import Livebild  # noqa: E402
 
 EINSTELLUNGEN = HIER.parents[1] / 'src' / 'roboterarm_nachmessen' / 'config' / 'nachmessen.yaml'
@@ -321,10 +323,11 @@ class Gespraech(Dialog):
             print(f'Bitte {anzahl} Zahlen mit Leerzeichen dazwischen.')
 
 
-def main():
+def main(argumente=()):
+    nur_licht = 'licht' in argumente
     wer = os.environ.get('SUDO_USER')                           # mit sudo gestartet: Die Dateien gehören trotzdem der Person
     ordner = Path(f'~{wer or ""}').expanduser() / 'kameratest'
-    datei, sichern = ablage(ordner, 'kameratest')
+    datei, sichern = ablage(ordner, 'lichttest' if nur_licht else 'kameratest')
     alles, dialog = {}, Gespraech()
 
     def gehoert(pfad):
@@ -344,7 +347,7 @@ def main():
     kamera = test = gut = None
     try:
         kamera = Gemini()
-        test = Kameratest(dialog, kamera, speichern, bilder, Livebild(kamera.vorschau))
+        test = (Lichttest if nur_licht else Kameratest)(dialog, kamera, speichern, bilder, Livebild(kamera.vorschau))
         gut = test.lauf()
         kamera.schliessen()
     except KeineKamera as e:
@@ -369,4 +372,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

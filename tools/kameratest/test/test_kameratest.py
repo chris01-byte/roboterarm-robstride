@@ -1,4 +1,5 @@
 """Prüft den Kameratest ohne Kamera: eine nachgebildete Gemini über einem künstlichen Tisch, auf den eine nachgebildete Person etwas stellt."""
+import contextlib
 import importlib.util
 import json
 import math
@@ -17,6 +18,7 @@ ORDNER = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ORDNER)]
 import auswerten  # noqa: E402
 import kamera as echte  # noqa: E402
+import licht  # noqa: E402
 import livebild  # noqa: E402
 from roboterarm_nachmessen import tiefe  # noqa: E402
 
@@ -60,10 +62,11 @@ class Attrappe:
     def __init__(self, lage=None, rauschen=0.0008, dinge=(), massstab=0.0, je_s=30.0, nah=NAH, glatt=()):
         self.lage, self.rauschen, self.dinge = blick() if lage is None else lage, rauschen, list(dinge)
         self.massstab, self.je_s, self.zufall, self.nah, self.glatt = massstab, je_s, np.random.default_rng(0), nah, set(glatt)
-        self.gewaehlt, self.gemalt = ['Default'], {}
+        self.gewaehlt, self.gemalt, self.hell, self.belichtet = ['Default'], {}, 1.0, 30000
 
     def angaben(self):
-        return {'name': 'Attrappe', 'firmware': '1.0', 'anschluss': 'USB3.2', 'voreinstellung': 'Default'}
+        return {'name': 'Attrappe', 'firmware': '1.0', 'anschluss': 'USB3.2', 'voreinstellung': 'Default',
+                'voreinstellungen': ['Default', 'Close Range Default', NAH]}
 
     def werkswerte(self):
         return {'tiefe_1280x800': {'fx': 663.0}}
@@ -89,11 +92,21 @@ class Attrappe:
             bild = np.where(wo, np.where(self.zufall.random(bild.shape) < 0.2, wirr, 0.0), bild)
         return auswerten.Linse(b, h, f, f, b / 2, h / 2), bild.astype(np.float32)
 
-    def bilder(self, groesse, anzahl):
+    @contextlib.contextmanager
+    def belichtung(self, laengstens):
+        self.belichtet = laengstens or 30000
+        yield
+        self.belichtet = 30000
+
+    def bilder(self, groesse, anzahl, je_s=30):
         szene = tuple(self.dinge), frozenset(self.glatt), self.lage.tobytes()
         if self.gemalt.get(groesse, (None,))[0] != szene:       # vier Bilder zeichnen genügt, sie wiederholen sich
             self.gemalt[groesse] = szene, [self._bild(groesse) for _ in range(4)]
         vier = self.gemalt[groesse][1]
+        if self.hell < 1.0:                                     # je dunkler, desto mehr Bildpunkte bleiben leer, zuerst bei der strengen Einstellung
+            noetig = 0.5 if self.gewaehlt[-1] == NAH else 0.1
+            da = self.zufall.random(vier[0][1].shape) < self.hell * self.belichtet / 30000 / noetig
+            vier = [(linse, np.where(da, b, 0.0).astype(np.float32)) for linse, b in vier]
         return vier[0][0], np.array([vier[k % 4][1] for k in range(anzahl)]), {'je_s': self.je_s, 'laengste_pause_ms': 40, 'verzug_ms': 45.0}
 
     def vorschau(self):
@@ -350,10 +363,10 @@ def start(tmp_path, monkeypatch):
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.delenv('SUDO_USER', raising=False)
 
-    def starten(kamera, person):
+    def starten(kamera, person, argumente=()):
         monkeypatch.setattr(haupt, 'Gemini', kamera)
         monkeypatch.setattr(haupt, 'Gespraech', lambda: person)
-        wert, berichte = haupt.main(), sorted((tmp_path / 'kameratest').glob('*.json'))
+        wert, berichte = haupt.main(argumente), sorted((tmp_path / 'kameratest').glob('*.json'))
         if not berichte:
             return wert, None, None
         return wert, json.loads(berichte[0].read_text(encoding='utf-8')), np.load(berichte[0].with_suffix('.npz'))
@@ -395,6 +408,42 @@ def test_without_a_camera_nothing_is_saved(start):
         raise echte.KeineKamera('Ich finde keine Kamera.')
     p = Person(None, {})
     assert start(fehlt, p) == (1, None, None) and not any('.npz' in g for g in p.gesagt)
+
+
+# ---- der Lichttest --------------------------------------------------------------------------------------------------------
+
+HELL = {'so hell wie möglich': 1.0, 'abends': 0.05, 'so dunkel': 0.0005, 'Taschenlampe': 0.6}
+
+
+def im_licht(k):
+    """Eine Person, die nur das Licht ändert."""
+    p = Person(k, {})
+    p.weiter = lambda text: (p.gesagt.append(text), setattr(k, 'hell', next((h for wort, h in HELL.items() if wort in text), k.hell)))
+    return p
+
+
+def test_how_dark_it_may_get(start, monkeypatch):
+    monkeypatch.setattr(licht, 'FEIN', FEIN)
+    monkeypatch.setattr(licht, 'DUNKEL_S', 0.0)
+    monkeypatch.setattr(licht, 'STUFEN', [(n, text, 0.0) for n, text, _ in licht.STUFEN])
+    k = Attrappe(dinge=[*DOSE[1], tiefe.Cup('tasse', 0.0, 0.13, 0.0, 0.040, 0.095, 0.004, 0.006)])
+    p = im_licht(k)
+    wert, bericht, bilder = start(lambda: k, p, ['licht'])
+    s = bericht['stufen']
+    assert wert == 0 and list(s) == ['hell', 'abends', 'dunkel', 'Taschenlampe'] and set(s['hell']) == {'streng', 'normal', 'lang'}
+    assert all(min(w) > 0.95 for w in s['hell'].values()) and all(max(w) < 0.05 for w in s['dunkel'].values())
+    assert s['abends']['streng'][0] < 0.2 < s['abends']['normal'][0] < 0.7 < s['abends']['lang'][0] and s['Taschenlampe']['normal'][0] > 0.9
+    assert min(bericht['punkte'].values()) > 1000 and set(bilder.files) == {f'{a}_{b}' for a in s for b in s['hell']}
+    assert k.gewaehlt[-1] == 'Default' and k.belichtet == 30000
+    assert any('dunkel' in g and 'zu wenig' in g for g in p.gesagt)
+
+
+def test_the_light_test_needs_the_settings_for_the_near_range():
+    k = Attrappe()
+    monkey = k.angaben()
+    k.angaben = lambda: {**monkey, 'voreinstellungen': ['Default']}
+    with pytest.raises(echte.KeineKamera, match='keine Einstellung für die Nähe'):
+        licht.Lichttest(Person(k, {}), k).lauf()
 
 
 # ---- das Livebild ---------------------------------------------------------------------------------------------------------
@@ -527,7 +576,7 @@ class Farbbild:
 @pytest.fixture
 def paket(monkeypatch):
     """pyorbbecsdk mit einer Kamera, die immer 300 mm misst. Zählt, wie oft der Strom läuft."""
-    tiefen, zustand = [Profil((848, 530), 60), Profil((848, 530), 30), Profil((1280, 800), 30, 'RLE'), Profil((1280, 800), 15)], {'offen': 0, 'kameras': 1, 'jetzt': 'Default', 'nimmt': True, 'farbe': 'YUYV'}
+    tiefen, zustand = [Profil((848, 530), 60), Profil((848, 530), 30), Profil((1280, 800), 30, 'RLE'), Profil((1280, 800), 15)], {'offen': 0, 'kameras': 1, 'jetzt': 'Default', 'nimmt': True, 'farbe': 'YUYV', 'zahlen': {9: 2, 7: 30458}}
 
     class Bild:
         def __init__(self, groesse):
@@ -553,6 +602,12 @@ def paket(monkeypatch):
 
         def get_global_timestamp_us(self):
             return int(1e6 * (echte.time.time() - 0.040))
+
+        def has_metadata(self, art):
+            return art == 'e'
+
+        def get_metadata_value(self, art):
+            return zustand['zahlen'][7]
 
     class Leitung:
         def __init__(self, geraet):
@@ -584,13 +639,15 @@ def paket(monkeypatch):
         get_current_preset_name=lambda: zustand['jetzt'], get_depth_work_mode=lambda: SimpleNamespace(name='x'),
         load_preset=lambda name: zustand.update(jetzt=name) if zustand['nimmt'] else None,
         get_available_preset_list=lambda: Liste(['Default', 'Close Range Dual Color', 'Close Range', NAH, 'High Accuracy']),
-        get_baseline=lambda: SimpleNamespace(baseline=18.0), get_int_property=lambda n: 2)
+        get_baseline=lambda: SimpleNamespace(baseline=18.0), get_int_property=lambda n: zustand['zahlen'][n],
+        set_int_property=lambda n, wert: zustand['zahlen'].update({n: wert}))
     kontext = type('Context', (), {'set_logger_level': staticmethod(lambda stufe: None), 'query_devices': lambda self: SimpleNamespace(
         get_count=lambda: zustand['kameras'], get_device_by_index=lambda k: geraet)})
     ob = SimpleNamespace(Context=kontext, Pipeline=Leitung, Config=Einstellung, OBError=type('OBError', (Exception,), {}),
                          OBLogLevel=SimpleNamespace(ERROR=3), OBFormat=SimpleNamespace(Y16='Y16', YUYV='YUYV', MJPG='MJPG'),
                          OBSensorType=SimpleNamespace(DEPTH_SENSOR='d', COLOR_SENSOR='c'),
-                         OBPropertyID=SimpleNamespace(OB_PROP_CURRENT_DISP_SEARCH_RANGE_MODE_INT=9))
+                         OBFrameMetadataType=SimpleNamespace(EXPOSURE='e', GAIN='g'),
+                         OBPropertyID=SimpleNamespace(OB_PROP_CURRENT_DISP_SEARCH_RANGE_MODE_INT=9, OB_PROP_IR_AE_MAX_EXPOSURE_INT=7))
     monkeypatch.setitem(sys.modules, 'pyorbbecsdk', ob)
     return zustand
 
@@ -600,7 +657,12 @@ def test_images_come_in_metres_and_the_stream_ends(paket):
     linse, bilder, takt = g.bilder(echte.FEIN, 4)
     assert (linse.breite, linse.hoehe, linse.fx, linse.cx) == (1280, 800, 660.0, 639.0) and bilder.shape == (4, 800, 1280)
     assert np.allclose(bilder, 0.300) and takt['verzug_ms'] == pytest.approx(40, abs=15)
-    assert takt['suchbereich'] == 256 and paket['offen'] == 0
+    assert takt['suchbereich'] == 256 and paket['offen'] == 0 and (takt['exposure'], takt['gain']) == (30458, None)
+    with g.belichtung(190000):
+        assert g.bilder(echte.FEIN, 2, 15)[2]['exposure'] == 190000
+    assert paket['zahlen'][7] == 30458
+    with g.belichtung(None):
+        assert paket['zahlen'][7] == 30458
     strom = g.strom(echte.GROB)
     next(strom)
     assert paket['offen'] == 1

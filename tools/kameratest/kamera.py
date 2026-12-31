@@ -4,6 +4,7 @@ Die Kamera hat zwei Augen und kein eigenes Licht (Datenblatt V1.0): Sie braucht 
 misst sie nur mit einer Voreinstellung für die Nähe (Abschnitt 4.8), sonst ab 9 cm. Dieses Programm wechselt zwischen den
 Voreinstellungen, die sie mitbringt, und stellt am Ende die alte wieder her. Sonst ändert es nichts, auch nicht die Firmware.
 """
+import contextlib
 import time
 
 import numpy as np
@@ -71,6 +72,22 @@ class Gemini:
         except self.ob.OBError as e:
             raise KeineKamera(f'Die Kamera nimmt die Einstellung „{name}“ nicht an ({e}).') from e
 
+    @contextlib.contextmanager
+    def belichtung(self, laengstens):
+        """So lange darf sie ein Bild belichten, us. None: wie eingestellt. Danach gilt wieder der alte Wert."""
+        nummer = self.ob.OBPropertyID.OB_PROP_IR_AE_MAX_EXPOSURE_INT
+        alt = None
+        if laengstens is not None:
+            with contextlib.suppress(self.ob.OBError):          # nicht jede Firmware erlaubt es
+                alt = self.geraet.get_int_property(nummer)
+                self.geraet.set_int_property(nummer, laengstens)
+        try:
+            yield
+        finally:
+            if alt is not None:
+                with contextlib.suppress(self.ob.OBError):
+                    self.geraet.set_int_property(nummer, alt)
+
     def angaben(self):
         """Wer sie ist, ohne Seriennummer."""
         i = self.geraet.get_device_info()
@@ -124,10 +141,10 @@ class Gemini:
                 aus[f'{name}_{groesse[0]}x{groesse[1]}'] = werte
         return aus
 
-    def strom(self, groesse):
+    def strom(self, groesse, je_s=30):
         """Bild für Bild, bis niemand mehr fragt: (Linse, Tiefenbild (h, w) in m, wann es kam und wie spät, s)."""
         ob, leitung = self.ob, self.ob.Pipeline(self.geraet)
-        p = self._profil(leitung, ob.OBSensorType.DEPTH_SENSOR, groesse, (ob.OBFormat.Y16,))
+        p = self._profil(leitung, ob.OBSensorType.DEPTH_SENSOR, groesse, (ob.OBFormat.Y16,), je_s)
         if p is None:
             raise KeineKamera(f'Die Kamera bietet kein Tiefenbild mit {groesse[0]} x {groesse[1]} Punkten an.')
         i, einstellung = p.get_intrinsic(), ob.Config()
@@ -138,6 +155,7 @@ class Gemini:
             for n, satz in enumerate(saetze):
                 if n >= EINSCHWINGEN:
                     bild = satz.get_depth_frame()
+                    self.licht = self._licht(bild)
                     yield linse, self._tiefe(bild), (time.monotonic(), time.time() - bild.get_global_timestamp_us() / 1e6)
         finally:
             saetze.close()
@@ -199,9 +217,17 @@ class Gemini:
         bgr = np.stack([y + 1.772 * u, y - 0.344 * u - 0.714 * v, y + 1.402 * v], axis=-1)
         return 'image/bmp', bmp(np.clip(bgr, 0, 255).astype(np.uint8))
 
-    def bilder(self, groesse, anzahl):
+    def _licht(self, bild):
+        """Wie lange sie dafür belichtet (us) und wie stark sie verstärkt hat (16 ist 1-fach). Viel von beidem heißt: Es ist dunkel."""
+        aus = {}
+        for name in ('EXPOSURE', 'GAIN'):
+            art = getattr(self.ob.OBFrameMetadataType, name)
+            aus[name.lower()] = int(bild.get_metadata_value(art)) if bild.has_metadata(art) else None
+        return aus
+
+    def bilder(self, groesse, anzahl, je_s=30):
         """(Linse, Tiefenbilder (anzahl, h, w) in m, wie gleichmäßig sie kamen)."""
-        alle, strom = [], self.strom(groesse)
+        alle, strom = [], self.strom(groesse, je_s)
         try:
             for bild in strom:
                 alle.append(bild)
@@ -214,4 +240,4 @@ class Gemini:
         takt = np.diff(zeiten)
         return alle[0][0], np.array([b[1] for b in alle]), {
             'je_s': round(1.0 / float(np.mean(takt)), 1), 'laengste_pause_ms': round(1000 * float(np.max(takt))),
-            'verzug_ms': round(1000 * float(np.median(spaet)), 1), 'suchbereich': suchbereich}
+            'verzug_ms': round(1000 * float(np.median(spaet)), 1), 'suchbereich': suchbereich, **self.licht}
