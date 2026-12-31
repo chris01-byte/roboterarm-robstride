@@ -10,7 +10,8 @@ des HomeMY und schickt Aufträge. Der Arm holt einen Gegenstand, der Roboter „
 Fahrhaltung und stellt ihn auf einer anderen Fläche ab.
 
 Mit --abbruch nimmt der Roboter das Holen an einer Stelle zurück, mit --stoerungen geht beim Abstellen erst alles Mögliche schief.
-Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den nächsten Auftrag hin wieder herausfinden.
+Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den nächsten Auftrag hin wieder herausfinden. Mit --wackelkontakt
+ist das USB-Kabel des Greifers mitten im Zugreifen und mitten im Loslassen kurz ab. Davon darf der Auftrag nichts merken.
 
 Die ganze Zeit misst es mit, was wirklich geschieht: Wie schief steht der Gegenstand, hält ihn der Greifer, stößt etwas an?
 Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
@@ -38,12 +39,38 @@ from roboterarm_planning import aufrecht, flaeche
 from roboterarm_planning.planer import Planer
 from roboterarm_robstride import netz
 from std_msgs.msg import String
+from std_srvs.srv import SetBool
 
 ZURUECK = 0.68                  # m vor der Kante, so weit fährt HomeMY zurück
 ZUM_ABSTELLEN = 0.42            # m vor der Kante steht der Roboter beim Abstellen
 SCHIEF = 3.0                    # Grad, so weit darf der Gegenstand unterwegs höchstens kippen
+LUECKE_S, UNTERWEGS_M = 0.4, 0.008      # so lange ist das USB-Kabel des Greifers bei --wackelkontakt ab, so weit sind die Finger dann schon
 WEITER = {getattr(Ergebnis, n): n for n in ('WEITER', 'NOCHMAL', 'ANDERS_STEHEN', 'PERSON')}
 FAHREN = {getattr(Ergebnis, n): n for n in ('STEHEN', 'ZURUECK', 'UEBERALL')}
+
+
+class Wackelkontakt:
+    """Zieht das USB-Kabel des Greifers, sobald die Finger beim Zugreifen und später beim Loslassen UNTERWEGS_M weit sind."""
+
+    def __init__(self, c):
+        self.c, self.usb = c, c.create_client(SetBool, 'sim/greifer/usb')
+        self.wieder, self.ab, self.spanne = None, [], None
+
+    def __call__(self):
+        offen, schritt = self.c.gripper_truth.get('oeffnung_m'), self.c.zeiten[-1][0] if self.c.zeiten else ''
+        if self.wieder is not None:
+            if time.monotonic() > self.wieder:
+                self.usb.call_async(SetBool.Request(data=True))
+                self.wieder = None
+        elif offen is None or schritt not in ('greifen', 'absetzen') or schritt in self.ab:
+            self.spanne = None
+        else:
+            lo, hi = self.spanne or (offen, offen)
+            self.spanne = min(lo, offen), max(hi, offen)
+            if (hi - offen if schritt == 'greifen' else offen - lo) > UNTERWEGS_M:
+                self.usb.call_async(SetBool.Request(data=False))
+                self.wieder = time.monotonic() + LUECKE_S
+                self.ab.append(schritt)
 
 
 class Roboter(Serie):
@@ -56,9 +83,12 @@ class Roboter(Serie):
         self.sensor = Kantensensor(self)
         self.umgebung, self.steht = self.create_publisher(String, umgebung.THEMA, LATCHED), [0.0, 0.0]
         self.kippt, self.neigung, self.arm = [], None, None
+        self.zeiten, self.wackelt = [], None
 
     def mitmessen(self):
         """Solange der Greifer wirklich etwas hält: Wie schief steht es?"""
+        if self.wackelt is not None:
+            self.wackelt()
         if self.gripper_truth.get('gehalten') == 'ziel' and self.truth is not None and self.arm is not None:
             if self.neigung is None:                            # beim Zugreifen stand er senkrecht
                 g = self.arm.grasp_point(self.truth)
@@ -323,6 +353,7 @@ def main():
     parser.add_argument('--abbruch', help='statt eines ganzen Auftrags: Schritt und Sekunden danach, zum Beispiel tragen:2.5')
     parser.add_argument('--stoerungen', action='store_true', help='vor dem Abstellen geht erst einiges schief')
     parser.add_argument('--neustart', action='store_true', help='mit dem Gegenstand in der Hand fällt das Programm des Arms aus')
+    parser.add_argument('--wackelkontakt', action='store_true', help='beim Zugreifen und beim Loslassen ist das USB-Kabel des Greifers kurz ab')
     args = parser.parse_args()
     netz.nur_dieser_rechner()
     rclpy.init()
@@ -338,6 +369,8 @@ def main():
     c.sensor.platz = (0.80, -0.80, -0.55)
     bereit_machen(c, looker, planer)
     ort = sc.table_front_x + 0.10, -0.05
+    if args.wackelkontakt:
+        c.wackelt = Wackelkontakt(c)
     if args.abbruch:
         schritt, sekunden = args.abbruch.split(':')
         abbruch(c, args.arten[0], *ort, (f'{sekunden} s nach „{schritt}“', nach(schritt, float(sekunden))), report)
@@ -351,6 +384,8 @@ def main():
             if args.stoerungen:
                 stoerungen(c, art, hoehe, report)
             abstellen(c, art, hoehe, report)
+    if c.wackelt is not None:
+        c.ok(c.wackelt.ab == ['greifen', 'absetzen'], 'das USB-Kabel war zweimal mitten in der Fahrt ab', f'je {LUECKE_S} s bei {c.wackelt.ab}')
     report['bestanden'] = c.failed == 0
     print('\nErgebnis:', 'alles in Ordnung' if c.failed == 0 else f'{c.failed} Prüfungen fehlgeschlagen')
     if args.ergebnis:

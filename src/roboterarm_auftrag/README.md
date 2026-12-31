@@ -8,7 +8,7 @@ Der Arm nimmt Aufträge an: holen, abstellen, Haltung einnehmen. Was darin steht
 | `annahme.py` | die drei Aktionen und `arm/auftrag`: ein Auftrag nach dem anderen, jederzeit abbrechbar | ja |
 | `arbeit.py` | der Ablauf: umsehen, greifen, wiegen, tragen, abstellen, Haltung, und wie der Arm nach einem Fehler oder Abbruch wieder herausfindet | ja |
 | `stelle.py` | wo eine Stelle aus einem Auftrag vom Roboter aus liegt, für Arm und Attrappe gleich | ja |
-| `greifer.py` | redet mit dem Greifer-Treiber: öffnen, greifen, hält er noch? | ja |
+| `greifer.py` | redet mit dem Greifer-Treiber: öffnen, greifen, hält er noch? War die Verbindung zum Servo dabei kurz weg, versucht er es noch einmal | ja |
 | `gedaechtnis.py` | was der Greifer hält, über einen Neustart hinweg | nein |
 | `arm.py` | der Knoten für den wirklichen Arm und die Simulation | ja |
 | `attrappe.py` | Attrappe des Arms: nimmt dieselben Aufträge an, die Gelenke fahren mit | ja |
@@ -54,7 +54,7 @@ Die Haltungen stammen aus einem gerechneten Griff an einem Tisch von 0,75 m, 28 
 
 - `test/test_attrappe.py`: 19 Fälle über die Aktionen und die Wege der Attrappe, auch Abbruch mitten in der Fahrt und zwei Aufträge zugleich.
 - `test/test_arbeit.py`: 48 Fälle, was der Arm annimmt, ablehnt und nach einem Fehler oder Neustart tut, ohne MoveIt, Kamera und Greifer.
-- `test/test_greifer.py`: 7 Fälle, was er vom Greifer weiß und mit ihm macht.
+- `test/test_greifer.py`: 14 Fälle, was er vom Greifer weiß und mit ihm macht.
 - Der ganze Ablauf in der Simulation: [`ablauf_auftrag.py`](../roboterarm_bringup/README.md#ablaufprüfungen).
 
 Alle brauchen ROS.

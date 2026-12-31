@@ -9,12 +9,14 @@ from roboterarm_planning.griff import GANZ_OFFEN
 from std_msgs.msg import String
 
 GEGRIFFEN, LEER, KLEMMT = 'gegriffen', 'leer', 'klemmt'
+VERSUCHE = 3                    # so oft kommt derselbe Befehl höchstens, wenn nur die Verbindung zum Servo kurz weg war
+GEDULD_S = 7.0                  # so lange wartet er auf ihn. Nach 5 s gibt ihn ohnehin nur eine Person neu frei (greifer.yaml, weiter_s)
 
 
 class Greifer:
     def __init__(self, node, warten):
         """warten(s) dreht den Knoten. Ein Abbruch darf dabei herauskommen, die Finger fahren dann noch zu Ende."""
-        self.warten, self.status, self.gehoert = warten, {}, None
+        self.warten, self.status, self.gehoert, self.log, self.weit = warten, {}, None, node.get_logger(), None
         node.create_subscription(String, 'greifer/status', self._status, 10)
         self.aktion = ActionClient(node, GripperCommand, 'greifer/greifen')
 
@@ -56,15 +58,41 @@ class Greifer:
                 return fertig.result().status, fertig.result().result
         return None, None
 
+    def _noch_einmal(self):
+        """Endete die letzte Fahrt nur, weil die Verbindung zum Servo kurz weg war, und ist er wieder bereit? Wartet darauf.
+
+        Er steht dann still und nimmt denselben Befehl noch einmal (contracts/zustaende.md). Sein Moment war nie aus, hier gibt also
+        niemand etwas neu frei. War er zu lange weg, ist er nicht mehr freigegeben, und eine Person sieht nach.
+        """
+        seit = time.monotonic()
+        while time.monotonic() < seit + GEDULD_S:
+            self.warten(0.05)
+            if self.gehoert is not None and self.gehoert > seit and self.status.get('verbunden') is True:
+                nochmal = self.bereit and self.status.get('wiederholen') is True
+                if nochmal:
+                    self.log.warning('Die Verbindung zum Greifer war kurz weg. Der Befehl kommt noch einmal.')
+                return nochmal
+        return False
+
     def oeffnen(self, oeffnung):
-        status, _ = self.fahren(min(oeffnung, GANZ_OFFEN), 0.0)
+        self.weit = min(oeffnung, GANZ_OFFEN)
+        for _ in range(VERSUCHE):
+            status, _ = self.fahren(self.weit, 0.0)
+            if status in (GoalStatus.STATUS_SUCCEEDED, None) or not self._noch_einmal():
+                break
         return status == GoalStatus.STATUS_SUCCEEDED
 
     def greifen(self, breite, kraft):
         """(gegriffen, leer oder klemmt, Öffnung in m, Kraft in N)"""
-        status, ergebnis = self.fahren(breite, kraft)
-        if ergebnis is None:
-            return KLEMMT, 0.0, 0.0
-        if status == GoalStatus.STATUS_SUCCEEDED and ergebnis.stalled:
-            return GEGRIFFEN, ergebnis.position, ergebnis.effort
-        return (LEER if ergebnis.reached_goal else KLEMMT), ergebnis.position, ergebnis.effort
+        for _ in range(VERSUCHE):
+            status, ergebnis = self.fahren(breite, kraft)
+            if ergebnis is None:
+                return KLEMMT, 0.0, 0.0
+            if status == GoalStatus.STATUS_SUCCEEDED and ergebnis.stalled:
+                return GEGRIFFEN, ergebnis.position, ergebnis.effort
+            if ergebnis.reached_goal:
+                return LEER, ergebnis.position, ergebnis.effort
+            # Vor dem zweiten Versuch wieder auf: Er steht vielleicht schon am Gegenstand, und „enger als jetzt“ hieße dann nicht greifen.
+            if self.weit is None or not self._noch_einmal() or not self.oeffnen(self.weit):
+                break
+        return KLEMMT, ergebnis.position, ergebnis.effort

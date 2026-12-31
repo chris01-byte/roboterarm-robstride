@@ -22,7 +22,7 @@ Konstruktion des Greifers: HomeMy-Repo, `hardware/gripper/85mm-xl330`. Die Kinem
 | `roboterarm_greifer/attrappe.py` | Servo am Pseudo-Terminal, Mechanik, Gegenstände, ohne ROS |
 | `roboterarm_greifer/attrappe_node.py` | Knoten `greifer_attrappe` für die Simulation |
 | `test/test_greifer.py` | 23 Prüfungen: Kinematik, Protokoll, Attrappe und `homemy_gripper` an der Attrappe über `dynamixel_sdk` |
-| `test/test_steuerung.py` | 18 Prüfungen: USB-Kabel, hängender Rechner, Wackelkontakt, zwei Adapter |
+| `test/test_steuerung.py` | 20 Prüfungen: USB-Kabel, hängender Rechner, Wackelkontakt, zwei Adapter |
 | `test/test_gedaechtnis.py` | 34 Prüfungen: Stromausfall, Neustart, gedrehte Spindel, beschädigte Datei |
 | `test/test_offen.py` | 3 Prüfungen: Das geöffnete Greifernetz der Planung (`greifer_offen.py`) passt zur Kinematik hier |
 
@@ -48,7 +48,7 @@ Bis zum 25.12.2026 brauchte der Greifer nach einem einzigen Aussetzer einen Neus
 | Länger als 5 s | hält weiter. Eine Person gibt neu frei, dann kann er absetzen, ohne neue Referenzfahrt |
 | Servo ohne Strom | hält weiter und weiß danach noch, wo er steht. Eine Person gibt neu frei, dann kann er absetzen |
 | Servo ohne Strom, und die Spindel wurde gedreht oder war gerade in Bewegung | sagt, dass er nicht mehr weiß, wo er steht. Freigabe und Referenzfahrt durch eine Person; dabei öffnet er ganz, also den Gegenstand vorher abstützen |
-| Mitten im Schließen oder Öffnen | bleibt spätestens nach 0,5 s stehen, die Aktion endet abgebrochen, der Befehl lässt sich wiederholen |
+| Mitten im Schließen oder Öffnen | bleibt spätestens nach 0,5 s stehen, die Aktion endet abgebrochen, der Befehl lässt sich wiederholen (`wiederholen` in `greifer/status`). Bei einem Auftrag tut der Arm das selbst |
 | Der Rechner hängt | wie bei gezogenem Kabel |
 
 Die Zahl `aussetzer` in `greifer/status` zählt mit. Steigt sie im Betrieb, ist ein Kabel oder Stecker locker.

@@ -16,7 +16,8 @@ ihnen die Schnittstellen aus contracts/zustaende.md, Abschnitt Greifer:
                            Ohne Griff endet die Aktion als abgebrochen.
   greifer/zustand        Thema sensor_msgs/JointState: greifer_oeffnung in m, Kraft je Finger in N.
   greifer/status         Thema std_msgs/String, JSON: verbunden, freigegeben, referenziert, zustand,
-                         gegriffen, haelt, verloren, fehler, kraft_n, kraft_geeicht, strom_ma, temperatur_c, aussetzer.
+                         gegriffen, haelt, verloren, fehler, wiederholen, kraft_n, kraft_geeicht, strom_ma, temperatur_c,
+                         aussetzer.
 
 Der Start schaltet das Moment ab. Kein Programm gibt den Greifer von selbst frei. Was nach einem Aussetzer der
 Verbindung gilt, steht in steuerung.py.

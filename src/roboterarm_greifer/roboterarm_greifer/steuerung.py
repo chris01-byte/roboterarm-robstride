@@ -7,7 +7,8 @@ Servo still (Bus-Watchdog), sein Moment bleibt an. Die Steuerung sucht ihn weite
   länger weg                Moment aus. Eine Person gibt neu frei, die Referenz gilt noch.
   Servo war ohne Strom      Eine Person gibt neu frei. Steht er noch, wo er stand, gilt die Referenz weiter
                             (gedaechtnis.py), sonst kommt danach die Referenzfahrt.
-  mitten in einer Fahrt     Die Fahrt ist abgebrochen, er bleibt stehen und nimmt den nächsten Befehl an.
+  mitten in einer Fahrt     Die Fahrt ist abgebrochen, er bleibt stehen und nimmt den nächsten Befehl an. Darf es derselbe
+                            sein, sagt es wiederholen in greifer/status.
 
 Dasselbe gilt, wenn nicht das Kabel, sondern der Rechner so lange hing.
 """
@@ -52,6 +53,7 @@ class Steuerung:
         self.aussetzer = 0                  # wie oft die Verbindung abriss
         self.weg_seit = None                # letzte Antwort vor dem Aussetzer
         self.unterbrochen = False           # der Aussetzer kam mitten in einer Fahrt
+        self.wiederholen = False            # die letzte Fahrt fiel nur wegen eines Aussetzers aus, derselbe Befehl gilt noch einmal
         self.naechster_versuch = float('-inf')
 
     # ---- Verbindung ------------------------------------------------------------------------------------------------
@@ -64,6 +66,7 @@ class Steuerung:
     def _abgerissen(self, grund, fahrt=False, seit=None):
         """seit: wann der Aussetzer begann, falls er nur kurz unterbrochen war. Sonst die letzte Antwort."""
         self.unterbrochen |= fahrt
+        self.wiederholen |= fahrt
         if self.servo is not None:
             self.weg_seit, self.aussetzer = seit or self.servo.gehoert, self.aussetzer + 1
             if seit is None:
@@ -228,7 +231,7 @@ class Steuerung:
     def _nach_haenger(self, fahrt):
         """Hing der Rechner mitten in der Fahrt, steht der Servo, und was die Fahrt meldet, gilt nicht: GripperError."""
         if fahrt and self.freigegeben and self.servo.watchdog_tripped():
-            self.unterbrochen, self.fehler_davor = True, ''
+            self.unterbrochen, self.wiederholen, self.fehler_davor = True, True, ''
             self._wieder_da(0.0)
             raise GripperError(self.fehler)
 
@@ -236,6 +239,8 @@ class Steuerung:
     def _am_servo(self, fahrt=False):
         """Ein Befehl an den Servo. Reißt die Verbindung dabei ab, endet er mit GripperError, und takt() sucht ihn neu."""
         with self.bus:
+            if fahrt:
+                self.wiederholen = self.servo is None                   # auch wenn der Befehl den Servo gar nicht erreicht
             if self.servo is None:
                 raise GripperError(self.fehler or 'Greifer nicht verbunden')
             try:
@@ -255,6 +260,7 @@ class Steuerung:
     def freigeben(self, an):
         """Moment ein oder aus, ein nur durch eine Person. Der Text für sie."""
         with self.bus:
+            self.wiederholen = False
             if not an and self.servo is None and self.freigegeben:
                 self.freigegeben = False                                # gilt, sobald er wieder da ist
                 raise GripperError('Keine Verbindung zum Greifer. Sobald er wieder da ist, geht sein Moment aus.')
@@ -326,6 +332,7 @@ class Steuerung:
                     zustand=state.value, gegriffen=state == GripState.GRASPED,
                     haelt={GripState.GRASPED: self.freigegeben or None, GripState.LOST: False}.get(state) if da else None,
                     verloren=state == GripState.LOST, fehler=self.fehler,
+                    wiederholen=da and self.freigegeben and self.wiederholen,
                     oeffnung_m=round(st.opening_mm / 1000, 5) if st and st.opening_mm is not None else None,
                     kraft_n=round(st.force_n, 2) if st and st.force_n is not None else 0.0,
                     kraft_geeicht=bool(st and st.force_calibrated),

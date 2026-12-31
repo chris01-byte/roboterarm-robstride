@@ -165,7 +165,38 @@ def test_an_interrupted_move_stops_and_can_be_repeated(aufbau, befehl, gegriffen
     assert a.greifer.opening() == pytest.approx(stand, abs=3e-4), 'er setzt die Fahrt nicht von selbst fort'
     z = a.s.zustand()
     assert z['freigegeben'] and z['zustand'] == 'idle' and z['haelt'] is None and 'wiederholen' in z['fehler'], z
-    assert a.s.befehl(*befehl)[1] and a.s.zustand()['fehler'] == ''
+    assert z['wiederholen'] is True
+    assert a.s.befehl(*befehl)[1] and a.s.zustand()['fehler'] == '' and a.s.zustand()['wiederholen'] is False
+
+
+def test_a_command_that_never_reached_the_servo_can_be_repeated(aufbau):
+    """Die Verbindung war schon weg, als der Befehl kam. Was er hält, hält er weiter."""
+    a = aufbau().haelt()
+    a.fake.kabel = False
+    assert a.takten(1.0, lambda: a.s.servo is None) and a.s.zustand()['wiederholen'] is False
+    with pytest.raises(GripperError, match='Keine Verbindung'):
+        a.s.befehl(80.0, 0.0)
+    assert a.s.zustand()['wiederholen'] is False, 'erst wenn er wieder da ist'
+    a.fake.kabel = True
+    assert a.takten(3.0, lambda: a.s.servo is not None)
+    z = a.s.zustand()
+    assert z['wiederholen'] is True and z['haelt'] is True and z['freigegeben'] is True, z
+    assert a.s.befehl(80.0, 0.0)[1] and a.s.zustand()['wiederholen'] is False
+
+
+def test_after_a_long_gap_nothing_is_to_be_repeated(aufbau):
+    """Dann gibt eine Person ihn neu frei, und der alte Befehl gilt nicht mehr."""
+    a = aufbau().bereit()
+    a.fake.kabel = False
+    with pytest.raises(GripperError):
+        a.s.befehl(65.0, 20.0)
+    a.takten(WEITER_S + 0.3)
+    a.fake.kabel = True
+    assert a.takten(3.0, lambda: a.s.servo is not None)
+    z = a.s.zustand()
+    assert z['freigegeben'] is False and z['wiederholen'] is False, z
+    a.s.freigeben(True)
+    assert a.s.zustand()['wiederholen'] is False
 
 
 def test_an_object_taken_out_meanwhile_is_noticed(aufbau):
@@ -205,7 +236,7 @@ def test_a_computer_hanging_while_closing_interrupts_the_move(aufbau):
         a.s.befehl(65.0, 20.0)
     assert anzahl[0] >= 25 and not a.servo.watchdog_tripped
     z = a.s.zustand()
-    assert a.s.servo is not None and z['freigegeben'] is True
+    assert a.s.servo is not None and z['freigegeben'] is True and z['wiederholen'] is True
     assert a.s.befehl(65.0, 20.0)[1] and a.s.zustand()['fehler'] == ''
 
 
