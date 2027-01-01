@@ -132,7 +132,7 @@ def test_an_empty_battery_lowers_the_arm_and_a_low_one_does_not(uhr, stufe):
     messen(w.akku, uhr, 20.0, 32.8)
     w.pruefen()
     z = w.zustand()
-    assert w.stufe == SENKT and '32,8 V' in z['grund'] and (z['akku'], z['spannung_v']) == (LEER, 32.8)
+    assert w.stufe == SENKT and '32,8 V' in z['grund'] and (z['akku'], z['spannung_v'], z['ursache']) == (LEER, 32.8, 'akku')
     assert len(w.takt()) == 6 and not w.nicht_frei() is None
 
 

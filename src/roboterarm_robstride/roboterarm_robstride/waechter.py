@@ -45,7 +45,7 @@ from .frei import FreierWeg
 UNKLAR, AUS, FREI, GEREGELT, PAUSE, HAELT, SENKT = 'unklar', 'aus', 'frei', 'geregelt', 'pause', 'haelt', 'senkt'
 OHNE_KRAFT = (AUS, FREI)    # In jeder anderen Stufe könnte ein Motor den Arm gerade halten
 OBEN = (GEREGELT, PAUSE, HAELT)     # hier hält ihn jemand, und er geht nicht schon nach unten
-EINE_PERSON = 'Eine Person schaltet ab.'
+PERSON, AKKU, HITZE, STROM, FEHLER = 'person', 'akku', 'hitze', 'strom', 'fehler'   # Ursachen, für andere Programme
 STILLE = 0.5                # so lange dürfen Sollwerte ausbleiben, bevor der Wächter selbst hält, s. Eilig ist es nicht:
                             # Die Motoren halten auch ohne ihn
 AKTUELL = 0.5               # so alt darf eine Rückmeldung sein, die noch etwas über den Motor sagt, s
@@ -155,7 +155,7 @@ class Waechter:
         self.clock = clock
         self.fenster_max_s = fenster_max_s
         self.stopp_pause_s = stopp_pause_s
-        self.stufe, self.grund = stufe, None
+        self.stufe, self.grund, self.ursache = stufe, None, None    # grund liest die Person, ursache das Programm
         self.uebergabe = False                  # im Halten: Eine Person hat neu freigegeben, der Bahnregler darf übernehmen
         self.soll = {}                          # {Motor: letzter Sollwert mit Lageregelung}, das hält der Wächter
         self.lage = {}                          # {Motor: (Zeit, Rückmeldung)}, nur solange er zuhört
@@ -196,7 +196,7 @@ class Waechter:
         self._anhalten_seit, self._regler_da = None, False
         self.temperatur.clear()                 # die alten Werte sagen nichts mehr
         if self.stufe in OHNE_KRAFT:
-            self.stufe, self.grund = FREI, None
+            self.stufe, self.grund, self.ursache = FREI, None, None
             self.soll.clear()
             self.weg = FreierWeg()
         elif self.stufe == HAELT:
@@ -283,7 +283,7 @@ class Waechter:
             if self._beginn is not None:
                 self._beginn[1].add(frame.destination)
             self._zuletzt = self.clock()
-            self.stufe, self.grund = GEREGELT, None
+            self.stufe, self.grund, self.ursache = GEREGELT, None, None
             return [frame]
         if self.stufe not in OHNE_KRAFT:
             return []
@@ -300,12 +300,12 @@ class Waechter:
 
     def _pausieren(self, grund):
         if self.stufe == GEREGELT:
-            self.stufe, self.grund = PAUSE, grund
+            self.stufe, self.grund, self.ursache = PAUSE, grund, FEHLER
 
-    def halten(self, grund):
+    def halten(self, grund, ursache=FEHLER):
         """Ab jetzt hält der Wächter den Arm, bis eine Person entscheidet. Der erste Grund bleibt stehen."""
         if self.stufe in (GEREGELT, PAUSE):
-            self.stufe, self.grund = HAELT, grund
+            self.stufe, self.grund, self.ursache = HAELT, grund, ursache
         self.uebergabe = False
 
     def uebernehmen(self):
@@ -317,7 +317,7 @@ class Waechter:
                 moment = min(max(fb.torque, -j.limit_torque), j.limit_torque)
                 self.soll[m] = p.make_motion(m, j.profile, fb.position + moment / j.kp, 0.0, 0.0, j.kp, j.kd)
         if self.soll:
-            self.stufe, self.grund = HAELT, 'Der Wächter wurde neu gestartet, der Arm hält noch von vorher.'
+            self.stufe, self.grund, self.ursache = HAELT, 'Der Wächter wurde neu gestartet, der Arm hält noch von vorher.', FEHLER
         else:
             self._aus(None)
 
@@ -332,9 +332,9 @@ class Waechter:
             self.soll = {m: p.make_motion(m, self.gelenke[m].profile, fb.position, 0.0, 0.0, self.gelenke[m].kp,
                                           self.gelenke[m].kd)
                          for m, (_, fb) in self._frisch().items() if fb.mode == p.MODE_RUN}
-            self.stufe, self.grund = HAELT, 'Eine Person nimmt den aufliegenden Arm wieder auf.'
+            self.stufe, self.grund, self.ursache = HAELT, 'Eine Person nimmt den aufliegenden Arm wieder auf.', PERSON
 
-    def senken(self, grund):
+    def senken(self, grund, ursache):
         """Den Arm langsam nach unten führen, danach die Motoren aus. False: Es hält gar keiner."""
         if self.stufe == SENKT:
             return True
@@ -342,7 +342,7 @@ class Waechter:
             return False
         self.weg.setzen([])                     # wohin er sinkt, hat niemand geprüft
         self.absenkung = Absenken(self.cfg.joints, self.soll, self._frisch(), self.cfg.lowering_speed)
-        self.stufe, self.grund, self.uebergabe = SENKT, grund, False
+        self.stufe, self.grund, self.ursache, self.uebergabe = SENKT, grund, ursache, False
         return True
 
     def takt(self):
@@ -355,7 +355,8 @@ class Waechter:
         if self.stufe == SENKT:
             rahmen = self.absenkung.schritt(now, self.lage)
             if self.absenkung.wartet > BUS_WEG and self.absenkung.fuehrt:
-                self.stufe, self.grund = HAELT, 'Beim Absenken fiel der Bus aus. Der Arm hält dort, wo er war.'
+                self.stufe, self.ursache = HAELT, FEHLER
+                self.grund = 'Beim Absenken fiel der Bus aus. Der Arm hält dort, wo er war.'
                 self.soll = {r.destination: r for r in rahmen}
                 return []
             if not self.absenkung.fertig:
@@ -379,8 +380,10 @@ class Waechter:
     def haelt_an(self):
         return self._anhalten_seit is not None
 
-    def _aus(self, grund):
+    def _aus(self, grund, ursache=None):
+        """Ohne ursache gilt die weiter, aus der er abgesenkt hat."""
         self.stufe, self.grund, self.uebergabe, self._fenster_bis = AUS, grund, False, None
+        self.ursache = ursache or self.ursache
         self.soll.clear()
         self.nicht_bestaetigt = []
 
@@ -450,14 +453,14 @@ class Waechter:
         frisch = self._frisch()
         if self.stufe in (PAUSE, HAELT) and len(frisch) == len(self.gelenke) and \
                 all(fb.mode != p.MODE_RUN for _, fb in frisch.values()):
-            self._aus('Alle Motoren sind aus, vermutlich war der Strom weg. Der Arm ist gefallen.')
+            self._aus('Alle Motoren sind aus, vermutlich war der Strom weg. Der Arm ist gefallen.', STROM)
         if self.temperatur and self.stufe in OBEN:
             m = max(self.temperatur, key=self.temperatur.get)
             if self.temperatur[m] >= self.cfg.hot:
-                self.senken(f'{self.gelenke[m].name} ist {self.temperatur[m]:.0f} °C heiß.')
+                self.senken(f'{self.gelenke[m].name} ist {self.temperatur[m]:.0f} °C heiß.', HITZE)
         _, voll, satz = self.akku.lage()
         if self.stufe in OBEN and voll == akku.LEER:
-            self.senken(satz)
+            self.senken(satz, AKKU)
 
     def akku_lage(self):
         """(V, Stufe, Satz für die Person) des Akkus. Ist der Arm aus, darf auch der Strom der Motoren aus sein: Dann fehlt nichts."""
@@ -472,7 +475,7 @@ class Waechter:
         frisch = self._frisch() if self.hoert_zu else {}
         warm = {self.gelenke[m].name: round(t, 1) for m, t in sorted(self.temperatur.items()) if t >= self.cfg.warm}
         volt, voll, satz = self.akku_lage()
-        return {'zustand': self.stufe, 'grund': self.grund, 'aufgehalten': self.aufgehalten,
+        return {'zustand': self.stufe, 'grund': self.grund, 'ursache': self.ursache, 'aufgehalten': self.aufgehalten,
                 'ohne_kraft': [self.gelenke[m].name for m, (_, fb) in sorted(frisch.items()) if fb.mode != p.MODE_RUN],
                 'stumm': [j.name for m, j in sorted(self.gelenke.items())
                           if (m not in frisch if self.hoert_zu else m in self.schweigt)],

@@ -7,8 +7,8 @@ import yaml
 
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.waechter import (AUS, FREI, GEREGELT, HAELT, PAUSE, Waechter, momentgrenzen_rahmen, ohne_strom,
-                                           ueberwachung_rahmen, unbestaetigt, winkel_einwand)
+from roboterarm_robstride.waechter import (AKKU, AUS, FEHLER, FREI, GEREGELT, HAELT, HITZE, PAUSE, PERSON, SENKT, STROM, Waechter,
+                                           momentgrenzen_rahmen, ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
 
 CFG = joints.load()
 HOST = 253
@@ -110,6 +110,27 @@ def test_missing_targets_are_a_pause_that_heals_by_itself(w, uhr):
     assert len(w.takt()) == 6 and w.stufe == PAUSE
     neu = ziel(1, 0.2)
     assert w.weiter(neu) == [neu] and w.stufe == GEREGELT and w.grund is None
+
+
+@pytest.mark.parametrize('ursache', [PERSON, AKKU, HITZE])
+def test_it_still_knows_why_it_lowered_the_arm_once_the_motors_are_off(w, ursache):
+    """Ein Programm soll den Satz für die Person nicht durchsuchen müssen. Mit der nächsten Freigabe ist es vorbei."""
+    geregelt(w).soll = {m: ziel(m, 0.1) for m in MOTOREN}
+    assert w.zustand()['ursache'] is None and w.senken('Test', ursache)
+    assert (w.zustand()['zustand'], w.zustand()['ursache']) == (SENKT, ursache)
+    w._aus('Abgesenkt. Test')
+    assert (w.zustand()['zustand'], w.zustand()['ursache']) == (AUS, ursache)
+    w.oeffnen()
+    assert w.stufe == FREI and w.zustand()['ursache'] is None
+
+
+def test_a_fault_and_a_power_failure_are_causes_too(w):
+    geregelt(w).halten('Test')
+    assert w.zustand()['ursache'] == FEHLER
+    for m in MOTOREN:
+        w.rueckmeldung(p.make_feedback(m, HOST, CFG.by_can_id(m).profile, p.MODE_RESET, 0, 0, 0, 0, 30))
+    w.pruefen()
+    assert (w.stufe, w.zustand()['ursache']) == (AUS, STROM)
 
 
 def test_old_temperatures_do_not_count_after_a_release(w):
@@ -402,7 +423,7 @@ def test_a_silent_motor_ends_the_running_trajectories():
         laufen(0.7)
         assert not rufe and weg.w.zustand()['stumm'] == [], 'er antwortet wieder, die nächste Fahrt geht'
         weg.w.soll = {m: ziel(m, 0.1) for m in MOTOREN}     # auch wenn er selbst absenkt: Der Bahnregler weiß davon nichts
-        assert weg.w.senken('Test')
+        assert weg.w.senken('Test', HITZE)
         laufen(0.5)
         assert rufe, 'sonst meldete er die Fahrt als gelungen, und die Finger gingen auf'
         weg.w.stufe = AUS                                   # ausgeschaltet dürfen sie schweigen

@@ -115,6 +115,16 @@ def test_switched_off_the_guard_says_where_the_arm_is(knoten):
 
 
 @pytest.mark.parametrize('knoten', [NETZTEIL], indirect=True)
+def test_the_time_is_that_of_the_reading(knoten):
+    """Der L2 von HomeMY rechnet die Stellung auf die Zeit seiner Wolke um."""
+    dienst, welt = knoten
+    assert warte(lambda: len(welt.stellungen) > 3) and all(-0.01 < alter < 0.08 for alter in welt.alter), welt.alter
+    davor = dienst.lauscher.uhrzeit(0.2)
+    jetzt = dienst.get_clock().now().nanoseconds * 1e-9
+    assert jetzt - (davor.sec + davor.nanosec * 1e-9) == pytest.approx(0.2, abs=0.05)
+
+
+@pytest.mark.parametrize('knoten', [NETZTEIL], indirect=True)
 def test_only_one_of_the_two_speaks_and_nobody_waits_long(knoten):
     dienst, welt = knoten
     welt.grenzen, welt.winkel = dict(EIGENE), dict(GEHOBEN)

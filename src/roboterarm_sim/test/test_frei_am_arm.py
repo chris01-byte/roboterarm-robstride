@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.waechter import AUS, GEREGELT, HAELT, PAUSE, SENKT, UNKLAR, Waechter
+from roboterarm_robstride.waechter import AUS, GEREGELT, HAELT, PAUSE, PERSON, SENKT, UNKLAR, Waechter
 
 sys.path.insert(0, str(Path(__file__).parent))
 from test_halten import BEREIT, CFG, GEHOBEN, GRENZEN, SEITLICH, Anlage  # noqa: E402
@@ -77,7 +77,7 @@ def test_from_the_release_to_the_end_of_the_day(last):
     a.laufen(0.5)
     assert not [m for m in a.seit(t) if m[1]]
     t = a.arm.time
-    assert a.w.senken('Eine Person schaltet ab.')
+    assert a.w.senken('Eine Person schaltet ab.', PERSON)
     while a.w.stufe == SENKT and a.arm.time < t + 20.0:
         a.laufen(0.1)
     assert a.w.stufe == AUS and all(m[1] for m in a.seit(t) if m[0] < a.arm.time - 0.2)

@@ -11,7 +11,7 @@ import yaml
 
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.waechter import (AUS, FREI, GEREGELT, HAELT, PAUSE, SENKT, UNKLAR, Waechter, momentgrenzen_rahmen,
+from roboterarm_robstride.waechter import (AUS, FREI, GEREGELT, HAELT, PAUSE, PERSON, SENKT, UNKLAR, Waechter, momentgrenzen_rahmen,
                                            ueberwachung_rahmen)
 from roboterarm_sim.arm import FakeArm
 
@@ -270,7 +270,7 @@ def test_a_loose_cable_inside_the_arm(ab):
     stumm = [j.name for j in CFG.joints if j.name >= ab]
     assert a.w.stufe == HAELT and a.w.zustand()['stumm'] == stumm
     a.merken()
-    assert a.w.senken('Eine Person schaltet ab.')
+    assert a.w.senken('Eine Person schaltet ab.', PERSON)
     a.laufen(20.0)
     unten = {'arm_j2': [], 'arm_j3': [1], 'arm_j5': [1, 3]}[ab]
     assert all(abs(math.degrees(a.arm.q[i])) < 15.0 for i in unten)
@@ -318,7 +318,7 @@ def test_without_power_it_falls_and_the_guard_says_so():
                                         ((0, 100, 0, -30, 0, 40), 0.0), ((0,) * 6, 0.0)])
 def test_lowering_is_slow_and_ends_hanging(pose, last):
     a = Anlage.haltend(pose, last)
-    assert a.w.senken('Eine Person schaltet ab.')
+    assert a.w.senken('Eine Person schaltet ab.', PERSON)
     dauer = 0.0
     while a.w.stufe == SENKT and dauer < 20.0:
         a.laufen(0.1)
@@ -334,7 +334,7 @@ def test_lowering_is_slow_and_ends_hanging(pose, last):
 
 def test_the_driver_cannot_disturb_the_lowering():
     a = Anlage.haltend()
-    a.w.senken('Eine Person schaltet ab.')
+    a.w.senken('Eine Person schaltet ab.', PERSON)
     a.laufen(2.0)
     a.vom_treiber(a.treiber.abschalten() + a.treiber.starten())
     a.laufen(12.0)
@@ -345,7 +345,7 @@ def auf_dem_tisch():
     """J2 kommt nur bis 50 Grad, darunter liegt der Arm auf."""
     a = Anlage((0, 80, 0, 90, 90, 0), 0.85)
     a.arm.stops[1] = (math.radians(50), a.arm.stops[1][1])
-    a.w.senken('Eine Person schaltet ab.')
+    a.w.senken('Eine Person schaltet ab.', PERSON)
     druck = 0.0
     while not a.w.liegt_auf and a.n < 40000:
         a.laufen(0.01)
@@ -385,7 +385,7 @@ def test_an_arm_lying_on_a_table_can_be_picked_up_again():
 
 def test_the_bus_dies_while_the_arm_goes_down():
     a = Anlage.haltend(GEHOBEN)
-    a.w.senken('Eine Person schaltet ab.')
+    a.w.senken('Eine Person schaltet ab.', PERSON)
     a.laufen(3.0)
     a.arm.bus_connected = False
     a.laufen(0.2)
@@ -403,13 +403,13 @@ def test_the_bus_dies_while_the_arm_goes_down():
     a.laufen(3.0)
     a.haelt(1.0)
     assert a.w.stufe == HAELT, 'nach einem langen erst, wenn es wieder jemand verlangt'
-    a.w.senken('Eine Person schaltet ab.')
+    a.w.senken('Eine Person schaltet ab.', PERSON)
     a.laufen(12.0)
     assert a.w.stufe == AUS and a.vmax < 0.8, 'ein kleiner Ruck, wenn der Bus wiederkommt'
 
 
 def test_nothing_to_lower_when_nothing_holds():
-    assert not Anlage((0,) * 6, freigeben=False).w.senken('Eine Person schaltet ab.')
+    assert not Anlage((0,) * 6, freigeben=False).w.senken('Eine Person schaltet ab.', PERSON)
 
 
 # ---- weitermachen, ohne loszulassen ----------------------------------------------------------------------------------

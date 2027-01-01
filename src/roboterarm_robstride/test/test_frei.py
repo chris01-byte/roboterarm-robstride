@@ -7,7 +7,7 @@ import pytest
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.frei import NEBEN, FreierWeg
-from roboterarm_robstride.waechter import AUS, FREI, GEREGELT, HAELT, PAUSE, SENKT, UNKLAR, Waechter
+from roboterarm_robstride.waechter import AUS, FREI, GEREGELT, HAELT, HITZE, PAUSE, SENKT, UNKLAR, Waechter
 
 CFG = joints.load()
 HOST = CFG.host_id
@@ -223,7 +223,7 @@ def test_a_motor_that_presses_or_lets_go_ends_it(w):
 
 def test_going_down_is_not_free(w):
     unterwegs(w)
-    assert w.senken('Test') and w.stufe == SENKT and 'senkt sich' in w.nicht_frei()
+    assert w.senken('Test', HITZE) and w.stufe == SENKT and 'senkt sich' in w.nicht_frei()
     w.stufe = HAELT                                         # der Bus fiel dabei aus, der Arm hält unterwegs
     assert 'arbeitet' in w.nicht_frei()
 

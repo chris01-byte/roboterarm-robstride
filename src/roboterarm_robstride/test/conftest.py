@@ -17,6 +17,7 @@ def warte(bedingung, frist=12.0):
 def knoten(request):
     """Gibt (Knoten, Welt) zurück. request.param: Argumente für ROS.
 
+    welt.alter: s, so alt war jede Meldung des Wächters laut ihrem Zeitstempel.
     welt.winkel: rad je Gelenk, wie die Motoren sie melden. welt.grenzen: ihre Momentgrenzen. welt.treiber: was der Treiber gerade als
     joint_states meldet, 100-mal in der Sekunde, None: nichts. welt.stellungen: (Zeit, von wem, rad je Gelenk), alles auf joint_states."""
     rclpy = pytest.importorskip('rclpy')
@@ -35,7 +36,7 @@ def knoten(request):
     weg = wn.Weiterleitung(Waechter(cfg), threading.Lock())
     dienst = wn.WaechterNode(weg.w, weg.lock, weg, cfg)
     bus = rclpy.create_node('bus')
-    welt = SimpleNamespace(volt=36.0, gefragt=[], andere=[], gemeldet=[], antwortet=True, verzug=0.0, fragen=[], stellungen=[], treiber=None,
+    welt = SimpleNamespace(volt=36.0, gefragt=[], andere=[], gemeldet=[], antwortet=True, verzug=0.0, fragen=[], stellungen=[], alter=[], treiber=None,
                            winkel={j.can_id: 0.0 for j in cfg.joints}, grenzen={j.can_id: j.profile.torque for j in cfg.joints})
     zurueck = bus.create_publisher(CanFrame, 'from_can_bus', 50)
     namen, unterwegs = [j.name for j in cfg.joints], []
@@ -67,8 +68,12 @@ def knoten(request):
     hoerer = rclpy.create_node('hoerer')
     melder = hoerer.create_publisher(JointState, 'joint_states', 10)
     hoerer.create_timer(0.01, treiber)
-    hoerer.create_subscription(JointState, 'joint_states', lambda m: welt.stellungen.append(
-        (time.monotonic(), m.header.frame_id or 'treiber', list(m.position))), 50)
+
+    def stellung(msg):
+        welt.stellungen.append((time.monotonic(), msg.header.frame_id or 'treiber', list(msg.position)))
+        if msg.header.frame_id:
+            welt.alter.append(time.time() - msg.header.stamp.sec - msg.header.stamp.nanosec * 1e-9)
+    hoerer.create_subscription(JointState, 'joint_states', stellung, 50)
     faeden = []
     for n in (bus, hoerer, dienst, weg):
         ex = SingleThreadedExecutor()

@@ -30,7 +30,8 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     schaltet der Wächter mit der Hardware ein und aus
   arm/spannung      Thema std_msgs/Float32, etwa einmal in der Sekunde: Spannung an den Motoren in V, der mittlere Wert der
                     letzten 10 s. Antwortet kein Motor, kommt nichts
-  arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, liegt_auf,
+  arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund (für die Person), ursache (person, akku, hitze,
+                    strom, fehler, sonst null), ohne_kraft, stumm, zu_warm, liegt_auf,
                     akku (gut, niedrig, leer, unbekannt: die Motoren melden im Betrieb keine Spannung mehr, null: nicht gemessen oder
                     am Netzteil), akku_text (für die Person, sonst null), spannung_v, ohne_stellung (warum joint_states gerade
                     schweigt, sonst null),
@@ -79,6 +80,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, Si
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.time import Time
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Float32, String
@@ -87,7 +89,7 @@ from std_srvs.srv import SetBool
 from . import akku, joints, netz, protocol as p
 from .can_topics import from_msg, to_msg
 from .stellung import Stellung
-from .waechter import (ANHALTEN, AUS, EINE_PERSON, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter,
+from .waechter import (ANHALTEN, AUS, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, PERSON, SENKT, UNKLAR, Waechter,
                        momentgrenzen_rahmen, ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
 
 # Der Wächter läuft immer nach der Wanduhr, auch im Gleichtakt der Simulation und egal, was die Startdatei sagt.
@@ -108,6 +110,7 @@ SCHWEIGEN = 1.0         # s: Schweigen alle Motoren so lange, haben sie wohl kei
 SELTEN = 2.0            # s: Dann fragt er nur noch so oft, und nur nach der Spannung
 ABSENDER = 'arm_waechter'                       # steht in frame_id, daran erkennt er seine eigenen Gelenkwinkel
 TREIBER = 'robstride_driver/'
+EINE_PERSON = 'Eine Person schaltet ab.', PERSON
 
 
 class Weiterleitung(Node):
@@ -229,11 +232,13 @@ class Lauscher(Node):
         fremde = [m for m in self.nehmen(self.winkel_abo) if m.header.frame_id != ABSENDER and set(namen) <= set(m.name)]
         return bool(fremde), bool(fremde) and all(math.isfinite(q) for q in fremde[-1].position)
 
-    def jetzt(self):
-        """Die Zeit für eine Meldung: die der Simulation, wenn eine läuft, sonst die des Rechners."""
+    def uhrzeit(self, alter):
+        """Wann etwas gemessen wurde, das so viele Sekunden alt ist: nach der Uhr der Simulation, wenn eine läuft, sonst nach der des
+        Rechners."""
         for msg in self.nehmen(self.uhr_abo):
-            self.simzeit = msg.clock
-        return self.simzeit or self.get_clock().now().to_msg()
+            self.simzeit = Time.from_msg(msg.clock)
+        jetzt = self.simzeit or self.get_clock().now()
+        return Time(nanoseconds=max(0, jetzt.nanoseconds - int(alter * 1e9))).to_msg()
 
     def schweigt(self):
         """Motoren, von denen seit STUMM Sekunden nichts kam. Was die anderen meldeten, steht danach in gesehen."""
@@ -319,7 +324,7 @@ class WaechterNode(Node):
         with self.lock:
             self.w.pruefen()
             self.w.gesehen = dict(self.lauscher.gesehen)
-            hoeren, jetzt = self.w.hoert_zu, (self.w.stufe, self.w.grund)
+            hoeren, jetzt, ursache = self.w.hoert_zu, (self.w.stufe, self.w.grund), self.w.ursache
             _, voll, hinweis = self.w.akku_lage()
             vorher, self.w.schweigt = self.w.schweigt, schweigt if self.w.stufe == GEREGELT else []
         if self.w.schweigt or self.w.stufe == SENKT:
@@ -337,7 +342,7 @@ class WaechterNode(Node):
             self.gemeldet = jetzt
             self.changed.set()
             self.sagen(*jetzt)
-            if jetzt[0] == SENKT and jetzt[1] != EINE_PERSON:
+            if jetzt[0] == SENKT and ursache != PERSON:
                 threading.Thread(target=self.selbst_ablegen, daemon=True).start()
         if voll != self.akku_gemeldet:
             self.akku_gemeldet = voll
@@ -386,7 +391,7 @@ class WaechterNode(Node):
         jetzt = self.stellung.jetzt()
         if jetzt is not None:
             msg = JointState(name=[j.name for j in self.cfg.joints], position=[float(q) for q in jetzt[1]])
-            msg.header.stamp, msg.header.frame_id = self.lauscher.jetzt(), ABSENDER
+            msg.header.stamp, msg.header.frame_id = self.lauscher.uhrzeit(time.monotonic() - jetzt[0]), ABSENDER
             self.winkel.publish(msg)
         self.setze_ohne_stellung(self.stellung.schweigt())
 
@@ -750,7 +755,7 @@ class WaechterNode(Node):
                 self.einzeln.release()
         else:
             with self.lock:                                  # sofort, auch wenn gerade noch eine Freigabe läuft
-                self.w.senken(EINE_PERSON)
+                self.w.senken(*EINE_PERSON)
             with self.einzeln:
                 response.success, response.message = self.abschalten()
         self.publish()
@@ -780,7 +785,7 @@ class WaechterNode(Node):
             return False, 'controller_manager antwortet nicht'
         self.regler_seit = None
         with self.lock:
-            self.w.halten('Eine Person gibt neu frei.')
+            self.w.halten('Eine Person gibt neu frei.', PERSON)
             haelt = self.w.stufe == HAELT
         bleibt = 'der Arm hält weiter' if haelt else 'die Motoren bleiben aus'
         if not self.schalte(aus=[self.get_parameter('regler').value, self.get_parameter('melder').value]):
@@ -827,7 +832,7 @@ class WaechterNode(Node):
         if self.w.stufe == UNKLAR:
             self.feststellen(alle=False)
             with self.lock:
-                self.w.senken(EINE_PERSON)
+                self.w.senken(*EINE_PERSON)
         treiber = self.cm.wait_for_service(timeout_sec=2.0)  # ohne ihn geht es auch
         if treiber:                                          # der Melder zuerst: Danach wiederholte er nur die alte Stellung
             self.schalte(aus=[self.get_parameter('regler').value, self.get_parameter('melder').value])

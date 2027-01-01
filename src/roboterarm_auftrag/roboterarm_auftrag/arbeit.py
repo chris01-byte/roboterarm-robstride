@@ -21,8 +21,7 @@ from roboterarm_planning import aufrecht, flaeche, gewicht, griff, griffablauf, 
 from roboterarm_planning.flaeche_lesen import Flaechenleser
 from roboterarm_planning.planer import Abgebrochen
 from roboterarm_planning.pruefung import held_surface
-from roboterarm_robstride import akku, joints
-from roboterarm_robstride.waechter import EINE_PERSON
+from roboterarm_robstride import akku, joints, waechter
 from std_msgs.msg import String
 
 from . import ausgang, greifer
@@ -143,7 +142,9 @@ class Arbeit:
         q = self.looker.joints
         soll = {IN_RUHE: griffablauf.RUHE,
                 IN_FAHRHALTUNG: aufrecht.fahrhaltung(self.gehalten.ding.neigung if self.gehalten else 0.0)}.get(self.wo)
-        if soll is not None and q is not None and np.abs(np.subtract(q, soll)).max() < STEHT_DA:
+        if self.waechter.get('zustand') in (waechter.SENKT, waechter.HAELT):
+            fahren = STEHEN                                     # gleich, nicht erst, wenn er sichtbar gesunken ist
+        elif soll is not None and q is not None and np.abs(np.subtract(q, soll)).max() < STEHT_DA:
             fahren = UEBERALL
         else:
             fahren = ZURUECK if self.wo == AM_TISCH else STEHEN
@@ -193,7 +194,7 @@ class Arbeit:
         zustand = self.waechter.get('zustand')
         if zustand is None or self.looker.joints is None:
             raise Ende(ausgang.STOERUNG, 'Der Arm antwortet nicht. Bitte nachsehen, ob er Strom hat.')
-        if zustand in ('haelt', 'senkt'):
+        if zustand in (waechter.HAELT, waechter.SENKT) or zustand == waechter.AUS and self.waechter.get('ursache') == waechter.AKKU:
             raise self._vom_waechter()
         if zustand != 'geregelt' or self.planer.reference() is None:
             raise Ende(ausgang.NICHT_FREIGEGEBEN)
@@ -253,14 +254,23 @@ class Arbeit:
 
     def _uebernommen(self):
         """Hält oder senkt der Wächter den Arm gerade selbst, oder ist er aus? Dann gehen die Bahnen dieses Programms nicht mehr durch."""
-        return self.waechter.get('zustand') in ('haelt', 'senkt', 'aus')
+        return self.waechter.get('zustand') in (waechter.HAELT, waechter.SENKT, waechter.AUS)
 
     def _vom_waechter(self):
         """Warum der Wächter den Arm hält, senkt oder abgeschaltet hat, als Ende des Auftrags."""
-        grund = self.waechter.get('grund') or self.waechter.get('zustand')
-        if EINE_PERSON in grund:                                # das ist keine Störung
+        zustand, ursache = self.waechter.get('zustand'), self.waechter.get('ursache')
+        if ursache == waechter.AKKU:
+            if zustand == waechter.AUS and self.waechter.get('akku') == akku.GUT:
+                return Ende(ausgang.NICHT_FREIGEGEBEN, 'Der Arm hat sich abgelegt, weil der Akku fast leer war. Jetzt reicht er wieder. Bitte '
+                                                       'den Arm in der App freigeben.')
+            text = 'Der Arm legt sich ab. ' if zustand == waechter.SENKT else 'Der Arm hat sich abgelegt. '
+            text += self.waechter.get('akku_text') or 'Der Akku ist fast leer. Bitte laden.'
+            if self.gehalten is not None and self.greifer.haelt:
+                text += f' {f"„{self.gehalten.name}“" if self.gehalten.name else "Der Gegenstand"} ist noch im Greifer.'
+            return Ende(ausgang.AKKU_LEER, text)
+        if ursache == waechter.PERSON and zustand != waechter.HAELT:
             return Ende(ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat den Arm abgeschaltet.')
-        return Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {grund}')
+        return Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {self.waechter.get("grund") or zustand}')
 
     def _am_waechter(self, ende):
         """Hat der Wächter den Arm übernommen, scheiterte der Auftrag daran, auch wenn hier nur eine Fahrt abbrach."""
@@ -272,12 +282,7 @@ class Arbeit:
             return ende
         if self.wo != IN_RUHE:                                  # wohin er ihn senkte, hat hier niemand geplant
             self.wo = UNTERWEGS if self.gehalten is None else HAELT
-        if self.waechter.get('akku') == akku.LEER:
-            text = ('Der Arm legt sich ab. ' if self.waechter['zustand'] == 'senkt' else '') + (self.waechter.get('akku_text') or '')
-            if self.gehalten is not None and self.greifer.haelt:
-                text += f' {f"„{self.gehalten.name}“" if self.gehalten.name else "Der Gegenstand"} ist noch im Greifer.'
-            return Ende(ausgang.AKKU_LEER, text)
-        return self._vom_waechter() if self.waechter.get('grund') and ende.grund != ausgang.NICHT_FREIGEGEBEN else ende
+        return self._vom_waechter() if self.waechter.get('ursache') and ende.grund != ausgang.NICHT_FREIGEGEBEN else ende
 
     def _aufraeumen(self, ende):
         """Mit leerer Hand geht der Arm nach einem misslungenen Auftrag von selbst zurück in die Ruhe."""

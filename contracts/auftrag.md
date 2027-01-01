@@ -79,7 +79,7 @@ Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `we
 ## Regeln
 
 1. **Ein Auftrag ist keine Freigabe.** Der Arm bewegt sich nur, wenn ihn vorher eine anwesende Person freigegeben hat (`arm/freigeben`, [`zustaende.md`](zustaende.md)). Kein Auftrag und kein Programm gibt ihn frei.
-2. **Der Roboter steht,** vom Auftrag bis zum Ergebnis. Danach gilt `fahren`, auch nach einem misslungenen oder abgebrochenen Auftrag.
+2. **Der Roboter steht,** vom Auftrag bis zum Ergebnis. Danach gilt `fahren`, auch nach einem misslungenen oder abgebrochenen Auftrag. Hält oder senkt der Wächter den Arm von sich aus, steht auch ohne Auftrag sofort `stehen` auf `arm/auftrag`. Hängt der Arm danach mit leerer Hand, darf der Roboter wieder überallhin, zum Beispiel zur Ladestation.
 3. **Abbrechen geht jederzeit.** Der Arm bremst auf seinem Weg, hält an und behält, was er hat. Die Finger öffnen sich dabei nie. Danach steht er vielleicht im Weg: `arm/haltung` bringt ihn von überall her wieder in Ordnung.
 4. **Der Gegenstand bleibt senkrecht,** vom Anheben bis zum Absetzen. J5 und J6 gleichen aus, was die anderen Gelenke drehen ([`aufrecht.py`](../src/roboterarm_planning/roboterarm_planning/aufrecht.py)). Vorher kippte er auf dem Weg vom Tisch in „Tragen“ um bis zu 63 Grad.
 5. **Ein Auftrag nach dem anderen.** Ein zweiter endet sofort mit `besetzt`. Der andere Arm hängt währenddessen: In der Planung steht er so.

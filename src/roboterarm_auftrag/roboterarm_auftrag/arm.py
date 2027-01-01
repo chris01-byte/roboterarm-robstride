@@ -28,6 +28,7 @@ class Arm:
                             self.node.get_logger().error)
         self.arbeit = Arbeit(Looker(self.node, Planer(self.node), kuenstlich.World(hub=hub)), self.annahme.schritt, gedaechtnis=merkt)
         self.arbeit.vorbereiten()
+        self.fahren = None                                      # was zuletzt auf arm/auftrag stand
         self.node.get_logger().info('bereit für Aufträge')
 
     def lage(self):
@@ -41,6 +42,9 @@ class Arm:
             if auftrag is None:
                 rclpy.spin_once(self.node, timeout_sec=0.02)
                 self.arbeit.nachsehen()
+                if (fahren := self.lage()[0]) != self.fahren:   # der Roboter soll nicht erst mit der nächsten Runde anhalten
+                    self.fahren = fahren
+                    self.annahme.melden()
             else:
                 self.annahme.fertig(auftrag, self.arbeit.ausfuehren(auftrag.art, auftrag.ziel, auftrag.abbruch.is_set))
 

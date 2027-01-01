@@ -24,9 +24,9 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`, Meldungen `arm/frei` und `arm/spannung`, und `joint_states`, solange die Hardware nicht aktiv ist. |
 | `roboterarm_robstride/netz.py` | Setzt dieses Profil und findet Programme des Arms, die trotzdem aus dem Heimnetz erreichbar sind. Ohne ROS. |
 | `test/test_protocol.py` | 51 Prüfungen, ohne ROS und ohne Hardware. |
-| `test/test_waechter.py` | 45 Prüfungen des Wächters. Acht davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
+| `test/test_waechter.py` | 49 Prüfungen des Wächters. Acht davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_akku.py` | 35 Prüfungen, ab wann der Akku als leer gilt und was der Wächter dann tut. Neun davon brauchen ROS. Den ganzen Ablauf prüft `ablauf_halten.py akku` in [`roboterarm_bringup`](../roboterarm_bringup/README.md). |
-| `test/test_stellung.py` | 14 Prüfungen, dass `joint_states` stimmt oder schweigt. Vier davon brauchen ROS. `test/conftest.py` stellt dafür und für den Akku einen Bus mit sechs Motoren, die nur antworten. |
+| `test/test_stellung.py` | 15 Prüfungen, dass `joint_states` stimmt oder schweigt. Fünf davon brauchen ROS. `test/conftest.py` stellt dafür und für den Akku einen Bus mit sechs Motoren, die nur antworten. |
 | `test/test_frei.py` | 38 Prüfungen, wann der Arm frei ist, eine davon mit ROS. Am Armmodell mit Schwerkraft prüft es `test_frei_am_arm.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_netz.py` | 36 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 

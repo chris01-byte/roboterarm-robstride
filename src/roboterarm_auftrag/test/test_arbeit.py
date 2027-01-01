@@ -20,7 +20,6 @@ from roboterarm_interfaces.msg import Ergebnis  # noqa: E402
 from roboterarm_planning import aufrecht, flaeche, griff, griffablauf, griffmeldung, szene  # noqa: E402
 from roboterarm_planning.planer import Abgebrochen  # noqa: E402
 from roboterarm_planning.pruefung import held_surface  # noqa: E402
-from roboterarm_robstride.waechter import EINE_PERSON  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
 BEREIT = {'verbunden': True, 'freigegeben': True, 'referenziert': True, 'haelt': False, 'verloren': False}
@@ -163,16 +162,18 @@ def test_with_a_low_battery_it_fetches_nothing_more_but_still_puts_down_and_hang
     assert a.ausfuehren('abstellen', Abstellen.Goal()).grund != ausgang.AKKU_LEER
 
 
-LEER = {'akku': 'leer', 'akku_text': 'Der Akku ist fast leer: 32,0 V an den Motoren. Bitte laden.', 'grund': 'der Akku'}
+LEER = {'akku': 'leer', 'akku_text': 'Der Akku ist fast leer: 32,0 V an den Motoren. Bitte laden.', 'grund': 'der Akku', 'ursache': 'akku'}
+STUMM = {'akku': None, 'akku_text': None, 'grund': 'der Akku', 'ursache': 'akku'}           # mitten im Absenken kam keine Spannung mehr
 
 
 @pytest.mark.parametrize('haelt', [False, True])
 @pytest.mark.parametrize('waechter, grund, im_text', [
     ({'zustand': 'senkt', **LEER}, ausgang.AKKU_LEER, '32,0 V'), ({'zustand': 'aus', **LEER}, ausgang.AKKU_LEER, '32,0 V'),
-    ({'zustand': 'senkt', 'akku': 'gut', 'grund': 'arm_j2 ist 91 °C heiß.'}, ausgang.STOERUNG, '91 °C'),
-    ({'zustand': 'haelt', 'akku': None, 'grund': 'arm_j4 hat sich abgeschaltet.'}, ausgang.STOERUNG, 'arm_j4'),
-    ({'zustand': 'senkt', 'akku': 'gut', 'grund': EINE_PERSON}, ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat'),
-    ({'zustand': 'aus', 'akku': 'gut', 'grund': f'Abgesenkt. {EINE_PERSON}'}, ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat')])
+    ({'zustand': 'senkt', **STUMM}, ausgang.AKKU_LEER, 'Bitte laden'), ({'zustand': 'aus', **STUMM}, ausgang.AKKU_LEER, 'Bitte laden'),
+    ({'zustand': 'senkt', 'akku': 'gut', 'grund': 'arm_j2 ist 91 °C heiß.', 'ursache': 'hitze'}, ausgang.STOERUNG, '91 °C'),
+    ({'zustand': 'haelt', 'akku': None, 'grund': 'arm_j4 hat sich abgeschaltet.', 'ursache': 'fehler'}, ausgang.STOERUNG, 'arm_j4'),
+    ({'zustand': 'senkt', 'akku': 'gut', 'grund': 'jemand', 'ursache': 'person'}, ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat'),
+    ({'zustand': 'aus', 'akku': 'gut', 'grund': 'jemand', 'ursache': 'person'}, ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat')])
 def test_when_the_guard_takes_over_the_order_says_why(a, waechter, grund, im_text, haelt):
     """Er bricht die Fahrt ab. Für dieses Programm sieht es aus, als hätte nur sie nicht geklappt."""
     a.vor, a.kennt_umgebung = 0.68, True
@@ -190,6 +191,27 @@ def test_when_the_guard_takes_over_the_order_says_why(a, waechter, grund, im_tex
     assert ('noch im Greifer' in e.text) == (haelt and grund == ausgang.AKKU_LEER) and a.wo == (HAELT if haelt else UNTERWEGS)
     versucht = len(a.looker.fahrten)
     assert a._aufraeumen(Ende(ausgang.KEIN_WEG)).grund == ausgang.KEIN_WEG and len(a.looker.fahrten) == versucht, 'er plant nicht weiter'
+
+
+@pytest.mark.parametrize('waechter, grund, im_text', [
+    ({'zustand': 'senkt', **LEER}, ausgang.AKKU_LEER, 'Der Arm legt sich ab. Der Akku'), ({'zustand': 'aus', **LEER}, ausgang.AKKU_LEER, 'hat sich abgelegt. Der Akku'),
+    ({'zustand': 'aus', **LEER, 'akku': 'gut', 'akku_text': None}, ausgang.NICHT_FREIGEGEBEN, 'Jetzt reicht er wieder')])
+def test_asked_afterwards_it_still_says_that_the_battery_was_empty(a, waechter, grund, im_text):
+    """Sonst läse die Person nur, sie solle den Arm freigeben, und das lehnte der Wächter dann ab."""
+    a.waechter = waechter
+    for art, ziel in (('holen', holen()), ('abstellen', Abstellen.Goal()), ('haltung', Haltung.Goal())):
+        e = a.ausfuehren(art, ziel)
+        assert (e.grund, e.weiter) == (grund, ausgang.PERSON) and im_text in e.text and a.looker.fahrten == []
+
+
+@pytest.mark.parametrize('zustand, fahren', [('geregelt', ausgang.UEBERALL), ('senkt', ausgang.STEHEN), ('haelt', ausgang.STEHEN), ('aus', ausgang.UEBERALL)])
+def test_the_robot_has_to_stand_as_soon_as_the_guard_has_taken_over(a, zustand, fahren):
+    """Nicht erst, wenn der Arm sichtbar gesunken ist. Hängt er am Ende wieder, darf der Roboter zur Ladestation."""
+    a.wo, a.looker.joints, a.waechter = IN_RUHE, np.zeros(6), {'zustand': zustand}
+    assert a.lage()[0] == fahren
+    a.gehalten, a.wo = dose(), IN_FAHRHALTUNG
+    a.looker.joints = np.array(aufrecht.fahrhaltung(a.gehalten.ding.neigung))
+    assert a.lage()[0] == fahren
 
 
 def test_an_object_lost_while_the_guard_lowers_the_arm_is_noticed(a):
