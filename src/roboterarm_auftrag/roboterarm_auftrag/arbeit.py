@@ -114,6 +114,7 @@ class Arbeit:
         self._abgleich = False                                  # nach einem Abbruch: MoveIt weiß vielleicht noch etwas Falsches
         self._griff = self._halten = self._ziel = None          # der letzte Griff, wohin er zum Stillhalten hebt, und was dort steht
         self._danach = None                                     # wie er absetzt, siehe _absetzen_planen
+        self.zu_kurz = False                                    # das letzte Holen scheiterte nur am Blick des Roboters nach hinten
         self._umrechner = Umrechner(self.node)
 
     def vorbereiten(self):
@@ -461,14 +462,16 @@ class Arbeit:
 
     def _umsehen(self, ort, ziel):
         self.schritt('umsehen', 'Der Arm sieht sich um.')
-        self.wo = UNTERWEGS
+        # Beim ersten Mal sagt er es gleich, dann fährt der Roboter von weiter weg heran. Hilft das nicht, versucht er, was geht.
+        self.wo, geduldig, self.zu_kurz = UNTERWEGS, self.zu_kurz, False
         try:
-            fund = self.looker.umsehen(ort, ziel.form, HEBEN, ziel.ungenau if ziel.ungenau > 0.0 else None, NEIGUNG)
+            fund = self.looker.umsehen(ort, ziel.form, HEBEN, ziel.ungenau if ziel.ungenau > 0.0 else None, NEIGUNG, geduldig)
         except flaeche.Unbrauchbar as grund:
             raise Ende(ausgang.KEINE_FLAECHE, str(grund)) from grund
         self.beobachter('umgesehen', fund=fund)
         if not fund.plan:
             self.log.info(f'kein Griff: {fund.grund}')
+            self.zu_kurz = fund.meldung == griffmeldung.ZU_KURZ
             raise Ende(fund.meldung, ort=fund.ort(self.world.scene))
         self._ziel, self._griff, self._halten = fund.ziel, fund.plan.grasp, dict(fund.plan.steps).get('Halten')
         return fund

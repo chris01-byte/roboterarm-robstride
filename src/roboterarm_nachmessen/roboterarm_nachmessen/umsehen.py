@@ -40,8 +40,9 @@ GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noc
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
 MIT_NEIGUNG = 4                 # so viele Blicke lang wartet er auf einen Griff mit der gewünschten Neigung (griffe)
 BLIND = 'neben der Schulter hat der Roboter nicht weit genug nach hinten gesehen'
-# Wäre ohne das schon ein Griff bekannt, sieht er noch so oft hin. Fehlen dem besten anderen dann noch so viele Zellen, hört er auf: Von
-# weiter weg heranfahren geht schneller. Vorher sah er zehnmal hin und bat die Person, Platz zu machen (31.12.2026).
+# Wäre ohne das schon ein Griff bekannt, und fehlen dem besten anderen noch so viele Zellen, hört er auf: Von weiter weg heranfahren geht
+# schneller. Hat der Roboter das gerade erst getan (geduldig), sieht er vorher noch so oft hin. Was dann gelingt, ist oft nur ein
+# waagrechter Griff, und mit dem ist das Abstellen mühsam: 12 Blicke statt 4 (01.01.2027).
 NOCH, ZU_VIEL = 4, 100
 # m, so hoch hebt der Arm, bevor der Roboter zurückfährt. Über einem freistehenden hohen Tisch ist weiter oben nichts mehr zu
 # sehen, weil dahinter nichts kommt, was die Kamera messen könnte. Dann reicht auch weniger.
@@ -628,7 +629,7 @@ class Fund:
         return None if self.messung is None else flaeche.zum_roboter(scene, self.messung.center)
 
 
-def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: True, daneben=None, neigung=None):
+def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: True, daneben=None, neigung=None, geduldig=True):
     """Sieht sich um, bis der Weg zu einem Griff bekannt ist, und misst dabei den Gegenstand bei ort (x, y).
 
     scene: mit der gemessenen Fläche, ohne Karte. fahren(q, scene): fährt den Arm dorthin, durch die Szene mit der Karte,
@@ -752,7 +753,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
         if genau and blind is None and wege.nur_blind(frei):
             blind = out.blicke
         out.blind = blind is not None
-        if out.blind and (not out.erreichbar or out.blicke - blind >= NOCH and (not wahl or wahl[0][0] > ZU_VIEL)):
+        if out.blind and (not out.erreichbar or out.blicke - blind >= NOCH * geduldig and (not wahl or wahl[0][0] > ZU_VIEL)):
             out.grund = BLIND
             break
         if wahl:

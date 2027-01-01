@@ -29,7 +29,7 @@ def vor(welt, hoehe, tief=0.12, seitlich=-0.05, wahr=None):
 
 
 def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda q: True, wahr=None, daneben=None,
-                planen=lambda fund: True):
+                planen=lambda fund: True, geduldig=True):
     """Umsehen in einer künstlichen Welt. Gibt den Fund zurück und wo der Arm überall war."""
     world, war, rng = welt.world, [], np.random.default_rng(3)
     wahr = wahr or scene
@@ -49,7 +49,7 @@ def umsehen_mit(welt, scene, ort, dinge, art='dose', gemeldet=None, geht=lambda 
         bild = world.trim(tiefe.render(leiser, lage, fest + dinge, rng=rng, gripper=world.gripper_depth()), lage)
         return lage, bild, 4, world.gripper_filter(world.arm.link6(war[-1]))
     fund = umsehen.erkunden(welt.umsicht, scene, ort if gemeldet is None else gemeldet, art, fahren, aufnehmen, planen,
-                             daneben=daneben)
+                             daneben=daneben, geduldig=geduldig)
     return fund, war
 
 
@@ -242,18 +242,18 @@ def test_driving_back_draws_the_elbow_only_through_what_somebody_saw(welt):
     assert geht[-0.50] == geht[None] and geht[-0.50] > geht[-0.40] >= geht[-0.21], 'einen halben Meter weit muss jemand gesehen haben'
 
 
-@pytest.mark.parametrize('hinten, ergebnis', [(0.32, griffmeldung.ZU_KURZ), (0.50, None)])
-def test_if_only_the_view_to_the_rear_is_missing_he_says_that(welt, hinten, ergebnis):
+@pytest.mark.parametrize('hinten, geduldig', [(0.32, True), (0.32, False), (0.50, False)])
+def test_if_only_the_view_to_the_rear_is_missing_he_says_that(welt, hinten, geduldig):
     """Fund der Fahr-Sitzung vom 31.12.2026: Der Roboter fuhr aus zu kurzer Entfernung an, und der Arm bat dreimal die Person, vor einem
-    leeren Tisch Platz zu machen."""
+    leeren Tisch Platz zu machen. Kann der Roboter noch einmal heranfahren, sagt er es gleich."""
     scene, ort = vor(welt, 0.75, tief=0.15, seitlich=-0.115)
     eng = flaeche.mit_seiten(scene, (-0.80, 0.80, -hinten))
-    fund, war = umsehen_mit(welt, eng, ort, [dose(scene, ort)], wahr=scene)
-    if ergebnis is None:
+    fund, war = umsehen_mit(welt, eng, ort, [dose(scene, ort)], wahr=scene, geduldig=geduldig)
+    if hinten == 0.50:
         assert fund.wahl and not fund.blind, fund.grund
     else:
-        assert not fund.wahl and fund.blind and fund.grund == umsehen.BLIND and fund.meldung == ergebnis
-        assert len(war) < umsehen.BLICKE and 'weiter weg' in griffmeldung.satz(fund.meldung, 'Dose')
+        assert not fund.wahl and fund.blind and fund.grund == umsehen.BLIND and fund.meldung == griffmeldung.ZU_KURZ
+        assert len(war) < (umsehen.BLICKE if geduldig else umsehen.NOCH) and 'weiter weg' in griffmeldung.satz(fund.meldung, 'Dose')
 
 
 def test_in_a_lane_too_narrow_to_look_he_says_so(welt):

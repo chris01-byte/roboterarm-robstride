@@ -194,6 +194,21 @@ def test_after_a_failure_with_an_empty_hand_it_goes_home_by_itself(a, monkeypatc
         assert a.melder._letzte is not None and json.loads(a.melder._letzte.data)['ort']['x'] == 0.4
 
 
+def test_it_is_patient_only_if_the_robot_has_already_driven_up_again(a):
+    """Fehlte nur der Blick des Roboters nach hinten, hilft es meistens, von weiter weg heranzufahren. Erst danach versucht er, was geht."""
+    gefragt, folge = [], [griffmeldung.ZU_KURZ, griffmeldung.ZU_KURZ, griffmeldung.ZU_KURZ, griffmeldung.ZUGESTELLT, griffmeldung.ZU_KURZ]
+
+    def umsehen(ort, form, heben, ungenau, neigung, geduldig):
+        gefragt.append(geduldig)
+        return SimpleNamespace(plan=None, grund='', meldung=folge[len(gefragt) - 1], ort=lambda scene: None)
+    a.looker.umsehen = umsehen
+    for grund in folge:
+        a.wo = IN_RUHE
+        e = a.ausfuehren('holen', holen())
+        assert (e.grund, e.weiter) == (grund, ausgang.ANDERS_STEHEN)
+    assert gefragt == [False, True, True, True, False]
+
+
 def test_with_the_fingers_around_the_object_it_first_goes_straight_back(a):
     a.kennt_umgebung, a.wo, a.looker.joints = True, AM_DING, np.full(6, 0.5)
     a._griff = SimpleNamespace(pre=(0.3, 0.0, -0.2), quaternion=(0, 0, 0, 1))
