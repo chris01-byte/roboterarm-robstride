@@ -19,12 +19,14 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `roboterarm_robstride/waechter.py` | Kern des Wächters: Kein Aussetzer lässt den Arm los, Freigabebefehle nur während einer Freigabe durch eine Person, glaubwürdige Winkel und Momentgrenzen vor jeder Freigabe, Sollwerte ohne Moment ab der Freigabe, bis der Bahnregler läuft. Ohne ROS. |
 | `roboterarm_robstride/absenken.py` | Den gehobenen Arm langsam nach unten führen, ohne Treiber und Bahnplanung. Ohne ROS. |
 | `roboterarm_robstride/akku.py` | Ab welcher Spannung der Akku leer wird und der Arm sich ablegt. Ohne ROS. |
+| `roboterarm_robstride/stellung.py` | Wo der Arm steht, solange der Treiber es nicht sagt: welchen Winkeln der Wächter glaubt und wann er schweigt. Ohne ROS. |
 | `roboterarm_robstride/frei.py` | Auf welchem Weg hat der Arm rundherum Luft? Nur dort meldet ihn der Wächter als frei, für die Stromplatine ([Vertrag](../../contracts/frei.md)). Ohne ROS. |
-| `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`, Meldungen `arm/frei` und `arm/spannung`. |
+| `roboterarm_robstride/waechter_node.py` | Der Wächter als ROS-Knoten `arm_waechter` zwischen Treiber und Bus, Dienst `arm/freigeben`, Meldungen `arm/frei` und `arm/spannung`, und `joint_states`, solange die Hardware nicht aktiv ist. |
 | `roboterarm_robstride/netz.py` | Setzt dieses Profil und findet Programme des Arms, die trotzdem aus dem Heimnetz erreichbar sind. Ohne ROS. |
 | `test/test_protocol.py` | 51 Prüfungen, ohne ROS und ohne Hardware. |
 | `test/test_waechter.py` | 45 Prüfungen des Wächters. Acht davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_akku.py` | 35 Prüfungen, ab wann der Akku als leer gilt und was der Wächter dann tut. Neun davon brauchen ROS. Den ganzen Ablauf prüft `ablauf_halten.py akku` in [`roboterarm_bringup`](../roboterarm_bringup/README.md). |
+| `test/test_stellung.py` | 14 Prüfungen, dass `joint_states` stimmt oder schweigt. Vier davon brauchen ROS. `test/conftest.py` stellt dafür und für den Akku einen Bus mit sechs Motoren, die nur antworten. |
 | `test/test_frei.py` | 38 Prüfungen, wann der Arm frei ist, eine davon mit ROS. Am Armmodell mit Schwerkraft prüft es `test_frei_am_arm.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_netz.py` | 36 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 
@@ -38,7 +40,7 @@ ros2 run roboterarm_robstride lesen
 
 Es sendet nur Lesefragen. Jede ausgehende Nachricht läuft durch eine einzige Sperre, die alles außer „Kennung lesen“ und „Wert lesen“ ablehnt. Ein Test prüft alle 32 Nachrichtenarten gegen diese Sperre. Ein zweiter Test lässt das Werkzeug gegen die Attrappe laufen und zählt dort, was ankommt.
 
-Lesewerkzeug und Treiber laufen nie zugleich, weil sonst zwei Quellen `joint_states` schreiben.
+Lesewerkzeug und Treiber laufen nie zugleich, weil sonst zwei Quellen `joint_states` schreiben. Läuft der Wächter, braucht es das Lesewerkzeug nicht: Solange der Arm aus ist, meldet er die Winkel selbst.
 
 ## Der Wächter (A4)
 

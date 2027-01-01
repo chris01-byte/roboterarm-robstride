@@ -16,9 +16,8 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     bricht ab, wenn sie nicht glaubwürdig sind. Waren die Motoren ohne Strom, muss der Arm dafür frei
                     hängen (winkel_einwand). Dann schreibt er jedem Motor Momentgrenze und Überwachung (aus), liest beides
                     zurück und aktiviert die Hardware über den controller_manager. Ist sie 0,3 s danach nicht mehr aktiv,
-                    meldet er einen Fehlschlag. Zuletzt schaltet er den joint_state_broadcaster wieder ein, den der
-                    controller_manager nach einem Hardwarefehler abschaltet. Hält der Wächter den Arm gerade, bleibt er
-                    dabei oben: Der Bahnregler übernimmt ihn, sobald eine Person ihn einschaltet.
+                    meldet er einen Fehlschlag. Zuletzt schaltet er den joint_state_broadcaster ein. Hält der Wächter den
+                    Arm gerade, bleibt er dabei oben: Der Bahnregler übernimmt ihn, sobald eine Person ihn einschaltet.
                     false, darf auch ein Programm rufen: Ein gehobener Arm wird zuerst langsam abgesenkt, das dauert bis
                     etwa 10 s, dann gehen die Motoren aus. Dafür braucht es weder Treiber noch controller_manager. Liegt
                     der Arm vorher irgendwo auf, bleiben sie an und bremsen, und der Dienst meldet einen Fehlschlag.
@@ -26,11 +25,15 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     Motoren weiter halten, wenn jetzt der ganze Rechner ausfällt (contracts/frei.md)?
   arm/freier_weg    Thema std_msgs/String, JSON, gehalten, von dem Programm, das den Arm fährt: weg, der Weg mit Luft rundherum
                     als Liste von Gelenkwinkeln in rad, und frei_ab, ab welchem Punkt. Ein leerer Weg heißt: Der Arm arbeitet
+  joint_states      Thema sensor_msgs/JointState, zehnmal in der Sekunde, nur solange die Hardware nicht aktiv ist: die Winkel,
+                    die er selbst liest (stellung.py). Sonst meldet sie der Treiber über den joint_state_broadcaster, und den
+                    schaltet der Wächter mit der Hardware ein und aus
   arm/spannung      Thema std_msgs/Float32, etwa einmal in der Sekunde: Spannung an den Motoren in V, der mittlere Wert der
                     letzten 10 s. Antwortet kein Motor, kommt nichts
   arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, liegt_auf,
                     akku (gut, niedrig, leer, unbekannt: die Motoren melden im Betrieb keine Spannung mehr, null: nicht gemessen oder
-                    am Netzteil), akku_text (für die Person, sonst null), spannung_v,
+                    am Netzteil), akku_text (für die Person, sonst null), spannung_v, ohne_stellung (warum joint_states gerade
+                    schweigt, sonst null),
                     aufgehalten, nicht_frei (warum arm/frei gerade falsch ist, sonst null),
                     fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment,
                     momentgrenzen, alter_ms

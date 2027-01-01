@@ -38,7 +38,7 @@ def knoten(request):
     welt = SimpleNamespace(volt=36.0, gefragt=[], andere=[], gemeldet=[], antwortet=True, verzug=0.0, fragen=[], stellungen=[], treiber=None,
                            winkel={j.can_id: 0.0 for j in cfg.joints}, grenzen={j.can_id: j.profile.torque for j in cfg.joints})
     zurueck = bus.create_publisher(CanFrame, 'from_can_bus', 50)
-    namen = [j.name for j in cfg.joints]
+    namen, unterwegs = [j.name for j in cfg.joints], []
 
     def rahmen(msg):
         f = from_msg(msg)
@@ -54,7 +54,8 @@ def knoten(request):
                     p.PARAM_LIMIT_TORQUE: welt.grenzen[j.can_id]}[index]
             antwort = to_msg(p.make_param_reply(f.destination, f.area & 0xFF, index, wert), msg.header.stamp)
             if welt.verzug:
-                threading.Timer(welt.verzug, zurueck.publish, [antwort]).start()
+                unterwegs.append(threading.Timer(welt.verzug, zurueck.publish, [antwort]))
+                unterwegs[-1].start()
             else:
                 zurueck.publish(antwort)
 
@@ -80,6 +81,9 @@ def knoten(request):
         for ex, faden in faeden:
             ex.shutdown()
             faden.join(2.0)
+        for antwort in unterwegs:
+            antwort.cancel()
+            antwort.join()
         for n in (dienst, weg, bus, hoerer):
             n.destroy_node()
         rclpy.shutdown()

@@ -154,6 +154,23 @@ Gefunden am 22.12.2026 bei Absturzversuchen in der Simulation, vorhanden seit A4
 
 Abhilfe: `arm/freigeben` schaltet ihn nach dem Aktivieren wieder ein und prüft, dass er läuft. Sonst schaltet es die Hardware wieder ab und meldet einen Fehlschlag. `ablauf_sim.py` prüft nach jeder neuen Freigabe, dass frische Winkel kommen und mit der Attrappe übereinstimmen; gegen den alten Wächter schlägt das zweimal fehl.
 
+Seit dem 02.01.2027 meldet in dieser Zeit der Wächter, siehe unten.
+
+## Falsche Gelenkwinkel bei ausgeschaltetem Arm (02.01.2027)
+
+Gefunden auf eine Frage der L2-Sitzung von HomeMY. Gemessen in der Simulation mit dem echten Treiber:
+
+| Lage | `joint_states` vorher | jetzt |
+| --- | --- | --- |
+| eingeschaltet, noch nie freigegeben | 100-mal in der Sekunde keine Zahl (NaN) | die gemessenen Winkel |
+| gehobener Arm, eine Person schaltet ab | 100-mal in der Sekunde die gehobene Stellung mit der Uhrzeit von jetzt, bis zu 88° daneben | die gemessenen Winkel, auch beim Absenken |
+| der Wächter legt den Arm ab, wegen Akku oder Hitze | nichts mehr: Der Treiber sah seine Motoren ausgehen und meldete einen Fehler | die gemessenen Winkel, und der Treiber ist ordentlich abgemeldet |
+| der Treiber stürzt ab | nichts mehr | die gemessenen Winkel |
+
+Ist die Hardware nicht aktiv, liest der Treiber die Rückmeldungen nicht mehr und gibt nur wieder, was er zuletzt hatte. Ein Roboter, der sich danach richtet, blendet den Arm an der falschen Stelle aus. Ganz ohne Meldung bleibt HomeMY stehen, auch auf dem Weg zur Ladestation.
+
+Abhilfe: Der Wächter liest dann selbst (`mechPos`, zehnmal in der Sekunde) und meldet, was er vor einer Freigabe auch glauben würde (`stellung.py`). Der `joint_state_broadcaster` läuft nur noch mit aktiver Hardware. Ohne Strom fragt der Wächter fast nichts mehr, denn auf dem Bus bestätigt dann niemand. `ablauf_halten.py` vergleicht bei jeder Ursache, was `joint_states` sagt, mit der wahren Stellung. Gegen den alten Wächter schlägt das fehl.
+
 ## Winkel nach dem Einschalten (A4)
 
 Ohne Strom vergisst ein Motor laut Handbuch seine Umdrehungen. Nach dem Einschalten kennt er nur den Winkel innerhalb einer Umdrehung und zählt von dort weiter: ab Werk von 0 bis 360° (`zero_sta` 0), umgestellt von −180 bis 180° (`zero_sta` 1).

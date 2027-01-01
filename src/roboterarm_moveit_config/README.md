@@ -51,6 +51,6 @@ Das braucht `pip install python-fcl` und dauert etwa 25 s. Ein Test vergleicht d
 
 ## Bekannte Grenzen
 
-- Bei inaktiver Hardware meldet `joint_state_broadcaster` keine gültigen Winkel. MoveIt plant dann nur mit vorgegebener Startstellung.
+- Nach einem Stromausfall schweigt `joint_states`, bis der Arm frei hängt. MoveIt plant dann nur mit vorgegebener Startstellung.
 - Ausführen kann MoveIt erst nach den beiden Freigabeschritten, siehe `roboterarm_bringup`.
 - Geschwindigkeit und Beschleunigung sind vorläufig, festgelegt werden sie in A5.

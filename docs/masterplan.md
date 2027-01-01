@@ -256,6 +256,7 @@ Für jeden Meilenstein gelten fünf Regeln:
 - [x] Dasselbe am RS00, und an beiden, dass sie ihre Momentgrenze einhalten (31.12.2026, einzeln, ohne Last).
 - [ ] Stromversorgung beider Roboter: den Arm nur im Notfall sofort stromlos machen (`docs/fallsicherheit.md`).
 - [x] Der Arm legt sich ab, bevor der Akku leer ist (01.01.2027, in der Simulation).
+- [x] Der Arm meldet seine wahre Stellung auch, wenn er ausgeschaltet ist (02.01.2027, in der Simulation).
 - [ ] Die Spannung, die die Motoren melden, mit dem Multimeter vergleichen. Danach stehen die Schwellen für jeden Roboter in seiner Startdatei.
 - [x] Beim Anheben zuerst das Gewicht prüfen (25.12.2026, in der Simulation). Eine zu schwere Last drückt J4 durch.
 - [ ] Das Wiegen am echten Arm eichen: Reibung je Gelenk messen und mit 0,5 und 1,0 kg vergleichen, vor dem ersten Griff (C5).
