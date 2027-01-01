@@ -83,11 +83,13 @@ class Looker:
         if weg:
             self.planer.remove(weg)
 
-    def umsehen(self, hint, kind, lift=None, hint_error=None, pitch=None):
+    def umsehen(self, hint, kind, lift=None, hint_error=None, pitch=None, patient=True):
         """Look around until a grasp of the object at hint (x, y) is planned over ground the camera has seen: umsehen.Fund.
 
         lift: how far the arm lifts the object at first, for example to weigh it, m. None: as far as it holds it afterwards.
         hint_error: how far off hint can be at most, m, if that is known, see messen.measure. pitch: see umsehen.griffe.
+        patient: False if the robot can still drive up again from further away. Where only its view to the rear is missing, the arm
+        then says so at once (umsehen.NOCH).
         The planned steps are in found.plan (griffablauf.Outcome), from the way to the pre-grasp on, for run(). Nothing of them is
         driven yet. The scene then holds the map of what the camera saw. The object itself is not part of it but stands
         there as body ziel. Without a grasp found.grund says why, and found.meldung what to tell the person.
@@ -125,7 +127,7 @@ class Looker:
             out.steps[0] = 'Vorgriff', free[0]
             found.halten = out.grasp.hold or out.grasp.lift
             return out
-        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error, pitch)
+        found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error, pitch, patient)
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
         return found
 

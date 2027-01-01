@@ -241,6 +241,15 @@ def test_where_the_arm_does_not_reach_it_does_not_even_look(umsicht, huelle):
     assert v.platz.stelle is None and not v.platz.erreichbar and v.platz.blicke == 0
 
 
+@pytest.mark.parametrize('neigung, blicke', [(NEIGUNG, 1), (0.0, 2)], ids=['schräg', 'waagrecht'])
+def test_held_level_it_may_look_more_often(umsicht, huelle, monkeypatch, neigung, blicke):
+    monkeypatch.setattr(platz, 'BLICKE', 1)
+    monkeypatch.setattr(platz, 'BLICKE_WAAGRECHT', 2)
+    monkeypatch.setitem(globals(), 'NEIGUNG', neigung)
+    v = Versuch(umsicht, huelle, flaeche_vor(umsicht.world, 0.75, 2.0))
+    assert v.platz.stelle is None and v.platz.blicke == blicke and f'nach {blicke} Blicken' in v.platz.grund
+
+
 def test_if_the_rest_cannot_be_planned_it_goes_on(umsicht, huelle):
     """Geht der Weg nicht, versucht er andere. Geht das Absetzen selbst nicht, fragt er nach dieser Stelle nie wieder."""
     gefragt = []

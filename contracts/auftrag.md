@@ -48,7 +48,7 @@ Bei allen drei gleich, `Ergebnis.msg`. Es sagt nicht nur, ob es ging, sondern au
 | `eingenommen` | haltung | `WEITER` | der Roboter darf fahren |
 | `leer` | holen | `NOCHMAL` | beim Zugreifen war er nicht mehr da |
 | `zugestellt` | holen | `ANDERS_STEHEN` | kein Weg, auf dem der Arm sicher nichts anderes berührt. Beim zweiten Mal muss jemand Platz machen |
-| `zu_kurz_angefahren` | holen | `ANDERS_STEHEN` | es läge ein Griff bereit, aber neben der Schulter hat der Roboter nicht 0,5 m weit nach hinten gesehen ([`flaeche.md`](flaeche.md), Regel 9). Dieselbe Stelle noch einmal anfahren hilft nur von weiter weg, am Tisch ab 1,05 m vor der Kante |
+| `zu_kurz_angefahren` | holen | `ANDERS_STEHEN` | es läge ein Griff bereit, aber neben der Schulter hat der Roboter nicht 0,5 m weit nach hinten gesehen ([`flaeche.md`](flaeche.md), Regel 9). Dieselbe Stelle noch einmal anfahren hilft nur von weiter weg, am Tisch ab 1,05 m vor der Kante. Beim ersten Mal sagt er es nach zwei bis drei Blicken, beim zweiten Mal hintereinander versucht er vorher, was geht |
 | `nicht_erreichbar` | holen, abstellen | `ANDERS_STEHEN`, ohne `ort` `PERSON` | von hier aus kommt der Arm nicht hin |
 | `kein_platz` | abstellen | `ANDERS_STEHEN` | vor dem Arm ist kein freier Platz. Er behält den Gegenstand |
 | `zu_nah` | haltung, abstellen | `ANDERS_STEHEN` | am Tisch ist für die Fahrhaltung kein Platz: erst gerade zurückfahren, dann noch einmal. Beim Abstellen: Der Roboter steht näher als 39 cm vor der Kante |
@@ -117,7 +117,7 @@ Auf 0,60 m sind es nur 5 cm, darunter geht es nicht.
 
 Hinter der Kante gilt alles als belegt, bis die Handkamera es frei gesehen hat, genau wie beim Greifen ([`flaeche.md`](flaeche.md)). Nur steht ihr jetzt der Gegenstand im Weg. Deshalb greift der Arm beim Holen am liebsten 20 Grad schräg von oben: Dann sieht die Kamera an ihm vorbei.
 
-1. Er sieht sich mit dem Gegenstand in der Hand um, meist drei- bis viermal, höchstens zwölfmal. Der Gegenstand bleibt dabei senkrecht.
+1. Er sieht sich mit dem Gegenstand in der Hand um, meist drei- bis viermal, höchstens zwölfmal. Hat er waagrecht gegriffen, steht ihm der Gegenstand im Weg: Dann sieht er sieben- bis vierzehnmal hin, höchstens zwanzigmal. Der Gegenstand bleibt dabei senkrecht.
 2. Er wählt die Stelle, an der am wenigsten unbekannt ist: Platz für Gegenstand und Hand, und darunter muss die Platte selbst zu sehen gewesen sein. Neben einem runden Tisch ist auch alles frei.
 3. Bevor sich etwas über die Fläche bewegt, sind alle Fahrten bis zum Zurückziehen der Hand geplant und geprüft.
 4. Senkrecht über den Platz, gerade hinunter, loslassen, die Hand gerade zurück, vor die Fläche, hängen.

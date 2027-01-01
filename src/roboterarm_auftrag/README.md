@@ -53,7 +53,7 @@ Die Haltungen stammen aus einem gerechneten Griff an einem Tisch von 0,75 m, 28 
 ## Prüfungen
 
 - `test/test_attrappe.py`: 19 Fälle über die Aktionen und die Wege der Attrappe, auch Abbruch mitten in der Fahrt und zwei Aufträge zugleich.
-- `test/test_arbeit.py`: 48 Fälle, was der Arm annimmt, ablehnt und nach einem Fehler oder Neustart tut, ohne MoveIt, Kamera und Greifer.
+- `test/test_arbeit.py`: 49 Fälle, was der Arm annimmt, ablehnt und nach einem Fehler oder Neustart tut, ohne MoveIt, Kamera und Greifer.
 - `test/test_greifer.py`: 7 Fälle, was er vom Greifer weiß und mit ihm macht.
 - Der ganze Ablauf in der Simulation: [`ablauf_auftrag.py`](../roboterarm_bringup/README.md#ablaufprüfungen).
 

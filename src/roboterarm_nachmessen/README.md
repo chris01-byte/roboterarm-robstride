@@ -20,8 +20,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
 | `test/test_nachmessen.py` | 83 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 91 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
-| `test/test_platz.py` | 21 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
+| `test/test_karte.py`, `test/test_umsehen.py` | 92 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_platz.py` | 23 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
 
@@ -56,7 +56,7 @@ Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand s
 
 Findet MoveIt zu einem Blick keinen Weg, nimmt er einen anderen. Gibt es keinen anderen mehr, versucht er jeden abgelehnten noch bis zu dreimal: Neben einer offenen Tür klappt es oft erst dann.
 
-Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)). Läge es nur daran, dass der Roboter neben der Schulter nicht weit genug nach hinten gesehen hat, meldet er nach etwa sechs Blicken `zu_kurz_angefahren`: Dann fährt der Roboter von weiter weg noch einmal heran.
+Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)). Läge es nur daran, dass der Roboter neben der Schulter nicht weit genug nach hinten gesehen hat, meldet er `zu_kurz_angefahren`: Dann fährt der Roboter von weiter weg noch einmal heran. Beim ersten Mal sagt er es nach zwei bis drei Blicken. Kommt der Roboter zurück und hat wieder zu wenig gesehen, sieht der Arm noch viermal hin und nimmt, was geht, oft einen waagrechten Griff (`geduldig`).
 
 **Die Karte** hat Zellen von 5 mm. Sie ist 1 m breit, 50 cm hoch und reicht von 9 cm vor der Kante bis 42 cm dahinter, vor der Kante auch 5 cm unter die Fläche. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
 
@@ -115,7 +115,9 @@ Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal kein
 | waagrecht | 18 von 20 | 5,0 |
 | 40 Grad nach unten | 15 von 20, über 0,87 m Höhe meist nicht | 3,7 |
 
-Dabei kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel. Mit der wirklichkeitsnahen Kamera (nächster Abschnitt, 20 Grad) findet er in 39 von 40 Fällen einen Platz, nach 4,9 Blicken im Mittel, nie näher als 16 mm an etwas anderem und höchstens 0,2 mm neben der wahren Höhe. Drei ganze Ketten auf vollen Flächen, vom Holen bis zum Abstellen, gelangen damit auch mit Kontaktphysik, ohne etwas anzustoßen.
+**Waagrecht gehalten** sieht die Kamera flach nach vorn. Mit der wirklichkeitsnahen Kamera und 39 oder 54 cm Platz neben der Schulter braucht der Arm dann auf einem leeren Tisch 7 bis 14 Blicke. Nach zwölf gab er in 6 von 24 Fällen auf, mit bis zu zwanzig gelingen alle 24 (01.01.2027).
+
+Schräg gegriffen kam kein Weg näher als 15 mm an etwas heran. Eine Flasche von 21 cm geht am Tisch noch, eine von 30 cm verdeckt zu viel. Mit der wirklichkeitsnahen Kamera (nächster Abschnitt, 20 Grad) findet er in 39 von 40 Fällen einen Platz, nach 4,9 Blicken im Mittel, nie näher als 16 mm an etwas anderem und höchstens 0,2 mm neben der wahren Höhe. Drei ganze Ketten auf vollen Flächen, vom Holen bis zum Abstellen, gelangen damit auch mit Kontaktphysik, ohne etwas anzustoßen.
 
 **Eben muss es sein.** Liegt ein Viertel des Standplatzes 5 mm höher als ein anderes, nimmt er eine andere Stelle: Halb auf einem Handy kippte der Gegenstand.
 

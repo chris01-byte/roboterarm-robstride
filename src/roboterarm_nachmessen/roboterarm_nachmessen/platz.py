@@ -33,6 +33,9 @@ STUFE = 0.005                   # m: Liegt ein Viertel seines Standplatzes so vi
 RASTER = 0.03                   # m zwischen zwei Stellen
 HOCH = 0.04                     # m, so hoch hält er ihn über dem Platz, bevor er gerade hinuntergeht
 BLICKE, AUFGEBEN = 12, 10       # öfter sieht er nicht hin, meist reichen drei bis fünf. Und so viele Stellen, die kein Blick zeigt
+# Hält er fast waagrecht, geht jeder Blick flach nach vorn, und der Gegenstand steht im Weg: Er braucht 7 bis 14. Nach 12 gab er in einem
+# von vier Fällen auf, obwohl der Tisch leer war (Fahrt „holen“ auf GitHub, 01.01.2027).
+WAAGRECHT, BLICKE_WAAGRECHT = math.radians(10), 20
 STELLEN, NACHSCHUB = 12, 4      # so viele mögliche Stellen vergleicht er: Welcher fehlt am wenigsten? Und so viele später noch
 # So viele Haltungen würfelt er auf einmal, bis GEHEN davon nirgends anstoßen, höchstens RUNDEN Mal: Neben einer Wand ist das nur jede
 # zehnte. Von den besten freien schätzt er GENAU genauer und versucht VERSUCHE anzufahren.
@@ -304,6 +307,7 @@ class Suche:
         out = Platz(karte=self.karte)
         offen, gruende = self.kandidaten(stellen(self.scene, self.ding, wunsch, umkreis))
         im_rennen, bestaetigt, raum, ohne_blick = [], False, None, 0
+        hoechstens = BLICKE if self.ding.neigung > WAAGRECHT else BLICKE_WAAGRECHT
         while True:
             if raum is None:
                 raum = self._raum(self.mit_karte)
@@ -358,8 +362,8 @@ class Suche:
                 continue
             out.unbekannt.append(int(zellen[bestes[0]]))
             bericht(f'nach {out.blicke} Blicken {len(im_rennen)} Stellen, es fehlen {out.unbekannt[-1]} Zellen dort, {unterwegs} Punkte unterwegs')
-            if out.blicke == BLICKE:
-                out.grund = out.grund or f'nach {BLICKE} Blicken fehlen für die beste Stelle noch {out.unbekannt[-1]} Zellen'
+            if out.blicke == hoechstens:
+                out.grund = out.grund or f'nach {hoechstens} Blicken fehlen für die beste Stelle noch {out.unbekannt[-1]} Zellen'
                 return out
             if self._hinfahren(fahren, raum, fehlt[id(s)], kette):
                 bestaetigt, raum, ohne_blick = self._ansehen(aufnehmen, bestaetigt), None, 0
