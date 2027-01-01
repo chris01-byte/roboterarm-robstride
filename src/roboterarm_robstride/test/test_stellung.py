@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from conftest import warte
+from bus_mit_motoren import warte
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.stellung import Stellung
