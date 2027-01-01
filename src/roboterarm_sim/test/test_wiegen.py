@@ -69,14 +69,17 @@ class Griff:
 
 
 @pytest.mark.parametrize('lagen, kg, reibung', [(VORN, 0.85, 1.0), (MITTE, 0.0, 1.0), (MITTE, 0.85, 3.0), (HINTEN, 0.85, 1.0),
-                                                (HINTEN, 1.1, 3.0)],
-                         ids=['vorn', 'leer', 'dreifache Reibung', 'hinten', 'hinten, zu schwer, dreifache Reibung'])
+                                                (MITTE, 1.1, 3.0)],
+                         ids=['vorn', 'leer', 'dreifache Reibung', 'hinten', 'zu schwer, dreifache Reibung'])
 def test_it_weighs_to_100_grams(lagen, kg, reibung):
     g = Griff(reibung).wiegen(lagen, kg)
     assert abs(g.kg - kg) < 0.10, f'{g.kg:.3f} kg statt {kg}'
     assert g.zu_schwer is (kg > 1.0) and not g.mindestens
 
 
-def test_what_the_arm_cannot_hold_counts_as_too_heavy():
-    g = Griff(1.0).wiegen(VORN, 1.7)
+@pytest.mark.parametrize('lagen, kg, reibung', [(VORN, 1.7, 1.0), (HINTEN, 1.1, 3.0)])
+def test_what_the_arm_cannot_hold_counts_as_too_heavy(lagen, kg, reibung):
+    """Steht J4 an seiner Momentgrenze, wiegt es mindestens so viel. Ausgestreckt ist das mit den Massen aus dem CAD und
+    dreifacher Reibung schon bei 1,1 kg so."""
+    g = Griff(reibung).wiegen(lagen, kg)
     assert g.mindestens and g.zu_schwer and math.isfinite(g.kg)

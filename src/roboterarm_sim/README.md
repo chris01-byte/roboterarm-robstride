@@ -48,7 +48,7 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 ## Was sie nicht kann
 
 - Es ist keine Physik-Simulation. Jedes Gelenk wird für sich gerechnet, die Gelenke beeinflussen einander nicht.
-- Massen und Schwerpunkte sind grob. Gewogen sind nur drei Summen aus der Armprüfung, der Rest ist geschätzt.
+- Massen und Schwerpunkte kommen aus dem CAD des Besitzers vom 01.01.2027, mit massiv gerechneten Druckteilen. Gewogen ist der fertige Arm noch nicht.
 - Reibung und Trägheit der Motoren sind geschätzt.
 - Motortemperatur und Strom ändern sich nicht.
 - Kamerabilder gibt es hier nicht.

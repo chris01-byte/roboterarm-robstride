@@ -95,14 +95,14 @@ Die Momentgrenzen (Nm am Motor; an J2 wirkt wegen 5:1 das Fünffache am Gelenk):
 
 | Gelenk | Braucht mit 0,85 kg am Greifpunkt | Grenze | Ab Werk |
 | --- | --- | --- | --- |
-| J1 | 1,7: 5° Neigung des Roboters, Beschleunigung, Reibung | 3,0 | 17 |
-| J2 | 2,6, am Gelenk 13,0 | 4,0, am Gelenk 20 | 17 |
-| J3 | 4,8 | 6,0 | 17 |
-| J4 | 4,8 | 6,0 | 17 |
-| J5 | 2,0 | 3,0 | 14 |
-| J6 | 2,0 | 3,0 | 14 |
+| J1 | 1,8: 5° Neigung des Roboters, Beschleunigung, Reibung | 3,0 | 17 |
+| J2 | 2,7, am Gelenk 13,7 | 4,0, am Gelenk 20 | 17 |
+| J3 | 5,1 | 6,0 | 17 |
+| J4 | 5,1 | 6,0 | 17 |
+| J5 | 2,1 | 3,0 | 14 |
+| J6 | 2,1 | 3,0 | 14 |
 
-„Braucht“ ist das größte Haltemoment über alle Stellungen innerhalb der Grenzen, dazu Beschleunigen mit 1 rad/s² und Reibung, gerechnet mit dem Modell der Attrappe. Die Grenze ist das 1,5-Fache, auf 0,5 Nm aufgerundet, höchstens das Dauermoment (6 Nm RS02, 3,6 Nm RS00). J3 und J4 stehen damit am Dauermoment und haben in ihrer ungünstigsten Stellung nur das 1,25-Fache. Massen und Schwerpunkte sind geschätzt; die Haltemomente misst A5 am Arm nach.
+„Braucht“ ist das größte Haltemoment über alle Stellungen innerhalb der Grenzen, dazu Beschleunigen mit 1 rad/s² und Reibung, gerechnet mit dem Modell der Attrappe. Die Grenze ist das 1,5-Fache, auf 0,5 Nm aufgerundet, höchstens das Dauermoment (6 Nm RS02, 3,6 Nm RS00). J3 und J4 stehen damit am Dauermoment und haben in ihrer ungünstigsten Stellung nur das 1,18-Fache. Seit dem 01.01.2027 kommen die Massen aus dem CAD, der Arm ist schwerer als geschätzt. Die Grenzen sind noch die vom 21.12.2026: J2, J5 und J6 haben jetzt das 1,45-Fache, nach der Regel kämen 4,5, 3,5 und 3,5 Nm heraus. Die Haltemomente misst A5 am Arm nach, danach werden die Grenzen neu festgelegt.
 
 Geprüft an der Attrappe ohne ROS (`roboterarm_sim/test/test_sim.py`):
 

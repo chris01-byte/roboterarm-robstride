@@ -1,8 +1,10 @@
 # Werte der Attrappe. Sie beschreiben den echten Arm nur grob.
 #
-# Massen: In der Armprüfung gewogen wurden die Summen ab J1 (2,50 kg), ab J2 (2,07 kg)
-# und ab J3 (1,57 kg). Die Aufteilung auf die Glieder dahinter und alle Schwerpunkte
-# sind geschätzt. Reibung und Trägheit der Motoren sind geschätzt und nicht gemessen.
+# Massen und Schwerpunkte kommen aus dem CAD des Besitzers vom 01.01.2027 (HomeMy_Arm_rechts, Fusion), umgerechnet in die
+# Rahmen des URDF: 2.93 kg ab J1, 2.31 kg ab J2, 1.69 kg ab J3. Das CAD rechnet die Druckteile massiv
+# (1,23 g/cm³), die Motoren mit 405 g (RS02) und 310 g (RS00). Mit weniger Füllung gedruckt ist der Arm leichter: Bis zum
+# 31.12.2026 standen hier 2,50, 2,07 und 1,57 kg aus der Armprüfung. Gewogen ist der fertige Arm noch nicht.
+# Reibung und Trägheit der Motoren sind geschätzt und nicht gemessen.
 
 gravity: 9.81
 physics_rate: 1000.0        # Schritte je Sekunde, bei 500 wird J5 instabil
@@ -13,12 +15,14 @@ nullpunktfehler_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # der Motor meldet den wah
 zero_sta: 1                 # nach dem Einschalten zählt der Motor von -180 bis 180°, ab Werk (0) von 0 bis 360°
 
 links:                      # Masse in kg, Schwerpunkt im Rahmen des Glieds in m
-  arm_link1: {mass: 0.43, com: [0.0, 0.0, -0.045]}
-  arm_link2: {mass: 0.50, com: [0.0, 0.0, -0.066]}
-  arm_link3: {mass: 0.54, com: [0.0, 0.0, -0.157]}
-  arm_link4: {mass: 0.35, com: [0.0, 0.0, -0.082]}
-  arm_link5: {mass: 0.35, com: [0.0, 0.0, -0.045]}
-  arm_link6: {mass: 0.33, com: [0.0, 0.007, -0.093]}
+  arm_link1: {mass: 0.6256, com: [0.0002, 0.0006, -0.0441]}
+  arm_link2: {mass: 0.6129, com: [-0.0004, -0.0067, -0.0659]}
+  arm_link3: {mass: 0.5601, com: [-0.0001, 0.0048, -0.1615]}
+  arm_link4: {mass: 0.3409, com: [0.0000, -0.0007, -0.0829]}
+  arm_link5: {mass: 0.3398, com: [0.0037, 0.0000, -0.0468]}
+  arm_link6: {mass: 0.4520, com: [-0.0003, 0.0088, -0.0941]}
+
+grasp_point: [0.000582, -0.000004, -0.187244]       # im Rahmen arm_link6, wie arm_grasp_point im URDF. Dort hängt die Nutzlast
 
 motors:                     # am Abtrieb des Motors, vor einem Zusatzgetriebe
   RS02: {rotor_inertia: 0.002, coulomb: 0.10, viscous: 0.02}
