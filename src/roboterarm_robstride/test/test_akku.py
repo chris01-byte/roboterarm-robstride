@@ -200,7 +200,7 @@ def knoten(request):
     weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
     dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
     bus = rclpy.create_node('bus')
-    welt = SimpleNamespace(volt=36.0, gefragt=[], andere=[], gemeldet=[], antwortet=True)
+    welt = SimpleNamespace(volt=36.0, gefragt=[], andere=[], gemeldet=[], antwortet=True, verzug=0.0)
     zurueck = bus.create_publisher(CanFrame, 'from_can_bus', 50)
 
     def rahmen(msg):
@@ -210,6 +210,7 @@ def knoten(request):
             return
         welt.gefragt.append((time.monotonic(), f.destination, f.area & 0xFF))
         if welt.antwortet:
+            time.sleep(welt.verzug)
             zurueck.publish(to_msg(p.make_param_reply(f.destination, f.area & 0xFF, p.PARAM_VBUS, welt.volt), msg.header.stamp))
     bus.create_subscription(CanFrame, 'to_can_bus', rahmen, 50)
     bus.create_subscription(Float32, 'arm/spannung', lambda m: welt.gemeldet.append(m.data), 10)
@@ -246,6 +247,15 @@ def test_the_guard_asks_one_motor_after_the_other_and_reports_the_voltage(knoten
     zeiten, motoren, absender = zip(*welt.gefragt[:8])
     assert sorted(motoren[:6]) == MOTOREN and set(absender) == {HOST}, 'mit der Nummer des Treibers, sonst antwortet ihm niemand mehr'
     assert min(b - a for a, b in zip(zeiten, zeiten[1:])) > 0.3
+
+
+@pytest.mark.parametrize('knoten', [AKKU], indirect=True)
+def test_an_answer_that_comes_late_still_counts(knoten):
+    """Auf einem überlasteten Rechner antwortet die Attrappe erst nach einigen Zehntelsekunden."""
+    dienst, welt = knoten
+    welt.verzug = 0.25
+    assert warte(lambda: welt.gemeldet) and dienst.w.zustand()['akku'] == GUT
+    assert len(dienst.w.akku._werte) >= 0.6 * len(welt.gefragt), 'und nicht nur jede dritte'
 
 
 @pytest.mark.parametrize('knoten, volt, antwortet, wort', [

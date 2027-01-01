@@ -480,6 +480,9 @@ class Arbeit:
         self.bereit()
         if self.gehalten is not None or self.greifer.haelt:
             raise Ende(ausgang.HAND_VOLL)
+        ende = self._jetzt() + 5.0
+        while self.waechter.get('akku') == akku.UNBEKANNT and self._jetzt() < ende:     # ein Aussetzer soll keinen Auftrag kosten
+            self._warten(0.05)
         if self.waechter.get('akku') in (akku.NIEDRIG, akku.LEER):
             raise Ende(ausgang.AKKU_LEER)                       # Abstellen und Ablegen gehen noch, Neues fängt er nicht mehr an
         if self.waechter.get('akku') == akku.UNBEKANNT:

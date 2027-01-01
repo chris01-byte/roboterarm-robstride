@@ -405,8 +405,9 @@ def test_a_silent_motor_ends_the_running_trajectories():
         assert weg.w.senken('Test')
         laufen(0.5)
         assert rufe, 'sonst meldete er die Fahrt als gelungen, und die Finger gingen auf'
-        rufe.clear()
         weg.w.stufe = AUS                                   # ausgeschaltet dürfen sie schweigen
+        laufen(0.3, ohne=range(1, 7))                       # der letzte Abbruch von eben kann noch unterwegs sein
+        rufe.clear()
         laufen(1.0, ohne=range(1, 7))
         assert not rufe and weg.w.zustand()['stumm'] == []
         for knoten in (dienst, weg, bus):

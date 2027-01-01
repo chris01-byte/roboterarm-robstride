@@ -204,6 +204,10 @@ def test_an_object_lost_while_the_guard_lowers_the_arm_is_noticed(a):
 
 def test_it_fetches_nothing_while_nobody_knows_the_voltage(a):
     a.waechter = {'zustand': 'geregelt', 'akku': 'unbekannt', 'akku_text': 'Die Motoren melden ihre Spannung nicht mehr.'}
+    wartet = a._warten
+    a._warten = lambda s: wartet(s) or a.waechter.update(akku='gut')        # kommt sie gleich wieder, wartet er so lange
+    assert 'Spannung' not in a.ausfuehren('holen', holen()).text
+    a._warten, a.waechter['akku'] = wartet, 'unbekannt'
     e = a.ausfuehren('holen', holen())
     assert (e.grund, e.weiter) == (ausgang.STOERUNG, ausgang.PERSON) and 'Spannung nicht mehr' in e.text
     a.kennt_umgebung = True

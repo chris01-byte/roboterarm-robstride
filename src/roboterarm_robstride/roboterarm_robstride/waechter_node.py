@@ -94,7 +94,7 @@ FREI_ALLE = 0.1         # so oft kommt arm/frei auch ohne Wechsel, s. Schweigt e
 ABSENKEN_MAX = 40.0     # so lange wartet arm/freigeben mit false auf den Arm, s
 STUMM = 0.5             # antwortet ein Motor im Betrieb so lange nicht, brechen die Fahrten ab, s
 SPANNUNG_ALLE = 0.5     # so oft fragt er einen Motor nach seiner Spannung, s
-SPANNUNG_FRIST = 0.04   # und so lange wartet er auf die Antwort, s. Kommt sie später, zählt erst wieder die nächste
+SPANNUNG_FRIST = 0.1    # und so lange wartet er auf die Antwort, s. Sonst kommt sie nach wenigen ms
 TREIBER = 'robstride_driver/'
 
 
@@ -207,13 +207,14 @@ class Lauscher(Node):
         return [m for m in sorted(self.zuletzt) if now - self.zuletzt[m] > STUMM]
 
     def warte_auf_spannung(self, motor, frist):
-        """Was der eben gefragte Motor an Spannung meldet, V. None: nichts bis zur Frist. Es passen nur die letzten Rahmen hinein,
-        deshalb sieht er öfter nach."""
+        """{Motor: V}: was der eben gefragte Motor meldet, und was seit der letzten Frage verspätet kam. Es passen nur die letzten Rahmen
+        hinein, deshalb sieht er öfter nach."""
         ende = time.monotonic() + frist
         while motor not in self.spannung and time.monotonic() < ende:
             time.sleep(0.004)
             self.abholen()
-        return self.spannung.pop(motor, None)
+        neu, self.spannung = self.spannung, {}
+        return neu
 
 
 class WaechterNode(Node):
@@ -316,12 +317,11 @@ class WaechterNode(Node):
             return
         self.naechste_frage, self.fragt = now + SPANNUNG_ALLE, (self.fragt + 1) % len(self.cfg.joints)
         motor = self.cfg.joints[self.fragt].can_id
-        self.lauscher.spannung.pop(motor, None)
         self.sende([p.make_read_param(motor, self.cfg.host_id, p.PARAM_VBUS)])
-        volt = self.lauscher.warte_auf_spannung(motor, SPANNUNG_FRIST)
-        if volt is not None:
-            with self.lock:
-                self.w.akku.messung(motor, volt)
+        neu = self.lauscher.warte_auf_spannung(motor, SPANNUNG_FRIST)
+        with self.lock:
+            for m, volt in neu.items():
+                self.w.akku.messung(m, volt)
 
     def fahrten_abbrechen(self):
         """Der Bahnregler hält danach die letzte gemeldete Stellung, auch wenn der Bus wieder da ist."""
