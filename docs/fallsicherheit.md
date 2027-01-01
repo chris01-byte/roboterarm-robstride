@@ -49,7 +49,7 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
 | **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
 
-Dass der ganze Rechner ausfällt, steht nicht in der Tabelle: Dann entscheidet die Stromplatine. Mit der heutigen Platine von HomeMy fällt der Arm nach 0,5 s. Die nächste (A5) lässt ihm den Strom, wenn er frei ist, sobald der Haltetest an RS00 und RS02 bestanden ist. In der Simulation war er bei sieben Griffen 56 bis 70 % der Zeit frei: beim Umsehen, auf den Wegen und wenn er mit dem Gegenstand still steht, bis der Roboter wegfährt. Nicht frei ist er beim Zustellen, Greifen, Anheben und Absetzen.
+Dass der ganze Rechner ausfällt, steht nicht in der Tabelle: Dann entscheidet die Stromplatine. Mit der heutigen Platine von HomeMy fällt der Arm nach 0,5 s. Die nächste (A5) kann ihm den Strom lassen, wenn er frei ist. Eingeschaltet wird das erst, wenn alle sechs Bedingungen im Vertrag der Platine gezeigt sind. Der bestandene Haltetest ist eine davon, zuletzt kommt ein Versuch am ganzen Roboter. In der Simulation war er bei sieben Griffen 56 bis 70 % der Zeit frei: beim Umsehen, auf den Wegen und wenn er mit dem Gegenstand still steht, bis der Roboter wegfährt. Nicht frei ist er beim Zustellen, Greifen, Anheben und Absetzen.
 
 „Stürzt ab“ hieß dabei zuerst: mit `kill -9` sofort beendet. Bei einem echten Fehler im Programm schreibt Linux erst dessen Speicher weg, und solange sind alle seine Leitungen noch offen. Am Antrieb des HomeMy drehten die Räder deshalb nach einem Absturz einen Moment weiter. Am Arm nachgeprüft am 26.12.2026 mit 2 s Hängen vor dem Ende (`ablauf_halten.py --abzug 2`), für Wächter, Treiber und Brücke, mit und ohne Board: Er hält genauso, 0,0°. Die Motoren halten von selbst und warten auf kein Zeichen.
 
@@ -71,7 +71,7 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 
 | Ursache | Was man dagegen tun kann |
 | --- | --- |
-| **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
+| **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern, auch das USB-Kabel: Am Tisch verlor ein Rechner den Kontakt dort einmal für eine Minute. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
 | **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist oder die Spannung einbricht | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze fängt der Wächter vorher ab. Der Motor rechnet zusätzlich seine Wicklungstemperatur aus dem Strom mit und schaltet bei Überlast ab. Mehr als sein Dauermoment bekommt bei uns kein Motor (`limit_torque`), das gilt aber nur mit der Kühlung, mit der der Hersteller misst; A5 misst die Erwärmung am Arm. Gegen den Spannungseinbruch hilft nur eine Versorgung mit Reserve, siehe unten |
 | **Zu schwere Last:** Ab 1,3 kg am Greifpunkt gibt J4 in der ungünstigsten Stellung nach, schon in der Haltung „Tragen“ (gerechnet, Massen geschätzt). Eine volle 1,5-Liter-Flasche ist also zu schwer | Ausgelegt ist der Arm für 0,85 kg. Er hebt jeden Gegenstand zuerst nur 3 cm, wiegt ihn dabei und stellt ihn ab 0,95 kg wieder ab ([`griff.md`](../contracts/griff.md), nur in der Simulation geprüft). Fallen kann er dabei höchstens diese 3 cm. Die gemessenen Haltemomente aus A5 zeigen die echte Grenze |
 
@@ -85,23 +85,18 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 
 Alles oben ist in der Simulation geprüft. Es steht und fällt mit einer Annahme: Der echte Motor hält ohne Bus seinen letzten Sollwert.
 
-**Beim RS02 stimmt sie (25.12.2026).** Einer lag am Tisch und hielt mit höchstens 1 Nm. Das USB-Kabel war 70 s ab, danach stand er 0,02° neben seiner Stellung und war noch in Betrieb. Auch das Bremsen, mit dem der Wächter den Arm absenkt, arbeitet wie angenommen ([Messung](motormessung.md)).
+**Bei RS02 und RS00 stimmt sie (31.12.2026).** Jeder lag einzeln am Tisch und hielt mit höchstens 1 Nm: 60 s bei schweigendem Programm, zehn Minuten ohne USB-Kabel und bei zehn kurzen Aussetzern, danach höchstens 0,13° neben seiner Stellung. Beide blieben bei ihrer Momentgrenze. Auch das Bremsen, mit dem der Wächter den Arm absenkt, arbeitet wie angenommen ([Messung](motormessung.md#zehn-minuten-ohne-rechner-an-rs00-und-rs02)).
 
-Noch zu zeigen, mit [`tools/haltetest`](../tools/haltetest/README.md):
+Das waren die Punkte, vor denen sich kein Arm bewegen sollte. Gezeigt sind sie an einzelnen Motoren, kalt und ohne Last. Wann sich der Arm zum ersten Mal bewegt, entscheidet der Besitzer; davor stehen im [Masterplan](masterplan.md) noch der Rest von A2 und A4 am echten Motor.
 
-- **Der RS00 (J5 und J6) hält ohne Bus.** Seine Überwachung ist ab Werk aus wie beim RS02, gesehen haben wir es noch nicht.
-- **Ein Motor drückt nie stärker als seine Momentgrenze.** Er nimmt sie an, aber ausgelenkt wurde er bisher nicht weit genug, um es zu sehen. Davon hängt ab, wie fest ein klemmender Arm drückt.
-
-**Vorher bewegt sich kein Arm.**
-
-Später am ganzen Arm, unterstützt und beaufsichtigt. Die PMU-Sitzung des HomeMy braucht die Ergebnisse, bevor sie den Strom bei einem Rechnerausfall anlässt:
+Noch zu zeigen, am ganzen Arm, unterstützt und beaufsichtigt. Der HomeMy braucht die Ergebnisse, bevor seine Platine den Strom bei einem Rechnerausfall anlässt:
 
 - **Der Bus fällt mitten in einer Bewegung aus.** Der Arm bleibt stehen, wie in der Simulation.
 - **Der Rechner startet neu, während der Arm oben ist.** Der Wächter übernimmt ihn ohne Ruck und senkt ihn ab.
 - **Ein Arm, der auf dem Tisch aufliegt, bleibt ohne Strom dort liegen,** auch wenn er halb über die Kante hängt.
 - **RS00 und RS02 halten ihre Last 10 min ohne Bus,** auch warm.
 
-Offen ist auch, ob ein Motor ohne Strom bremst, wenn er schnell gedreht wird. Laut Handbuch tut er das; an J2 mit 5:1 könnte es einen Fall bei Stromausfall merklich abbremsen. Von Hand war es am RS02 nicht klar zu spüren.
+**Ohne Strom bremst der RS02 nicht,** auch nicht schnell gedreht (31.12.2026, von Hand). Im Handbuch steht es anders. J1 bis J4 sind RS02: Bei Stromausfall fällt der Arm ungebremst. Der RS00 in J5 und J6 bremst deutlich, das hilft dem Arm aber nicht.
 
 ## Forderungen an die Stromversorgung der Roboter
 

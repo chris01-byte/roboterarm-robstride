@@ -2,6 +2,9 @@
 
 Darauf beruht, dass der Arm bei keinem Aussetzer fällt (docs/fallsicherheit.md). Ein Motor liegt am Tisch, die Person dreht
 von Hand am Abtrieb und zieht das USB-Kabel. Der Motor bekommt höchstens 1 Nm und nie den Befehl, sich zu bewegen.
+
+Der lange Test (--lang) prüft, was die Stromplatine des HomeMy braucht: Fällt der ganze Rechner aus, lässt sie den Armen bis
+zu 10 Minuten den Strom, und die Motoren müssen so lange allein halten.
 """
 import math
 import statistics
@@ -21,6 +24,10 @@ TAKT = 0.02             # Abstand der Sollwerte, s
 AUSLENKEN = 2.0         # so weit muss die Person ihn drehen, Grad
 ZURUECK = 1.0           # so nah muss er danach wieder an seiner Stellung sein, Grad
 OHNE_KABEL = 60.0       # so lange muss er ohne Bus halten, s
+LANGE = 600.0           # und so lange im langen Test: So lange lässt die Stromplatine des HomeMy den Strom an, s
+STUMM = 60.0            # im langen Test: so lange schweigt das Programm bei gestecktem Kabel, s
+KURZ, AUSSETZER = 5.0, 10       # im langen Test: so lange ist das Kabel bei jedem kurzen Aussetzer ab, s, und so viele sind es
+ZWISCHEN = 60.0         # beim Warten meldet sich das Programm so oft, s
 GEDULD = 60.0           # so lange wartet jeder Schritt auf die Person, s
 DREHUNG = 90.0          # so weit soll sie ihn beim Bremsen drehen, Grad
 UEBER = 5.0             # ab hier brächte er ohne Momentgrenze fast das Doppelte auf, Grad
@@ -146,30 +153,98 @@ def feder(mot, dialog):
     return abs(weiteste[0]), abs(mot.abweichung(fb))
 
 
-def ohne_kabel(mot, dialog):
-    """Die Person zieht das USB-Kabel. Danach: Hält er noch, und wo? (Sekunden, Abweichung, Betriebsart) oder None."""
-    dialog.sagen('\nJetzt das Wichtigste: Zieh das USB-Kabel am Rechner ab.')
+def warten(dialog, dauer, danach=0.0):
+    """Wartet und sagt zwischendurch, wie lange noch, samt dem, was danach kommt. Sonst denkt die Person, das Programm hängt."""
+    ende = time.monotonic() + dauer
+    while (bleibt := ende - time.monotonic()) > 0:
+        time.sleep(min(bleibt, bleibt % ZWISCHEN or ZWISCHEN))
+        if (bleibt := ende - time.monotonic()) > 1.0:
+            minuten = round((bleibt + danach) / 60)
+            dialog.sagen(f'Noch {minuten} Minute{"n" if minuten != 1 else ""}.')
+
+
+def kabel_ab(mot, dialog, text):
+    """Hält, bis die Person das USB-Kabel zieht. False: Sie hat es nicht getan."""
+    dialog.sagen(text)
     try:
-        if not mot.lauf(mot.halten(), lambda fb: False, GEDULD):
-            return None
+        return mot.lauf(mot.halten(), lambda fb: False, GEDULD)
     except AnschlussFehler:
-        pass
-    ab = time.monotonic()
-    dialog.sagen(f'Das Kabel ist ab. Dreh in der nächsten Minute wieder ein paar Grad am Abtrieb und lass los: Wehrt er sich '
-                 f'noch genauso?\nIch melde mich in {OHNE_KABEL:.0f} Sekunden.')
-    time.sleep(OHNE_KABEL)
-    dialog.sagen('Lass den Abtrieb los und steck das Kabel wieder ein.')
+        return True
+
+
+def kabel_dran(mot):
+    """Wartet auf das Kabel. Liefert, was der Motor meldet, noch bevor er etwas Neues zu hören bekommt."""
     ende = time.monotonic() + GEDULD
     while True:
         try:
             mot.neu_verbinden()
-            fb = mot.nachsehen()
-            break
+            return mot.nachsehen()
         except (AnschlussFehler, m.KeineAntwort):
             if time.monotonic() > ende:
                 raise Abbruch('Nach dem Einstecken antwortet der Motor nicht. Schalte das Netzteil aus.') from None
             time.sleep(0.5 * TAKT + 0.2)
-    return time.monotonic() - ab, abs(mot.abweichung(fb)), fb.mode
+
+
+def befund(mot, fb, seit, vorher):
+    """Hält er noch, und wo? seit: Zeitpunkt des letzten Sollwerts. vorher: seine Temperatur da, °C."""
+    daneben = abs(mot.abweichung(fb))
+    return dict(sekunden=round(time.monotonic() - seit, 1), daneben=daneben, betriebsart=fb.mode, vorher=round(vorher, 1),
+                nachher=round(fb.temperature, 1), haelt=fb.mode == p.MODE_RUN and daneben <= ZURUECK)
+
+
+def in_worten(b):
+    """Ein Befund als Text für das Ergebnis."""
+    return (f'{b["sekunden"]:.0f} s ohne Sollwert, danach {zahl(b["daneben"])}° daneben, '
+            f'{"noch in Betrieb" if b["betriebsart"] == p.MODE_RUN else "ausgeschaltet"}, '
+            f'{zahl(b["nachher"], 0)} °C (vorher {zahl(b["vorher"], 0)})')
+
+
+def stumm(mot, dialog):
+    """Das Kabel bleibt stecken, das Programm sagt nichts mehr: So ist es, wenn der Treiber abstürzt. Liefert den Befund."""
+    dialog.sagen(f'\nJetzt schweige ich {STUMM:.0f} Sekunden. Das Kabel bleibt stecken. Finger weg vom Abtrieb, du musst nichts tun.')
+    vorher = mot.sicher_gemeldet(mot.halten()).temperature
+    seit = time.monotonic()
+    warten(dialog, STUMM)
+    return befund(mot, mot.nachsehen(), seit, vorher)
+
+
+def ohne_kabel(mot, dialog, dauer):
+    """Die Person zieht das USB-Kabel. Liefert danach den Befund, None: Es blieb stecken."""
+    vorher = mot.nachsehen().temperature
+    if not kabel_ab(mot, dialog, '\nJetzt das Wichtigste: Zieh das USB-Kabel am Rechner ab.'):
+        return None
+    seit = time.monotonic()
+    dialog.sagen('Das Kabel ist ab. Dreh in der nächsten Minute wieder ein paar Grad am Abtrieb und lass los: Wehrt er sich '
+                 'noch genauso?')
+    if dauer > OHNE_KABEL:
+        dialog.sagen(f'Danach lässt du ihn in Ruhe. Es dauert {dauer / 60:.0f} Minuten, ich sage jede Minute Bescheid.')
+        warten(dialog, dauer - OHNE_KABEL, danach=OHNE_KABEL)
+        dialog.sagen('Die letzte Minute. Dreh jetzt noch einmal ein paar Grad und lass los: Wehrt er sich immer noch genauso?')
+    else:
+        dialog.sagen(f'Ich melde mich in {dauer:.0f} Sekunden.')
+    time.sleep(min(dauer, OHNE_KABEL))
+    dialog.sagen('Lass den Abtrieb los und steck das Kabel wieder ein.')
+    return befund(mot, kabel_dran(mot), seit, vorher)
+
+
+def aussetzer(mot, dialog):
+    """Das Kabel geht mehrmals kurz ab. Liefert die Befunde bis zum ersten schlechten. Weniger als AUSSETZER: Es blieb stecken."""
+    befunde = []
+    for n in range(1, AUSSETZER + 1):
+        vorher = mot.nachsehen().temperature
+        if not kabel_ab(mot, dialog, f'\nKurzer Aussetzer {n} von {AUSSETZER}: Zieh das USB-Kabel ab.'):
+            break
+        seit = time.monotonic()
+        if n == AUSSETZER:
+            dialog.sagen('Der letzte. Dreh noch einmal ein paar Grad am Abtrieb und lass los: Wehrt er sich genauso?')
+            time.sleep(2 * KURZ)
+        time.sleep(KURZ)
+        dialog.sagen('Lass den Abtrieb los und steck das Kabel wieder ein.' if n == AUSSETZER else 'Steck es wieder ein.')
+        befunde.append(befund(mot, kabel_dran(mot), seit, vorher))
+        if not befunde[-1]['haelt']:
+            break
+        dialog.sagen(f'Er hält noch, {zahl(befunde[-1]["daneben"], 2)}° daneben.')
+    return befunde
 
 
 def grenze(mot, dialog):
@@ -227,12 +302,12 @@ def ohne_strom(mot, dialog):
                         ['ja', 'nein', 'unklar']), wach
 
 
-def ablauf(mot, dialog, sichern):
+def ablauf(mot, dialog, sichern, lang=False):
     """Der ganze Test. Liefert das Ergebnis mit den Zeilen für die Anzeige."""
     dialog.sagen(VORHER)
     dialog.weiter('Netzteil einschalten, eine Sekunde warten.')
     time.sleep(m.ANLAUF)
-    ergebnis = dict(motor=vorbereiten(mot, dialog), grenze_nm=GRENZE, zeilen=[])
+    ergebnis = dict(motor=vorbereiten(mot, dialog), grenze_nm=GRENZE, lang=lang, zeilen=[])
     zeilen = ergebnis['zeilen']
 
     def zeile(name, text, urteil, **werte):
@@ -252,18 +327,35 @@ def ablauf(mot, dialog, sichern):
         else:
             zeile('Hält der Motor seine Stellung?', f'ja: {zahl(werte[0])}° ausgelenkt, danach {zahl(werte[1])}° daneben',
                   'gut', feder=werte)
-        if (werte := ohne_kabel(mot, dialog)) is None:
+        if lang:
+            b = stumm(mot, dialog)
+            zeile('Hält er, wenn das Programm schweigt?', f'{"ja" if b["haelt"] else "nein"}: {in_worten(b)}',
+                  'gut' if b['haelt'] else 'schlecht', stumm=b)
+            if b['betriebsart'] != p.MODE_RUN:
+                return ergebnis
+        if (b := ohne_kabel(mot, dialog, LANGE if lang else OHNE_KABEL)) is None:
             zeile('Hält er auch ohne USB-Kabel?', 'nicht ausprobiert, das Kabel blieb stecken', 'offen')
         else:
-            sekunden, daneben, art = werte
-            gewehrt = dialog.frage('Hat er sich ohne Kabel genauso gewehrt wie vorher? (ja/nein)', ['ja', 'nein'])
-            haelt = art == p.MODE_RUN and daneben <= ZURUECK and gewehrt == 'ja'
-            zeile('Hält er auch ohne USB-Kabel?', f'{"ja" if haelt else "nein"}: {sekunden:.0f} s ohne Bus, danach '
-                  f'{zahl(daneben)}° daneben, {"noch in Betrieb" if art == p.MODE_RUN else "ausgeschaltet"}, '
-                  f'an der Hand {"genauso" if gewehrt == "ja" else "nicht mehr"}', 'gut' if haelt else 'schlecht',
-                  ohne_kabel=dict(sekunden=round(sekunden, 1), daneben=daneben, betriebsart=art, gewehrt=gewehrt))
-            if art != p.MODE_RUN:
+            b['gewehrt'] = dialog.frage('Hat er sich ohne Kabel genauso gewehrt wie vorher? (ja/nein)', ['ja', 'nein'])
+            haelt = b['haelt'] and b['gewehrt'] == 'ja'
+            zeile('Hält er auch ohne USB-Kabel?', f'{"ja" if haelt else "nein"}: {in_worten(b)}, an der Hand '
+                  f'{"genauso" if b["gewehrt"] == "ja" else "nicht mehr"}', 'gut' if haelt else 'schlecht', ohne_kabel=b)
+            if b['betriebsart'] != p.MODE_RUN:
                 return ergebnis
+        if lang:
+            alle, name = aussetzer(mot, dialog), f'Hält er bei {AUSSETZER} kurzen Aussetzern?'
+            if alle and not alle[-1]['haelt']:
+                zeile(name, f'nein, beim {len(alle)}. nicht: {in_worten(alle[-1])}', 'schlecht', aussetzer=alle)
+                if alle[-1]['betriebsart'] != p.MODE_RUN:
+                    return ergebnis
+            elif len(alle) < AUSSETZER:
+                zeile(name, f'nur {len(alle)} ausprobiert, dann blieb das Kabel stecken', 'offen', aussetzer=alle)
+            else:
+                gewehrt = dialog.frage('Hat er sich beim letzten Mal genauso gewehrt? (ja/nein)', ['ja', 'nein'])
+                zeile(name, f'{"ja" if gewehrt == "ja" else "nein"}: immer in Betrieb, höchstens '
+                      f'{zahl(max(b["daneben"] for b in alle), 2)}° daneben, an der Hand '
+                      f'{"genauso" if gewehrt == "ja" else "nicht mehr"}',
+                      'gut' if gewehrt == 'ja' else 'schlecht', aussetzer=alle)
         if (werte := grenze(mot, dialog)) is None:
             zeile(f'Drückt er höchstens mit {zahl(GRENZE, 0)} Nm?', 'nicht ausprobiert, niemand hat gedreht', 'offen')
         else:

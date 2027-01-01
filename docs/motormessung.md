@@ -27,18 +27,39 @@ Gemessen am 25.12.2026 mit dem [Haltetest](../tools/haltetest/README.md): Ein RS
 | Frage | Ergebnis | Folge für den Arm |
 | --- | --- | --- |
 | Hält er seine Stellung? | ja, 2,2° von Hand ausgelenkt, federt zurück | |
-| **Hält er ohne Bus?** | **ja: 70 s lang USB-Kabel ab, danach 0,02° daneben und noch in Betrieb** | Darauf beruht, dass der Arm bei keinem Aussetzer fällt ([`fallsicherheit.md`](fallsicherheit.md)). Beim RS02 stimmt es, beim RS00 steht der Test aus |
+| **Hält er ohne Bus?** | **ja: 70 s lang USB-Kabel ab, danach 0,02° daneben und noch in Betrieb** | Darauf beruht, dass der Arm bei keinem Aussetzer fällt ([`fallsicherheit.md`](fallsicherheit.md)). Seit dem 31.12.2026 gilt es auch für den RS00 und für zehn Minuten, siehe unten |
 | Bremst er auf Befehl nur noch? | ja, Dämpfung 0,31 statt 0,30 Nm s/rad | So senkt der Wächter den Arm ab |
 | Geht er auf Befehl aus? | ja, von ihm bestätigt | |
 | Nimmt er eine Momentgrenze an? | ja, 1 Nm geschrieben und zurückgelesen | |
-| Hält er sie auch ein? | offen: Bei 2,2° drückte er rechnerisch erst mit 0,8 Nm | Der Haltetest misst es seitdem jenseits von 5° |
-| Bremst er ohne Strom, schnell gedreht? | unklar, von Hand kaum zu spüren | Zeigt nur, wie hart der Arm bei Stromausfall aufkommt |
+| Hält er sie auch ein? | hier noch offen: Bei 2,2° drückte er rechnerisch erst mit 0,8 Nm | ja, gemessen am 31.12.2026, siehe unten |
+| Bremst er ohne Strom, schnell gedreht? | unklar, von Hand kaum zu spüren | nein, siehe unten |
 
 Dass er sich ohne Kabel genauso wehrt, sagt die Hand. Stellung und Betriebsart hat das Programm unabhängig davon gelesen, bevor es ihm etwas Neues schickte.
 
+## Zehn Minuten ohne Rechner, an RS00 und RS02
+
+Gemessen vom Besitzer am 31.12.2026 mit `tools/haltetest --lang`: jeder Motor einzeln am Tisch, ohne Hebel und Gewicht, höchstens 1 Nm, 26 V eingestellt. Beide hielten in jedem Fall und wehrten sich danach an der Hand genauso wie vorher.
+
+| Frage | RS00 | RS02 | Folge für den Arm |
+| --- | --- | --- | --- |
+| **Programm schweigt 60 s** | 0,07° daneben | 0,02° | So ist es, wenn der Treiber abstürzt |
+| **USB-Kabel 10 Minuten ab** | 0,11° daneben, 1 °C wärmer | 0,00°, 2 °C wärmer | Auch nach zehn Minuten greift im Motor keine Zeitgrenze |
+| **Zehn Aussetzer von 6 bis 19 s** | höchstens 0,13° | 0,00° | Auch viele Aussetzer nacheinander lösen nichts |
+| **Hält er die Momentgrenze von 1 Nm ein?** | 0,94 Nm, ohne Grenze wären es 3,4 | 1,03 Nm, ohne Grenze 3,6 | So fest drückt ein klemmender Arm höchstens. Gemessen hat der Motor selbst |
+| Bremst er auf Befehl nur noch? | ja, 0,30 Nm s/rad | ja, 0,30 Nm s/rad | So senkt der Wächter den Arm ab |
+| **Bremst er ohne Strom, schnell gedreht?** | deutlich zu spüren | **nein** | J1 bis J4 sind RS02: Bei Stromausfall bremst dort nichts |
+
+Nicht gezeigt: mit Last, warm, mit mehreren Motoren an einem Bus. Wo der Motor während der zehn Minuten stand, weiß niemand, gelesen wurde er danach.
+
+Dabei fiel auf:
+
+- Ein erster Lauf am RS00 endete nach dem achten Aussetzer: Der Rechner sah das USB-Board 64 s lang nicht, obwohl der Stecker steckte, vermutlich ein schlechter Kontakt. Bis dahin hatte der Motor jedes Mal gehalten. Am Roboter gehört der USB-Stecker gesichert.
+- Der RS00 meldete beim ersten Einrichten „Überstrom“, ohne Freigabe und ohne sichtbaren Strom am Netzteil. Nach einer Pause ohne Strom war die Meldung weg und kam nicht wieder. Ursache offen.
+- Die Motoren meldeten 24,91 bis 24,98 V, eingestellt waren 26 V. Mit einem Multimeter verglichen ist das nicht.
+
 ## Einrichten, am RS02
 
-Am 25.12.2026 wurde derselbe RS02 mit [`tools/einrichten`](../tools/einrichten/README.md) zu J2. Nummer 2 und die Zählung von −180 bis 180° (`zero_sta` 1) sind nach Aus- und Einschalten geblieben, die Probe mit der Momentgrenze war danach wie verlangt vergessen, es galt wieder der Werkswert 17 Nm.
+Am 25.12.2026 wurde derselbe RS02 mit [`tools/einrichten`](../tools/einrichten/README.md) zu J2. Nummer 2 und die Zählung von −180 bis 180° (`zero_sta` 1) sind nach Aus- und Einschalten geblieben, die Probe mit der Momentgrenze war danach wie verlangt vergessen, es galt wieder der Werkswert 17 Nm. Der RS00 ist seit dem 31.12.2026 **J6** des rechten Arms, mit Nummer 6 und derselben Zählung.
 
 - Der erste Lauf meldete einen Fehler bei der Zählung, weil der Abtrieb zwischen Aus und Ein von Hand gedreht worden war (−43,8° vorher, −149,9° nachher). Die Wiederholung ohne Drehen bestand.
 - Der Wert 0x7016 (`loc_ref`) steht nach dem Einschalten auf dem Winkel, in dem der Motor gerade steht. Er ist also keine Einstellung; das Programm vergleicht ihn nicht mehr.

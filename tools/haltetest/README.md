@@ -2,12 +2,14 @@
 
 Der erste Test, bei dem ein echter Motor Kraft bekommt, höchstens 1 Nm. Er zeigt, ob die oberste Regel am echten Motor trägt: Fällt der Bus aus, hält jeder Motor von selbst seine Stellung ([`docs/fallsicherheit.md`](../../docs/fallsicherheit.md)).
 
-**Eine Person ist dabei und gibt frei.** Das Programm fragt danach und gibt dem Motor vorher keine Kraft. Er bekommt nie den Befehl, sich zu bewegen, nur den, dort zu bleiben, wo er steht. Dauer: etwa fünf Minuten.
+**Eine Person ist dabei und gibt frei.** Das Programm fragt danach und gibt dem Motor vorher keine Kraft. Er bekommt nie den Befehl, sich zu bewegen, nur den, dort zu bleiben, wo er steht. Dauer: etwa fünf Minuten, mit `--lang` etwa 20.
 
 | Motor | Ergebnis |
 | --- | --- |
-| RS02 | **hält ohne Bus** (25.12.2026, 70 s, danach 0,02° daneben). Kraftgrenze und Bremsen ohne Strom offen ([Messung](../../docs/motormessung.md)) |
-| RS00 | noch nicht geprüft |
+| RS02 | **hält ohne Bus** (31.12.2026, langer Test: 10 Minuten ohne Kabel, danach 0,00° daneben, Moment höchstens 1,03 Nm) |
+| RS00 | **hält ohne Bus** (31.12.2026, langer Test: 10 Minuten ohne Kabel, danach 0,11° daneben, Moment höchstens 0,94 Nm) |
+
+Alle Werte: [Messung](../../docs/motormessung.md#zehn-minuten-ohne-rechner-an-rs00-und-rs02).
 
 ## Aufbau
 
@@ -31,6 +33,22 @@ Oder als eine Datei, die alles mitbringt, gepackt mit `python3 tools/tischtest/p
 
 Das Ergebnis liegt in `~/haltetest/`.
 
+## Der lange Test
+
+```bash
+python3 tools/haltetest --lang
+```
+
+Den braucht die Stromplatine des HomeMy. Fällt der ganze Rechner aus, soll sie den Armen bis zu 10 Minuten den Strom lassen, und die Motoren müssen so lange allein halten. Eine Zeitgrenze im Motor fiele nach einer Minute nicht auf. Der Test ist eine von sechs Bedingungen, bevor die Funktion dort eingeschaltet wird. Die letzte ist ein Versuch am ganzen Roboter.
+
+Statt Schritt 4 kommen drei Prüfungen:
+
+1. **Das Programm schweigt eine Minute,** das Kabel bleibt stecken. So ist es, wenn der Treiber abstürzt. Du tust nichts.
+2. **Zehn Minuten ohne Kabel.** In der ersten und in der letzten Minute drehst du ein paar Grad, dazwischen lässt du ihn in Ruhe. Das Programm sagt jede Minute, wie lange noch. Es misst auch, wie warm er wird.
+3. **Zehn kurze Aussetzer:** Kabel ab, fünf Sekunden warten, Kabel dran. Nach jedem muss er noch in Betrieb sein und höchstens 1° neben seiner Stellung stehen. Beim letzten drehst du noch einmal.
+
+Der Rechner darf dabei nicht einschlafen: Netzteil anstecken, Deckel offen lassen. Bildschirm und Rechner hält das Programm am Mac für diese Zeit selbst wach.
+
 ## Was durchgeht
 
 Jede Nachricht läuft durch `haltsperre.py`. Vor der Freigabe gehen nur Fragen, Halt und drei Schreibbefehle mit festem Inhalt durch: Momentgrenze 1 Nm, Überwachung aus, Betriebsart 0. Danach nur Freigabe und Sollwerte, die höchstens 1° neben der Stellung bei der Freigabe liegen, ohne Drehzahl und ohne Vorgabe von Moment. Fehler löschen, Nullpunkt, Nummer und Speichern gehen nie. Alles Geschriebene ist nach Aus- und Einschalten weg.
@@ -38,6 +56,6 @@ Jede Nachricht läuft durch `haltsperre.py`. Vor der Freigabe gehen nur Fragen, 
 ## Grenzen
 
 - Die Überwachung ist aus. Stürzt das Programm ab, hält der Motor weiter: Netzteil aus.
-- Geprüft an der Attrappe (`test/`, 43 Prüfungen). Am echten RS02 lief die erste Fassung, ohne Schritt 5.
+- Geprüft an der Attrappe (`test/`, 53 Prüfungen), auch mit Python 3.9 wie auf einem Mac, und der lange Test einmal in echter Dauer. An einem echten RS02 und einem echten RS00 lief der lange Test am 31.12.2026.
 - Das Moment in Schritt 5 meldet der Motor selbst. Unabhängig nachmessen ließe es sich mit einem Hebel auf der Küchenwaage: 1 Nm sind bei 10 cm rund 1 kg.
-- Eine Minute ohne Bus ist keine Stunde. Wie warm ein Motor beim langen Halten wird, zeigt A5.
+- Zehn Minuten ohne Bus sind keine Stunde. Warm wird der Motor mit 1 Nm am Tisch nicht. Ob er auch warm und mit echter Last hält, zeigt erst der abgestützte Arm (A5).

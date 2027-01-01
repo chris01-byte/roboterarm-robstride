@@ -40,7 +40,7 @@ Der Wächter vergleicht hundertmal in der Sekunde die Sollwerte mit dem Weg. Wei
 
 - Kommt `arm/frei` 0,5 s lang nicht, gilt der Arm als nicht frei.
 - Hat der Roboter zwei Arme an einem Schalter, müssen beide frei sein. Ein hängender Arm ist es auch mit eingeschalteten Motoren.
-- Am HomeMY hört `pmu_bridge` zu (Parameter `arms_free_topics`). Was die Platine daraus macht, steht dort in `contracts/hardware/pmu-arms-hold.md`. Die Funktion bleibt ausgeschaltet, bis der [Haltetest](../tools/haltetest/README.md) an RS00 und RS02 bestanden ist.
+- Am HomeMY hört `pmu_bridge` zu (Parameter `arms_free_topics`). Was die Platine daraus macht, steht dort in `contracts/hardware/pmu-arms-hold.md`. Der [Haltetest](../tools/haltetest/README.md) ist an RS00 und RS02 bestanden (31.12.2026). Ausgeschaltet bleibt die Funktion trotzdem, bis alle sechs Bedingungen dort gezeigt sind, zuletzt am ganzen Roboter.
 
 ## Was die Meldung nicht weiß
 
