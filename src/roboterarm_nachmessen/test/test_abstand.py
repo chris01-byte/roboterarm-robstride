@@ -380,7 +380,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
         assert mit_karte.gefragt[-1 if geplant else -6] == ['luft_tisch', 'luft_karte', 'luft_ziel']
         return SimpleNamespace(ok=geplant, grasp=grasps[0][0], steps=[('Vorgriff', None), ('Anfahrt', 'gerade')])
 
-    def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen, daneben, neigung):
+    def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen, daneben, neigung, geduldig):
         assert all(b.name != 'karte' for b in scene.obstacles) and (ort, art, daneben) == ((0.4, 0.0), 'dose', 0.02)
         mit_karte.bahnen = [bahn(FREI)]
         assert fahren([0.5] * 6, mit_karte.world.scene) and len(mit_karte.gefragt[-1]) == 2
