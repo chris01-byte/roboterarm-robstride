@@ -438,9 +438,13 @@ class WaechterNode(Node):
         """Der Wächter senkt den Arm von sich aus ab. Der Treiber weiß davon nichts und meldete einen Fehler, sobald die Motoren aus sind.
         Deshalb meldet er ihn dabei genauso ab, als hätte eine Person abgeschaltet."""
         with self.einzeln:
-            if self.w.stufe in (SENKT, AUS):
-                gut, text = self.abschalten()
-                (self.get_logger().info if gut else self.get_logger().error)(text)
+            try:
+                if self.w.stufe in (SENKT, AUS):
+                    gut, text = self.abschalten()
+                    (self.get_logger().info if gut else self.get_logger().error)(text)
+            except Exception as fehler:                      # noqa: BLE001  das Absenken selbst läuft in der Halteschleife weiter
+                if rclpy.ok():                               # sonst wurde nur beendet
+                    self.get_logger().error(f'Der Treiber ließ sich beim Ablegen nicht abmelden: {fehler!r}')
 
     def fahrten_abbrechen(self):
         """Der Bahnregler hält danach die letzte gemeldete Stellung, auch wenn der Bus wieder da ist."""
