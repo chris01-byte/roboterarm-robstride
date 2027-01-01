@@ -35,12 +35,13 @@ GELENK = (0.4, 0.8)                                     # rad/s und rad/s²: 0,8
 RUTSCHEN_MM = 1.0
 VORGABE_N = 20.0
 # Fälle: Name, Reibwert, Faktor auf die Masse, Steifigkeit je Finger in N/mm. None: aus greifer.yaml
+# Die Reibwerte umfassen, was für Silikon mit Shore A 32 in Frage kommt (docs/mujoco_bericht.md, Silikonbacken): 0,12 ist
+# für die schmalen Stege an einer Dose gerechnet, 0,26 bis 0,45 sind auf Stahl gemessen, 0,6 nur bei kleinem Druck.
 FAELLE = [('Vorgabe', None, 1.0, None),
-          ('Reibwert 0,4', 0.4, 1.0, None), ('Reibwert 0,8', 0.8, 1.0, None), ('Reibwert 1,0', 1.0, 1.0, None),
+          ('Reibwert 0,12', 0.12, 1.0, None), ('Reibwert 0,4', 0.4, 1.0, None), ('Reibwert 0,6', 0.6, 1.0, None),
           ('Masse −30 %', None, 0.7, None), ('Masse +30 %', None, 1.3, None),
-          ('15 N/mm', None, 1.0, 15.0), ('60 N/mm', None, 1.0, 60.0),
-          ('ungünstig: Reibwert 0,4 und Masse +30 %', 0.4, 1.3, None),
-          ('weiches Silikon: Reibwert 1,0 und 15 N/mm', 1.0, 1.0, 15.0)]
+          ('12 N/mm', None, 1.0, 12.0), ('48 N/mm', None, 1.0, 48.0),
+          ('ungünstig: Reibwert 0,12 und Masse +30 %', 0.12, 1.3, None)]
 
 # Stromausfall: Name, Haltung in Grad, was die Hand trägt
 AUSFAELLE = [('Bereit', (0, 35, 0, 90, 90, -20), None), ('Kamera vorn', (0, 0, 0, 50, 90, 0), None),
@@ -70,11 +71,12 @@ def quellen():
 
 
 def werte_fuer(fall):
-    """greifer.yaml und mujoco.yaml mit den geänderten Annahmen eines Falls."""
-    _name, reibwert, masse, steif = fall
+    """greifer.yaml und mujoco.yaml mit den geänderten Annahmen eines Falls. Ein Reibwert gilt für alle Gegenstände."""
+    _name, mu, masse, steif = fall
     greifer, werte = copy.deepcopy(quellen()[3]), copy.deepcopy(quellen()[4])
     a = greifer['attrappe']
-    a['reibwert'] = reibwert or a['reibwert']
+    if mu:
+        a['reibwert'], a['reibwert_je_art'] = mu, {}
     a['massen_kg'] = {art: m * masse for art, m in a['massen_kg'].items()}
     if steif:
         # Die Ersatzmasse wächst mit, sonst käme Eigenfrequenz mal Zeitschritt über 0,5 und die Rechnung schwänge.
@@ -85,7 +87,8 @@ def werte_fuer(fall):
 
 def regel(greifer, art):
     """Mindestkraft je Finger nach der Regel der Attrappe, 2·µ·F ≥ m·g."""
-    return greifer['attrappe']['massen_kg'][art] * G / (2 * greifer['attrappe']['reibwert'])
+    from roboterarm_greifer.attrappe import reibwert
+    return greifer['attrappe']['massen_kg'][art] * G / (2 * reibwert(greifer, art))
 
 
 def fahre(stand, weg, tempo, laenge):

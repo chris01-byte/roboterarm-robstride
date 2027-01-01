@@ -242,7 +242,7 @@ def test_a_lost_object_is_noticed(rig):
 
 def test_a_heavy_can_slips_when_lifted_with_the_least_force(rig):
     cfg = copy.deepcopy(CFG)
-    cfg['attrappe']['massen_kg']['dose'] = 2.0               # 2 x 0,6 x Kraft < 2 kg x 9,81 N/kg
+    cfg['attrappe']['massen_kg']['dose'] = 2.0               # 2 x 0,25 x Kraft < 2 kg x 9,81 N/kg
     r = rig(cfg=cfg, placements=[('dose', 'd', 0.40, 0.0, 0.0)], pose=side_grasp(0.40, 0.0, TABLE + 0.06)).ready()
     r.gripper.open(80.0)
     st = r.gripper.grasp(force_n=2.0)
@@ -250,6 +250,15 @@ def test_a_heavy_can_slips_when_lifted_with_the_least_force(rig):
     r.grasp = side_grasp(0.40, 0.0, TABLE + 0.09)
     time.sleep(0.1)
     assert r.welt.objects['d'].state == 'gefallen'
+
+
+def test_silicone_grips_cardboard_better_than_a_smooth_can():
+    """Der Reibwert gilt je Art. Was nicht in reibwert_je_art steht, gilt als glatt, und ohne den Schlüssel gilt einer für alles."""
+    dose, schachtel, fremd = (attrappe.reibwert(CFG, art) for art in ('dose', 'schachtel', 'vase'))
+    assert 0.0 < dose == fremd < schachtel < 1.0
+    alt = copy.deepcopy(CFG)
+    del alt['attrappe']['reibwert_je_art']
+    assert attrappe.reibwert(alt, 'schachtel') == alt['attrappe']['reibwert']
 
 
 def test_an_object_can_weigh_something_else_than_its_kind(rig):

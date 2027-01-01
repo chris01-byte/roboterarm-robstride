@@ -16,7 +16,7 @@ import numpy as np
 import yaml
 
 from roboterarm_greifer import kinematik as kin
-from roboterarm_greifer.attrappe import Attrappe, Greifer
+from roboterarm_greifer.attrappe import Attrappe, Greifer, reibwert
 
 from . import modell
 from .arm import MujocoArm
@@ -110,6 +110,7 @@ class MujocoWelt(MujocoArm):
         self._finger_q = np.array([m.jnt_qposadr[m.joint(n + '_s').id] for n in modell.FINGER])
         self._finger_z = np.array([m.jnt_qposadr[m.joint(n + '_z').id] for n in modell.FINGER])
         self._padreibung = m.geom_friction[self._pads].copy()
+        self._art_von = {m.body(n).id: art for art, namen in self._namen.items() for n in namen}
         self._teile = self._armteile()
         self._umgebung = {i: m.geom(i).name[len(modell.SZENE):] for i in range(m.ngeom)
                           if m.geom(i).name.startswith(modell.SZENE)}
@@ -216,7 +217,19 @@ class MujocoWelt(MujocoArm):
                     if kraft[0] > KONTAKT_N:
                         anderer = g2 if g1 in geoms else g1
                         beruehrt[f].add(int(self.model.geom_bodyid[anderer]))
+        self._reibung_anpassen(beruehrt[0] | beruehrt[1])
         return liegt_an, beruehrt[0] & beruehrt[1]
+
+    def _reibung_anpassen(self, beruehrt):
+        """Auf Pappe greifen die Backen besser als auf glattem Metall (reibwert_je_art in greifer.yaml).
+
+        MuJoCo nimmt für den Kontakt den Reibwert der Pads, deshalb bekommen sie den des Gegenstands, den sie berühren,
+        bei mehreren den kleinsten. Ohne Berührung gilt der für alles Übrige.
+        """
+        if self._verliert is None:
+            arten = [self._art_von[k] for k in beruehrt if k in self._art_von]
+            self.model.geom_friction[self._pads, 0] = min((reibwert(self.greifer_cfg, a) for a in arten),
+                                                          default=self._padreibung[0, 0])
 
     def lenker_stellen(self):
         """Dreht die Lenker des Greifers passend zum Fingerweg. Nur für die Ansicht, ohne Einfluss auf die Physik."""

@@ -31,8 +31,13 @@ greifen:
 
 # Nur für die Attrappe: Annahmen, keine Messwerte
 attrappe:
-  steifigkeit_n_mm: 30.0     # je Finger, Pad, Gestänge und Gegenstand zusammen
-  reibwert: 0.6              # TPU auf Dose, Becher, Pappe
+  # Die Backen sind aus vollem Silikon gegossen, Shore-Härte 32, vorn mit Stegen (Angabe und CAD des Besitzers, 01.01.2027).
+  # Silikon reibt umso weniger, je stärker es gedrückt wird. Gemessen an Silikon mit Shore A 30 (Meccanica 58, 2023,
+  # doi 10.1007/s11012-023-01719-5, Tab. 2): auf Stahl 0,63 bei 12 kPa und 0,26 bei 106 kPa, auf Pappe 0,71 und 0,58 bei
+  # 59 kPa. Näherungswerte für 20 N, bis am Greifer gemessen ist (G5). Herleitung: docs/mujoco_bericht.md, Silikonbacken.
+  steifigkeit_n_mm: 24.0     # je Finger: Gestänge mit 30 N/mm (Annahme), dahinter die Backe mit 128 N/mm an einer Dose
+  reibwert: 0.25             # glattes Metall, Glas, Kunststoff. Gilt für alles, was in reibwert_je_art nicht steht
+  reibwert_je_art: {schachtel: 0.55}      # Pappe
   leerlaufstrom_a: 0.06
   start_oeffnung_m: 0.0425   # halb offen, wie im Armmodell
   massen_kg: {dose: 0.40, becher: 0.25, schachtel: 0.20}

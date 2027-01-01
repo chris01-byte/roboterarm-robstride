@@ -257,6 +257,12 @@ class Greifer:
         sv.update_present()
 
 
+def reibwert(cfg, art):
+    """Reibwert der Backen auf einem Gegenstand dieser Art, aus greifer.yaml."""
+    a = cfg['attrappe']
+    return float(a.get('reibwert_je_art', {}).get(art, a['reibwert']))
+
+
 @dataclass
 class Gegenstand:
     kind: str
@@ -285,7 +291,7 @@ class Welt:
     def __init__(self, specs, cfg, table_z):
         self.specs = specs
         self.mass = cfg['attrappe']['massen_kg']
-        self.mu = cfg['attrappe']['reibwert']
+        self.cfg = cfg
         self.table_z = table_z
         self.verschoben = 0.0, 0.0      # siehe umgebung_setzen
         self.objects = {}
@@ -372,7 +378,7 @@ class Welt:
             o.yaw = math.atan2(t[1, 0], t[0, 0])
             self.changed = True
             lifted = o.z - self.table_z > 0.002                   # auf dem Tisch trägt der Tisch mit
-            if lifted and 2 * self.mu * force < self.held_mass() * G:
+            if lifted and 2 * reibwert(self.cfg, o.kind) * force < self.held_mass() * G:
                 self._drop(o, 'gefallen')
                 greifer.contact_width = None
             return

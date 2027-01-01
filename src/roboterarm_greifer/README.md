@@ -109,7 +109,7 @@ Ein XL330 mit Steuertabelle an einem Pseudo-Terminal. Der echte Treiber öffnet 
 - USB-Kabel ziehen (`sim/greifer/usb`), dem Servo den Strom nehmen (`sim/greifer/strom`) und einzelne Antworten verschlucken.
 - Gegenstände: Steht einer zwischen den Pads, schiebt der erste Finger ihn zur Mitte. Geklemmt geht er mit dem Greifer mit. Reicht die Reibung nicht für sein Gewicht, rutscht er beim Anheben heraus. Beim Öffnen bleibt er stehen, wenn er höchstens 1 cm über dem Tisch ist, sonst fällt er.
 
-Annahmen, keine Messwerte: Steifigkeit 30 N/mm je Finger, Reibwert 0,6, Massen Dose 0,40 kg, Becher 0,25 kg, Schachtel 0,20 kg, Wirkungsgrad der Spindel 0,46.
+Annahmen, keine Messwerte: Steifigkeit 24 N/mm je Finger, Reibwert der Silikonbacken 0,25 auf glatten Dingen und 0,55 auf Pappe ([Herleitung](../../docs/mujoco_bericht.md)), Massen Dose 0,40 kg, Becher 0,25 kg, Schachtel 0,20 kg, Wirkungsgrad der Spindel 0,46.
 
 ## Prüfen
 
