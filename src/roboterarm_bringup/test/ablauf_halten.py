@@ -265,6 +265,9 @@ def lange_weg(c, dienst, was):
     c.gehalten(f'{was} wieder da')
     c.weiter(was, 3.0)                              # einmal so viel, wie die Last den Arm ohnehin durchdrückt
     c.payload.publish(Float64(data=0.0))
+    # Die Last verschwindet hier schlagartig, und J6 federt mit 1 rad/s zurück. Begönne die Fahrt genau dann, rechnete der Bahnregler mit
+    # diesem Tempo weiter und bräche ab, weil der Arm nicht nachkommt. Das geschah in einem von 60 Läufen.
+    c.wait(0.5)
     c.ok(c.fahren(HOCH, 4.0) < 1.5, 'die nächste Fahrt kommt an', fmt(c.q_true()))
 
 
