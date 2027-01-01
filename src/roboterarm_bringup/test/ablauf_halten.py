@@ -22,6 +22,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -32,6 +33,9 @@ from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import SetHardwareComponentState, SwitchController
 from lifecycle_msgs.msg import State
 from rclpy.action import ActionClient
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.node import Node
+from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
@@ -44,6 +48,39 @@ from ablauf_sim import BEREIT, HARDWARE, JOINTS, Check, arm_programs, fmt  # noq
 HOCH = [0.0, 60.0, 0.0, 60.0, 90.0, 0.0]            # die zweite Haltung, etwa 0,5 rad neben Bereit
 RUHIG = 1.0                                         # so viel darf ein Gelenk bei einem Aussetzer nachgeben, Grad
 LANGSAM = 1.0                                       # so schnell darf der Arm höchstens sinken, rad/s. Im freien Fall sind es 11
+WAHR = 1.5                                          # so weit darf joint_states danebenliegen, solange der Arm steht, Grad
+LUECKE = 0.5                                        # und so lange schweigen, s: Länger wartet HomeMY nicht
+
+
+class Mitleser(Node):
+    """Was joint_states sagt, und wie der Arm wirklich steht. In einem eigenen Faden, denn der Ablauf wartet manchmal selbst."""
+
+    def __init__(self):
+        super().__init__('ablauf_mitleser')
+        self.wahr, self.steht_seit = None, None     # die wahre Stellung, und seit wann sie sich nicht ändert
+        self.ab_jetzt()
+        self.create_subscription(JointState, 'sim/joint_states', self.on_wahr, 20)
+        self.create_subscription(JointState, 'joint_states', self.on_winkel, 50)
+        dreher = SingleThreadedExecutor()
+        dreher.add_node(self)
+        threading.Thread(target=dreher.spin, daemon=True).start()
+
+    def ab_jetzt(self):
+        self.daneben, self.luecke, self.zuletzt = 0.0, 0.0, time.monotonic()
+
+    def on_wahr(self, msg):
+        q = dict(zip(msg.name, msg.position))
+        if self.wahr is None or max(abs(q[n] - self.wahr[n]) for n in JOINTS) > math.radians(0.5):
+            self.wahr, self.steht_seit = q, time.monotonic()
+
+    def on_winkel(self, msg):
+        """Vergleicht nur, solange der Arm steht: Bewegt er sich, ist die wahre Stellung hier schon ein paar Hundertstel alt."""
+        now = time.monotonic()
+        self.luecke, self.zuletzt = max(self.luecke, now - self.zuletzt), now
+        if self.wahr is not None and now - self.steht_seit > 0.3:
+            q = dict(zip(msg.name, msg.position))
+            falsch = max(abs(q[n] - self.wahr[n]) for n in JOINTS) if all(math.isfinite(q[n]) for n in JOINTS) else math.inf
+            self.daneben = max(self.daneben, math.degrees(falsch))
 
 
 class Halten(Check):
@@ -57,6 +94,14 @@ class Halten(Check):
         self.spannung = self.create_publisher(Float64, 'sim/spannung', 1)
         self.kabel = self.create_publisher(String, 'sim/kabelbruch', 1)
         self.auftraege = ActionClient(self, FollowJointTrajectory, 'arm_controller/follow_joint_trajectory')
+        self.stellung = Mitleser()
+        self.stellung_ab_jetzt = self.stellung.ab_jetzt
+
+    def stellung_stimmt(self, darf_schweigen):
+        m = self.stellung
+        luecke = max(m.luecke, time.monotonic() - m.zuletzt)
+        self.ok(m.daneben < WAHR and (darf_schweigen or luecke < LUECKE), 'joint_states sagt, wo der Arm wirklich steht' +
+                (', oder schweigt' if darf_schweigen else ''), f'höchstens {m.daneben:.1f} Grad daneben, längste Lücke {luecke:.2f} s')
 
     def on_zustand(self, msg):
         if self.messen:
@@ -388,8 +433,8 @@ def treiber_tot(c):
     c.warten(3.0)
     c.gehalten('Treiber abgestürzt')
     c.steuerung = subprocess.Popen(befehl, env=umgebung, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for lader in (['joint_state_broadcaster'], ['arm_controller', '--inactive']):
-        subprocess.run(['ros2', 'run', 'controller_manager', 'spawner', *lader], env=umgebung, timeout=60,
+    for lader in ('joint_state_broadcaster', 'arm_controller'):
+        subprocess.run(['ros2', 'run', 'controller_manager', 'spawner', lader, '--inactive'], env=umgebung, timeout=60,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     c.warten(1.0)
     c.gehalten('Steuerung neu gestartet')
@@ -486,6 +531,7 @@ def akku(c):
     c.ok(bool(gewarnt) and gewarnt > 33.5, 'zuerst warnt er nur', f'bei {gewarnt or 0:.1f} V')
     c.ok(bool(sinkt) and 31.0 < sinkt < 33.0, 'dann senkt er den Arm ab', f'ab {sinkt or 0:.1f} V')
     c.ok(bool(unten) and unten > 28.0, 'und ist unten, bevor der Akku bei 27,5 V trennt', f'bei {unten or 0:.1f} V')
+    c.stellung_stimmt(False)
     c.dienst('sim/strom', False)
     c.warten(2.0)
     c.abgesenkt('Akku leer')
@@ -534,6 +580,7 @@ def strom(c):
     c.dienst('sim/strom', True)
     c.ok(c.bis('aus', 15.0), 'der Wächter merkt es', c.stufe())
     c.ok(c.modes() == [0] * 6, 'und niemand gibt von selbst frei', str(c.modes()))
+    c.stellung_ab_jetzt()                           # bis zu 5 s lang wiederholte der Treiber die Stellung vor dem Sturz
     c.anfang()
     antwort = c.dienst('arm/freigeben', True)
     c.ok(antwort.success and c.regler(True) and c.bis('geregelt'), 'eine Person gibt neu frei', antwort.message)
@@ -547,6 +594,7 @@ URSACHEN = [bus, bus_fahrt, bus_kurze_fahrt, bus_lang, kabelbruch, *MIT_BOARD, r
             waechter_haengt, waechter_tot, abschalten, hitze, akku, motor, strom, treiber_tot,
             grenze]                                 # danach steht J1 so, dass sich nichts mehr freigeben lässt
 EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
+SCHWEIGT = [bus, bus_fahrt, bus_kurze_fahrt, bus_lang, kabelbruch, *MIT_BOARD, akku, strom]     # hier hört niemand die Motoren
 
 
 def main():
@@ -567,7 +615,7 @@ def main():
     ende = time.time() + 40
     while time.time() < ende:
         try:
-            if c.truth and c.zustand and c.waechter and c.controller_state('joint_state_broadcaster') == 'active' and \
+            if c.truth and c.zustand and c.waechter and c.controller_state('joint_state_broadcaster') == 'inactive' and \
                     c.controller_state('arm_controller') == 'inactive':
                 break
         except (RuntimeError, StopIteration):
@@ -579,10 +627,12 @@ def main():
     for ursache in wahl:
         print(f"{ursache.__name__}: {ursache.__doc__.splitlines()[0]}", flush=True)
         zerstoert = (c.zustand.get('usb_board') or {}).get('zerstoert', 0)
+        c.stellung_ab_jetzt()
         try:
             ursache(c)
         except (RuntimeError, IndexError, StopIteration, KeyError) as fehler:
             c.ok(False, f'{ursache.__name__} abgebrochen', repr(fehler))
+        c.stellung_stimmt(ursache in SCHWEIGT)
         if c.bruecke:                               # nur ein Hinweis: Ein ausgelasteter Rechner bremst hier auch das Board
             c.wait(0.6)
             zerstoert = c.zustand['usb_board']['zerstoert'] - zerstoert

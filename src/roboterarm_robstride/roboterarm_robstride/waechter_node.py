@@ -75,12 +75,15 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, Float32, String
 from std_srvs.srv import SetBool
 
 from . import akku, joints, netz, protocol as p
 from .can_topics import from_msg, to_msg
+from .stellung import Stellung
 from .waechter import (ANHALTEN, AUS, EINE_PERSON, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter,
                        momentgrenzen_rahmen, ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
 
@@ -95,6 +98,12 @@ ABSENKEN_MAX = 40.0     # so lange wartet arm/freigeben mit false auf den Arm, s
 STUMM = 0.5             # antwortet ein Motor im Betrieb so lange nicht, brechen die Fahrten ab, s
 SPANNUNG_ALLE = 0.5     # so oft fragt er einen Motor nach seiner Spannung, s
 SPANNUNG_FRIST = 0.1    # und so lange wartet er auf die Antwort, s. Sonst kommt sie nach wenigen ms
+WINKEL_ALLE = 0.05      # s: Ist ein Winkel älter, fragt er neu, sobald er selbst die Stellung melden muss
+WINKEL_FRIST = 0.03     # und so lange wartet er auf die Antworten, s. Spätere zählen beim nächsten Mal
+PRUEFEN_ALLE = 0.25     # s: So oft sieht er nach, ob die Winkel stimmen, bis sie es tun
+SCHWEIGEN = 1.0         # s: Schweigen alle Motoren so lange, haben sie wohl keinen Strom
+SELTEN = 2.0            # s: Dann fragt er nur noch so oft, und nur nach der Spannung
+ABSENDER = 'arm_waechter'                       # steht in frame_id, daran erkennt er seine eigenen Gelenkwinkel
 TREIBER = 'robstride_driver/'
 
 
@@ -181,24 +190,47 @@ class Lauscher(Node):
         self.declare_parameter('vom_bus', 'from_can_bus')
         self.gelenke = {j.can_id: j for j in gelenke}
         self.abo = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, lambda _: None, 2 * len(gelenke))
+        knapp = QoSProfile(depth=3, reliability=ReliabilityPolicy.BEST_EFFORT)
+        self.winkel_abo = self.create_subscription(JointState, 'joint_states', lambda _: None, knapp)
+        self.uhr_abo = self.create_subscription(Clock, '/clock', lambda _: None, knapp)
         self.zuletzt = dict.fromkeys(self.gelenke, time.monotonic())
         self.gesehen = {}                                    # {Motor: (Zeit, Rückmeldung)}
-        self.spannung = {}                                   # {Motor: V}, seit der letzten Frage
+        self.werte = {}                                      # {(Motor, Parameter): (Zeit, Wert)}: Antworten auf Fragen
+        self.antwort_seit = time.monotonic()                 # wann zuletzt irgendein Motor etwas sagte
+        self.simzeit = None                                  # was /clock zuletzt zeigte. Am Roboter kommt dort nichts
+
+    @staticmethod
+    def nehmen(abo):
+        """Alles, was seit dem letzten Blick kam, höchstens so viel, wie hineinpasst."""
+        with abo.handle:
+            while (neu := abo.handle.take_message(abo.msg_type, abo.raw)) is not None:
+                yield neu[0]
 
     def abholen(self):
         now = time.monotonic()
-        with self.abo.handle:
-            while (neu := self.abo.handle.take_message(self.abo.msg_type, self.abo.raw)) is not None:
-                frame = from_msg(neu[0])
-                j = self.gelenke.get(frame.area & 0xFF) if frame is not None else None
-                if j is None:
-                    continue
-                fb = p.decode_feedback(frame, j.profile) if frame.type == p.TYPE_FEEDBACK else None
-                if fb:
-                    self.zuletzt[j.can_id] = now
-                    self.gesehen[j.can_id] = now, fb
-                elif (antwort := p.decode_param_reply(frame)) and antwort[2] == p.PARAM_VBUS:
-                    self.spannung[j.can_id] = antwort[3]
+        for msg in self.nehmen(self.abo):
+            frame = from_msg(msg)
+            j = self.gelenke.get(frame.area & 0xFF) if frame is not None else None
+            if j is None:
+                continue
+            fb = p.decode_feedback(frame, j.profile) if frame.type == p.TYPE_FEEDBACK else None
+            if fb:
+                self.zuletzt[j.can_id] = self.antwort_seit = now
+                self.gesehen[j.can_id] = now, fb
+            elif antwort := p.decode_param_reply(frame):
+                self.werte[j.can_id, antwort[2]] = now, antwort[3]
+                self.antwort_seit = now
+
+    def treiber_meldet(self, namen):
+        """(etwas, zahlen): Kamen seit dem letzten Blick Gelenkwinkel vom Treiber, und waren es Zahlen?"""
+        fremde = [m for m in self.nehmen(self.winkel_abo) if m.header.frame_id != ABSENDER and set(namen) <= set(m.name)]
+        return bool(fremde), bool(fremde) and all(math.isfinite(q) for q in fremde[-1].position)
+
+    def jetzt(self):
+        """Die Zeit für eine Meldung: die der Simulation, wenn eine läuft, sonst die des Rechners."""
+        for msg in self.nehmen(self.uhr_abo):
+            self.simzeit = msg.clock
+        return self.simzeit or self.get_clock().now().to_msg()
 
     def schweigt(self):
         """Motoren, von denen seit STUMM Sekunden nichts kam. Was die anderen meldeten, steht danach in gesehen."""
@@ -206,15 +238,14 @@ class Lauscher(Node):
         now = time.monotonic()
         return [m for m in sorted(self.zuletzt) if now - self.zuletzt[m] > STUMM]
 
-    def warte_auf_spannung(self, motor, frist):
-        """{Motor: V}: was der eben gefragte Motor meldet, und was seit der letzten Frage verspätet kam. Es passen nur die letzten Rahmen
-        hinein, deshalb sieht er öfter nach."""
+    def warte_auf(self, motoren, index, frist):
+        """{Motor: (Zeit, Wert)}: was die eben gefragten Motoren antworten, und was seit der letzten Frage verspätet kam. Es passen nur die
+        letzten Rahmen hinein, deshalb sieht er öfter nach."""
         ende = time.monotonic() + frist
-        while motor not in self.spannung and time.monotonic() < ende:
+        while any((m, index) not in self.werte for m in motoren) and time.monotonic() < ende:
             time.sleep(0.004)
             self.abholen()
-        neu, self.spannung = self.spannung, {}
-        return neu
+        return {m: self.werte.pop((m, i)) for m, i in list(self.werte) if i == index}
 
 
 class WaechterNode(Node):
@@ -235,6 +266,8 @@ class WaechterNode(Node):
         self.w, self.lock, self.weg, self.cfg, self.changed = w, lock, weg, cfg, weg.changed
         w.akku = akku.Akku(*schwellen)
         self.akku_gemeldet, self.naechste_frage, self.fragt = None, 0.0, 0
+        self.stellung = Stellung(cfg.joints, winkel_einwand, ohne_strom)
+        self.ohne_stellung, self.naechste_pruefung, self.melder_gefragt = None, 0.0, 0.0
         self.regler_seit = None
         self.frage = None
         self.hoert = False                                   # der Wächter selbst braucht gerade die Rückmeldungen
@@ -246,6 +279,7 @@ class WaechterNode(Node):
         self.nicht_frei = 'der Wächter startet gerade'
         self.frei = self.create_publisher(Bool, 'arm/frei', 10)
         self.spannung = self.create_publisher(Float32, 'arm/spannung', 10)
+        self.winkel = self.create_publisher(JointState, 'joint_states', 10)
         self.create_subscription(String, 'arm/freier_weg', self.on_weg, latched,
                                  callback_group=MutuallyExclusiveCallbackGroup())
         self.bus = self.create_publisher(CanFrame, self.get_parameter('zum_bus').value, 50)
@@ -295,10 +329,13 @@ class WaechterNode(Node):
         if hoeren != self.hoert:
             self.hoert = hoeren
             self.weg.hoeren(hoeren)
+        self.stellung_melden()
         if jetzt != self.gemeldet:
             self.gemeldet = jetzt
             self.changed.set()
             self.sagen(*jetzt)
+            if jetzt[0] == SENKT and jetzt[1] != EINE_PERSON:
+                threading.Thread(target=self.selbst_ablegen, daemon=True).start()
         if voll != self.akku_gemeldet:
             self.akku_gemeldet = voll
             self.changed.set()
@@ -315,13 +352,87 @@ class WaechterNode(Node):
         now = time.monotonic()
         if now < self.naechste_frage or self.w.fenster_offen:
             return
-        self.naechste_frage, self.fragt = now + SPANNUNG_ALLE, (self.fragt + 1) % len(self.cfg.joints)
-        motor = self.cfg.joints[self.fragt].can_id
-        self.sende([p.make_read_param(motor, self.cfg.host_id, p.PARAM_VBUS)])
-        neu = self.lauscher.warte_auf_spannung(motor, SPANNUNG_FRIST)
+        selten = now - self.lauscher.antwort_seit > 10.0 * SCHWEIGEN
+        self.naechste_frage, self.fragt = now + (SELTEN if selten else SPANNUNG_ALLE), (self.fragt + 1) % len(self.cfg.joints)
+        neu = self.frage_motoren([self.cfg.joints[self.fragt].can_id], p.PARAM_VBUS, SPANNUNG_FRIST)
         with self.lock:
-            for m, volt in neu.items():
+            for m, (_, volt) in neu.items():
                 self.w.akku.messung(m, volt)
+
+    def frage_motoren(self, motoren, index, frist):
+        """Den Parameter index lesen, ohne lange zu warten: {Motor: (Zeit, Wert)}, auch was noch von der letzten Frage kam."""
+        self.sende([p.make_read_param(m, self.cfg.host_id, index) for m in motoren])
+        return self.lauscher.warte_auf(motoren, index, frist)
+
+    # ---- Stellung --------------------------------------------------------------------------------
+
+    def stellung_melden(self):
+        """Zehnmal in der Sekunde: Sagt der Treiber gerade nicht, wo der Arm steht, sagt es der Wächter (stellung.py)."""
+        etwas, zahlen = self.lauscher.treiber_meldet([j.name for j in self.cfg.joints])
+        with self.lock:
+            stufe, lage = self.w.stufe, dict(self.w.lage)
+        for m, (zeit, fb) in (*self.lauscher.gesehen.items(), *lage.items()):
+            self.stellung.messung(m, self.cfg.by_can_id(m).joint_position(fb.position), zeit)
+        aus = stufe in (AUS, UNKLAR)
+        if etwas and (aus or not zahlen):
+            self.melder_pruefen()                            # er meldet nur mit aktiver Hardware, was ist
+        if zahlen and not aus:
+            self.setze_ohne_stellung(None)
+            return
+        self.stellung_lesen()
+        jetzt = self.stellung.jetzt()
+        if jetzt is not None:
+            msg = JointState(name=[j.name for j in self.cfg.joints], position=[float(q) for q in jetzt[1]])
+            msg.header.stamp, msg.header.frame_id = self.lauscher.jetzt(), ABSENDER
+            self.winkel.publish(msg)
+        self.setze_ohne_stellung(self.stellung.schweigt())
+
+    def stellung_lesen(self):
+        """Die Motoren nach dem fragen, was noch fehlt. Schweigen alle, wartet er, bis einer wieder auf die Frage nach der Spannung
+        antwortet: Ohne Strom bestätigt niemand auf dem Bus, und jeder Rahmen bliebe im Adapter hängen."""
+        now = time.monotonic()
+        if now - self.lauscher.antwort_seit > SCHWEIGEN:
+            return
+        if fehlen := self.stellung.fehlen(WINKEL_ALLE):
+            for m, (zeit, q) in self.frage_motoren(fehlen, p.PARAM_MECH_POS, WINKEL_FRIST).items():
+                self.stellung.messung(m, self.cfg.by_can_id(m).joint_position(q), zeit)
+        if not self.stellung.glaubwuerdig and not self.stellung.fehlen() and now >= self.naechste_pruefung:
+            self.naechste_pruefung = now + PRUEFEN_ALLE
+            alle = [j.can_id for j in self.cfg.joints]
+            grenzen = {m: v for m, (_, v) in self.frage_motoren(alle, p.PARAM_LIMIT_TORQUE, WINKEL_FRIST).items()}
+            if len(grenzen) == len(alle):
+                self.stellung.pruefen(grenzen)
+
+    def setze_ohne_stellung(self, warum):
+        if (warum is None) != (self.ohne_stellung is None):
+            self.changed.set()
+        self.ohne_stellung = warum
+
+    def melder_pruefen(self):
+        """Meldet der Treiber, obwohl seine Hardware nicht aktiv ist? Dann ist es eine alte Stellung oder gar keine Zahl, und sein Melder
+        geht aus. Die nächste Freigabe schaltet ihn wieder ein."""
+        if time.monotonic() < self.melder_gefragt or self.einzeln.locked():
+            return
+        self.melder_gefragt = time.monotonic() + 1.0
+        if not self.cm_list.service_is_ready():
+            return
+
+        def antwort(future):
+            result, name = future.result(), self.get_parameter('hardware').value
+            zustand = next((c.state.label for c in result.component if c.name == name), None) if result else None
+            if zustand not in (None, 'active') and not self.einzeln.locked():
+                self.cm_switch.call_async(SwitchController.Request(
+                    deactivate_controllers=[self.get_parameter('melder').value],
+                    strictness=SwitchController.Request.BEST_EFFORT, timeout=Duration(sec=2)))
+        self.cm_list.call_async(ListHardwareComponents.Request()).add_done_callback(antwort)
+
+    def selbst_ablegen(self):
+        """Der Wächter senkt den Arm von sich aus ab. Der Treiber weiß davon nichts und meldete einen Fehler, sobald die Motoren aus sind.
+        Deshalb meldet er ihn dabei genauso ab, als hätte eine Person abgeschaltet."""
+        with self.einzeln:
+            if self.w.stufe in (SENKT, AUS):
+                gut, text = self.abschalten()
+                (self.get_logger().info if gut else self.get_logger().error)(text)
 
     def fahrten_abbrechen(self):
         """Der Bahnregler hält danach die letzte gemeldete Stellung, auch wenn der Bus wieder da ist."""
@@ -430,7 +541,7 @@ class WaechterNode(Node):
     def publish(self):
         with self.lock:
             z = self.w.zustand()
-        z['nicht_frei'] = self.nicht_frei
+        z['nicht_frei'], z['ohne_stellung'] = self.nicht_frei, self.ohne_stellung
         z['alter_ms'] = round(max(self.weg.alter_ms, self.weg.alter_zuletzt), 2)   # Alter der Rahmen beim Wächter
         self.status.publish(String(data=json.dumps(z)))
         if z['spannung_v'] is not None:
@@ -669,7 +780,7 @@ class WaechterNode(Node):
             self.w.halten('Eine Person gibt neu frei.')
             haelt = self.w.stufe == HAELT
         bleibt = 'der Arm hält weiter' if haelt else 'die Motoren bleiben aus'
-        if not self.schalte(aus=[self.get_parameter('regler').value]):
+        if not self.schalte(aus=[self.get_parameter('regler').value, self.get_parameter('melder').value]):
             return False, f'Bahnregler ließ sich nicht abschalten, {bleibt}'
         if haelt and self.hardware_zustand() == 'active' and not self.setze_hardware(False, 5.0):
             return False, f'Die Hardware ließ sich nicht neu starten, {bleibt}'
@@ -704,6 +815,7 @@ class WaechterNode(Node):
             return False, ('Die Gelenkwinkel werden nicht gemeldet, der joint_state_broadcaster startet nicht. ' +
                            ('Die Hardware ist wieder aus' if aus else 'Die Hardware ließ sich nicht abschalten') +
                            (', der Arm hält weiter.' if haelt else '.'))
+        self.stellung.freigegeben()
         return True, 'Hardware freigegeben' + (
             ', der Arm hält weiter. Mit dem Bahnregler geht es ab hier weiter.' if haelt else '')
 
@@ -714,8 +826,8 @@ class WaechterNode(Node):
             with self.lock:
                 self.w.senken(EINE_PERSON)
         treiber = self.cm.wait_for_service(timeout_sec=2.0)  # ohne ihn geht es auch
-        if treiber:
-            self.schalte(aus=[self.get_parameter('regler').value])
+        if treiber:                                          # der Melder zuerst: Danach wiederholte er nur die alte Stellung
+            self.schalte(aus=[self.get_parameter('regler').value, self.get_parameter('melder').value])
             self.setze_hardware(False, 5.0)
         ende = time.monotonic() + ABSENKEN_MAX
         while self.w.stufe == SENKT and not self.w.liegt_auf and time.monotonic() < ende:

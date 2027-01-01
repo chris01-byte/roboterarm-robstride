@@ -34,7 +34,8 @@ def generate_launch_description():
     model = PathJoinSubstitution([bringup, 'urdf', 'roboterarm_control.urdf.xacro'])
     description = {'robot_description': ParameterValue(Command(['xacro ', model]), value_type=str)}
     controllers = PathJoinSubstitution([bringup, 'config', 'controllers.yaml'])
-    broadcaster = Node(package='controller_manager', executable='spawner', arguments=['joint_state_broadcaster'])
+    # Der Wächter schaltet ihn mit der Hardware ein und aus. Ohne aktive Hardware meldete er nur alte Winkel oder keine Zahl
+    broadcaster = Node(package='controller_manager', executable='spawner', arguments=['joint_state_broadcaster', '--inactive'])
     # nacheinander laden, zwei Lader zugleich stören sich
     arm_controller = RegisterEventHandler(OnProcessExit(target_action=broadcaster, on_exit=[
         Node(package='controller_manager', executable='spawner', arguments=['arm_controller', '--inactive'])]))

@@ -1,10 +1,9 @@
 """Prüft, ab wann der Akku als leer gilt, und dass der Wächter den Arm vorher ablegt (akku.py)."""
-import threading
-import time
 from types import SimpleNamespace
 
 import pytest
 
+from conftest import warte
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
 from roboterarm_robstride.akku import GUT, LEER, NIEDRIG, UNBEKANNT, Akku
@@ -187,62 +186,11 @@ def test_a_reading_that_expires_while_it_calculates_does_no_harm(volt):
     assert len(gesehen) == 2 and all((a is None) == (v is None) for a, v in gesehen), gesehen
 
 
-@pytest.fixture
-def knoten(request):
-    """Der Knoten des Wächters, dazu ein Bus, an dem sechs Motoren nur antworten. Gibt (Knoten, Welt) zurück."""
-    rclpy = pytest.importorskip('rclpy')
-    from can_msgs.msg import Frame as CanFrame
-    from rclpy.executors import SingleThreadedExecutor
-    from std_msgs.msg import Float32
-    from roboterarm_robstride import waechter_node as wn
-    from roboterarm_robstride.can_topics import from_msg, to_msg
-    rclpy.init(args=['--ros-args', '-p', 'heimnetz_erlaubt:=true', *request.param])
-    weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
-    dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
-    bus = rclpy.create_node('bus')
-    welt = SimpleNamespace(volt=36.0, gefragt=[], andere=[], gemeldet=[], antwortet=True, verzug=0.0)
-    zurueck = bus.create_publisher(CanFrame, 'from_can_bus', 50)
-
-    def rahmen(msg):
-        f = from_msg(msg)
-        if f.type != p.TYPE_READ_PARAM or int.from_bytes(f.data[:2], 'little') != p.PARAM_VBUS:
-            welt.andere.append(f)
-            return
-        welt.gefragt.append((time.monotonic(), f.destination, f.area & 0xFF))
-        if welt.antwortet:
-            time.sleep(welt.verzug)
-            zurueck.publish(to_msg(p.make_param_reply(f.destination, f.area & 0xFF, p.PARAM_VBUS, welt.volt), msg.header.stamp))
-    bus.create_subscription(CanFrame, 'to_can_bus', rahmen, 50)
-    bus.create_subscription(Float32, 'arm/spannung', lambda m: welt.gemeldet.append(m.data), 10)
-    faeden = []
-    for n in (bus, dienst, weg):
-        ex = SingleThreadedExecutor()
-        ex.add_node(n)
-        faeden.append((ex, threading.Thread(target=ex.spin, daemon=True)))
-        faeden[-1][1].start()
-    try:
-        yield dienst, welt
-    finally:
-        for ex, faden in faeden:
-            ex.shutdown()
-            faden.join(2.0)
-        for n in (dienst, weg, bus):
-            n.destroy_node()
-        rclpy.shutdown()
-
-
-def warte(bedingung, frist=12.0):
-    ende = time.monotonic() + frist
-    while not bedingung() and time.monotonic() < ende:
-        time.sleep(0.05)
-    return bedingung()
-
-
 @pytest.mark.parametrize('knoten', [AKKU], indirect=True)
 def test_the_guard_asks_one_motor_after_the_other_and_reports_the_voltage(knoten):
     dienst, welt = knoten
     assert warte(lambda: welt.gemeldet) and welt.gemeldet[-1] == pytest.approx(36.0)
-    assert dienst.w.zustand()['akku'] == GUT and not welt.andere, 'im Ruhezustand schickt er den Motoren nichts außer der Frage'
+    assert dienst.w.zustand()['akku'] == GUT and not welt.andere, 'im Ruhezustand fragt er die Motoren nur'
     assert warte(lambda: len(welt.gefragt) >= 8)
     zeiten, motoren, absender = zip(*welt.gefragt[:8])
     assert sorted(motoren[:6]) == MOTOREN and set(absender) == {HOST}, 'mit der Nummer des Treibers, sonst antwortet ihm niemand mehr'

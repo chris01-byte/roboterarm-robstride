@@ -321,7 +321,7 @@ def main():
         c.wait(0.2)
     while time.time() < end:
         try:
-            if c.controller_state('joint_state_broadcaster') == 'active' and c.controller_state('arm_controller') == 'inactive':
+            if c.controller_state('joint_state_broadcaster') == 'inactive' and c.controller_state('arm_controller') == 'inactive':
                 break
         except (RuntimeError, StopIteration):
             pass
