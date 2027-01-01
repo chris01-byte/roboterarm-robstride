@@ -77,7 +77,7 @@ class Karte:
         self.bilder = 0
         self.platte = np.zeros(self.form[:2], bool)                 # Säulen, in denen die Platte zu sehen war und nichts darauf steht
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
-        self.boden = tisch.center[2] - tisch.size[2] / 2            # m, Höhe des Bodens, auf dem der Roboter steht
+        self.boden = scene.floor_z                                  # m, Höhe des Bodens, auf dem der Roboter steht
         self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
         self._raster = {}                                           # siehe distance
         self.vor = 0.0                                              # m, so weit ragt Gesperrtes nach vorn aus ihr heraus, siehe dicker
