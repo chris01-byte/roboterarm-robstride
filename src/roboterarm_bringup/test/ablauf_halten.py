@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import rclpy
@@ -58,6 +59,7 @@ class Mitleser(Node):
     def __init__(self):
         super().__init__('ablauf_mitleser')
         self.wahr, self.steht_seit = None, None     # die wahre Stellung, und seit wann sie sich nicht ändert
+        self.offen = deque()                        # (Zeit, rad daneben), was noch nicht zählt
         self.ab_jetzt()
         self.create_subscription(JointState, 'sim/joint_states', self.on_wahr, 20)
         self.create_subscription(JointState, 'joint_states', self.on_winkel, 50)
@@ -67,20 +69,24 @@ class Mitleser(Node):
 
     def ab_jetzt(self):
         self.daneben, self.luecke, self.zuletzt = 0.0, 0.0, time.monotonic()
+        self.offen.clear()
 
     def on_wahr(self, msg):
-        q = dict(zip(msg.name, msg.position))
+        q, now = dict(zip(msg.name, msg.position)), time.monotonic()
         if self.wahr is None or max(abs(q[n] - self.wahr[n]) for n in JOINTS) > math.radians(0.5):
-            self.wahr, self.steht_seit = q, time.monotonic()
+            self.wahr, self.steht_seit = q, now
+            self.offen.clear()
+        while self.offen and self.offen[0][0] < now - 0.15:
+            self.daneben = max(self.daneben, math.degrees(self.offen.popleft()[1]))
 
     def on_winkel(self, msg):
-        """Vergleicht nur, solange der Arm steht: Bewegt er sich, ist die wahre Stellung hier schon ein paar Hundertstel alt."""
+        """Es zählt nur, solange der Arm davor und danach steht: Bewegt er sich, ist die wahre Stellung hier schon etwas alt."""
         now = time.monotonic()
         self.luecke, self.zuletzt = max(self.luecke, now - self.zuletzt), now
         if self.wahr is not None and now - self.steht_seit > 0.3:
             q = dict(zip(msg.name, msg.position))
             falsch = max(abs(q[n] - self.wahr[n]) for n in JOINTS) if all(math.isfinite(q[n]) for n in JOINTS) else math.inf
-            self.daneben = max(self.daneben, math.degrees(falsch))
+            self.offen.append((now, falsch))
 
 
 class Halten(Check):
