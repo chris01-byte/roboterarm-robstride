@@ -73,7 +73,7 @@ class Karte:
         self.zustand = np.zeros(self.form, np.uint8)
         self.zustand[KANTE:, :, :OBEN] = FREI                       # in der Platte: Darum kümmert sich der Tisch in der Szene
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
-        self.mitte = np.zeros(self.form, bool)                      # durch die Mitte dieser Zellen ging schon ein Blick ins Freie
+        self.mitte = np.full(self.form, np.inf, np.float32)         # aus welcher Entfernung ein Blick durch ihre Mitte ins Freie ging
         self.bilder = 0
         self.platte = np.zeros(self.form[:2], bool)                 # Säulen, in denen die Platte zu sehen war und nichts darauf steht
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
@@ -140,13 +140,19 @@ class Karte:
         gesehen = neu != UNBEKANNT
         besser = gesehen & ((self.zustand == UNBEKANNT) | naeher)
         dazu = gesehen & ~besser & (neu == BELEGT)                  # im Zweifel belegt
+        # Nur nicht, wo ein viel näherer Blick hindurchging und gleich daneben etwas Bekanntes steht: Dessen Oberfläche legt das Rauschen
+        # aus der Ferne bis DANEBEN davor. Sonst versperrt eine Tasse, die er aus der Nähe sah, nach dem nächsten Blick den Griff nach ihr.
+        schaerfer = self.abstand < SCHARF * entfernung
+        dazu &= ~(schaerfer & (self.zustand == FREI)
+                  & ndimage.binary_dilation(schaerfer & (self.zustand == BELEGT), np.ones((3, 3, 3)), iterations=DANEBEN))
         self.zustand[besser | dazu] = neu[besser | dazu]
         self.abstand[besser] = entfernung[besser]
         # Ging der Blick schon einmal durch die Mitte der Zelle ins Freie, und steht gleich daneben etwas Bekanntes, dann ließ nur
         # dessen verwischter Rand sie offen. Kein Blick könnte das ändern: Neben jedem Ding blieben ein paar Zellen für immer gesperrt.
-        self.mitte = self.mitte | mitte & ~treffer
+        self.mitte = np.where(mitte & ~treffer, np.minimum(self.mitte, entfernung), self.mitte)
         neben = ndimage.binary_dilation(self.zustand == BELEGT, np.ones((3, 3, 3)), iterations=DANEBEN)
-        self.zustand[(self.zustand == UNBEKANNT) & self.mitte & neben] = FREI
+        durch = (self.zustand == UNBEKANNT) & np.isfinite(self.mitte) & neben
+        self.zustand[durch], self.abstand[durch] = FREI, self.mitte[durch]
         self.zustand[KANTE:, :, :OBEN] = FREI
         self.bilder += 1
         self._inseln()
