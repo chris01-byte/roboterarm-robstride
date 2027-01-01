@@ -54,6 +54,7 @@ class Halten(Check):
         self.create_subscription(String, 'sim/zustand', self.on_zustand, 10)
         self.fehler = self.create_publisher(String, 'sim/motorfehler', 1)
         self.temperatur = self.create_publisher(Float64, 'sim/temperatur', 1)
+        self.spannung = self.create_publisher(Float64, 'sim/spannung', 1)
         self.kabel = self.create_publisher(String, 'sim/kabelbruch', 1)
         self.auftraege = ActionClient(self, FollowJointTrajectory, 'arm_controller/follow_joint_trajectory')
 
@@ -454,6 +455,49 @@ def hitze(c):
     c.abgesenkt('Zu warm')
 
 
+def akku(c):
+    """Der Akku wird leer und trennt am Ende alles. Bis dahin hat sich der Arm abgelegt. Ein kurzer Einbruch stört ihn nicht."""
+    def volt(wert):
+        c.spannung.publish(Float64(data=wert))
+    volt(36.0)
+    c.heben(last=0.4)
+    c.warten(11.0)
+    c.ok(c.waechter.get('akku') == 'gut' and abs(c.waechter.get('spannung_v') - 36.0) < 0.1, 'er liest die Spannung im Betrieb mit',
+         f"{c.waechter.get('spannung_v')} V, {c.waechter.get('akku')}")
+    c.anfang()
+    volt(30.0)
+    c.warten(3.0)
+    volt(36.0)
+    c.warten(8.0)
+    c.gehalten('3 s lang nur 30 V, wie beim Anfahren der Räder')
+    c.ok(c.stufe() == 'geregelt' and c.waechter.get('akku') == 'gut', 'das ist kein leerer Akku', c.stufe())
+    jetzt, gewarnt, sinkt, unten = 36.0, None, None, None
+    while jetzt > 27.5:                             # 12 V in der Minute, viel schneller, als ihn der Roboter leeren kann
+        c.warten(0.5)
+        jetzt -= 0.1
+        volt(jetzt)
+        w = c.waechter or {}
+        gewarnt = gewarnt or (w.get('akku') == 'niedrig' and w.get('zustand') == 'geregelt' and jetzt)
+        sinkt = sinkt or (w.get('zustand') == 'senkt' and jetzt)
+        unten = unten or (w.get('zustand') == 'aus' and jetzt)
+    c.ok(bool(gewarnt) and gewarnt > 33.5, 'zuerst warnt er nur', f'bei {gewarnt or 0:.1f} V')
+    c.ok(bool(sinkt) and 31.0 < sinkt < 33.0, 'dann senkt er den Arm ab', f'ab {sinkt or 0:.1f} V')
+    c.ok(bool(unten) and unten > 28.0, 'und ist unten, bevor der Akku bei 27,5 V trennt', f'bei {unten or 0:.1f} V')
+    c.dienst('sim/strom', False)
+    c.warten(2.0)
+    c.abgesenkt('Akku leer')
+    c.payload.publish(Float64(data=0.0))
+    c.dienst('sim/strom', True)
+    c.ok(c.bis('aus', 15.0), 'der Strom ist wieder da', c.stufe())
+    for wert, darf in ((34.0, False), (41.0, True)):
+        volt(wert)
+        c.wait(12.0)
+        antwort = c.dienst('arm/freigeben', True)
+        c.ok(antwort.success == darf and (darf or 'Akku' in antwort.message), f'mit {wert:.0f} V '
+             f'{"gibt er wieder frei" if darf else "gibt er nicht frei"}', antwort.message)
+    c.dienst('arm/freigeben', False)
+
+
 def abschalten(c):
     """Eine Person schaltet bei gehobenem Arm ab, mit 0,85 kg am Greifpunkt."""
     c.heben(last=0.85)
@@ -497,7 +541,7 @@ def strom(c):
 
 MIT_BOARD = [usb, bruecke_haengt, bruecke_tot]
 URSACHEN = [bus, bus_fahrt, bus_kurze_fahrt, bus_lang, kabelbruch, *MIT_BOARD, regler_aus, hardware_aus, treiber_haengt,
-            waechter_haengt, waechter_tot, abschalten, hitze, motor, strom, treiber_tot,
+            waechter_haengt, waechter_tot, abschalten, hitze, akku, motor, strom, treiber_tot,
             grenze]                                 # danach steht J1 so, dass sich nichts mehr freigeben lässt
 EINZELN = [treiber_tot_absenken]                    # danach fehlt der Treiber
 

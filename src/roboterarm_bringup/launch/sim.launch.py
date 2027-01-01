@@ -88,10 +88,16 @@ def generate_launch_description():
              parameters=mujoco + [{'geraet': ParameterValue(LaunchConfiguration('greifer_geraet'), value_type=str),
                                    'tisch': ParameterValue(LaunchConfiguration('tisch'), value_type=bool)}],
              condition=physik('mujoco', greifer=True)),
+        # Die Attrappen melden 48 V (sim/spannung ändert das). Die Schwellen sind die für den Akku des HomeMY, 36 V mit 10 Zellen in
+        # Reihe. Eine Startdatei für echte Motoren muss ihre eigenen nennen, sonst gibt der Wächter nicht frei.
+        DeclareLaunchArgument('akku_warnung_v', default_value='35.0', description='Darunter wird der Akku leer, V. 0: Netzteil'),
+        DeclareLaunchArgument('akku_ablegen_v', default_value='33.0', description='Darunter legt sich der Arm ab, V. 0: Netzteil'),
         # A4: zwischen Treiber und Bus. Ohne ihn erreicht kein Rahmen des Treibers den Bus.
         # Die Ausnahme fürs Heimnetz gibt es nur hier. Eine Startdatei für echte Motoren darf sie nie setzen.
         Node(package='roboterarm_robstride', executable='waechter', output='screen', respawn=True, respawn_delay=1.0,
-             parameters=[{'heimnetz_erlaubt': netz.offen()}]),
+             parameters=[{'heimnetz_erlaubt': netz.offen(),
+                          **{name: ParameterValue(LaunchConfiguration(name), value_type=float)
+                             for name in ('akku_warnung_v', 'akku_ablegen_v')}}]),
         Node(package='robot_state_publisher', executable='robot_state_publisher', parameters=[description]),
         Node(package='controller_manager', executable='ros2_control_node',
              parameters=[description, controllers], output='screen'),

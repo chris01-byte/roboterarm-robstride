@@ -72,6 +72,7 @@ Ohne `gleichtakt` läuft die Physik wie früher nach der Wanduhr (Rückfallweg: 
 | `sim/bus` | Dienst | Busleitung verbunden oder getrennt |
 | `sim/nutzlast` | Thema | Masse am Greifpunkt in kg |
 | `sim/temperatur` | Thema | so warm melden sich alle Motoren, in °C |
+| `sim/spannung` | Thema | so viel Volt messen alle Motoren, zu Beginn 48 |
 | `sim/motorfehler` | Thema | dieses Gelenk schaltet seinen Motor wegen eines Fehlers ab; leer löscht alle Fehler |
 | `sim/kabelbruch` | Thema | vor diesem Gelenk löst sich im Arm das Buskabel, ab da hört kein Motor mehr etwas; leer steckt es wieder ein |
 

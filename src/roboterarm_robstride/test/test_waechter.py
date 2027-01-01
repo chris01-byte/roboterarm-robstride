@@ -337,7 +337,7 @@ def test_no_release_while_another_computer_could_reach_the_arm(monkeypatch, erla
             raise lage
         return lage
     monkeypatch.setattr(wn.netz, 'erreichbare', erreichbare)
-    rclpy.init(args=['--ros-args', '-p', f'heimnetz_erlaubt:={str(erlaubt).lower()}'])
+    rclpy.init(args=['--ros-args', '-p', f'heimnetz_erlaubt:={str(erlaubt).lower()}', '-p', 'akku_warnung_v:=0.0', '-p', 'akku_ablegen_v:=0.0'])
     try:
         weg = wn.Weiterleitung(Waechter(CFG), threading.Lock())
         dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
@@ -401,6 +401,11 @@ def test_a_silent_motor_ends_the_running_trajectories():
         rufe.clear()
         laufen(0.7)
         assert not rufe and weg.w.zustand()['stumm'] == [], 'er antwortet wieder, die nächste Fahrt geht'
+        weg.w.soll = {m: ziel(m, 0.1) for m in MOTOREN}     # auch wenn er selbst absenkt: Der Bahnregler weiß davon nichts
+        assert weg.w.senken('Test')
+        laufen(0.5)
+        assert rufe, 'sonst meldete er die Fahrt als gelungen, und die Finger gingen auf'
+        rufe.clear()
         weg.w.stufe = AUS                                   # ausgeschaltet dürfen sie schweigen
         laufen(1.0, ohne=range(1, 7))
         assert not rufe and weg.w.zustand()['stumm'] == []

@@ -24,8 +24,8 @@ Stufen:
   pause      es kommen keine Sollwerte mit Lageregelung mehr, weil der Treiber hängt oder der Bahnregler aus ist. Der
              Wächter hält den letzten. Kommen wieder welche, geht es ohne Person weiter: Kein Motor hat losgelassen.
   haelt      ein Fehler. Der Wächter hält, bis eine Person neu freigibt (weiter ab dieser Stellung) oder abschaltet.
-  senkt      eine Person schaltet ab, oder ein Motor wird zu heiß: langsam nach unten, dann aus. Liegt der Arm vorher
-             auf, bleibt er gebremst, bis er hängt (absenken.py).
+  senkt      eine Person schaltet ab, ein Motor wird zu heiß, oder der Akku ist fast leer (akku.py): langsam nach unten, dann
+             aus. Liegt der Arm vorher auf, bleibt er gebremst, bis er hängt (absenken.py).
 
 Vor jeder Freigabe schreibt er jedem Motor Momentgrenze und Überwachung und liest beides zurück. Fehlt eine Bestätigung,
 gibt er nicht frei. Außerdem prüft er, ob die Winkel der Motoren glaubwürdig sind (winkel_einwand).
@@ -38,6 +38,7 @@ import time
 from dataclasses import dataclass
 
 from . import protocol as p
+from . import akku
 from .absenken import Absenken
 from .frei import FreierWeg
 
@@ -142,9 +143,9 @@ def winkel_einwand(joints, winkel, stromlos, davor=None, ruhe=math.radians(2.0))
 
 
 class Waechter:
-    def __init__(self, cfg, clock=time.monotonic, fenster_max_s=15.0, stopp_pause_s=0.1, stufe=AUS):
+    def __init__(self, cfg, clock=time.monotonic, fenster_max_s=15.0, stopp_pause_s=0.1, stufe=AUS, versorgung=None):
         """cfg: ArmConfig, alle Motoren am Bus. fenster_max_s: so lange bleibt ein Fenster höchstens offen, auch wenn das
-        Schließen ausbleibt. stopp_pause_s: so oft hält der Wächter einen kraftlosen Arm höchstens an."""
+        Schließen ausbleibt. stopp_pause_s: so oft hält der Wächter einen kraftlosen Arm höchstens an. versorgung: akku.Akku."""
         if not cfg.joints:
             raise ValueError('ohne Motoren gibt es nichts zu bewachen')
         self.cfg = cfg
@@ -157,6 +158,7 @@ class Waechter:
         self.soll = {}                          # {Motor: letzter Sollwert mit Lageregelung}, das hält der Wächter
         self.lage = {}                          # {Motor: (Zeit, Rückmeldung)}, nur solange er zuhört
         self.temperatur = {}                    # {Motor: °C}
+        self.akku = versorgung or akku.Akku(0.0, 0.0, clock)
         self.schweigt = []                      # Motoren, die im geregelten Betrieb nicht mehr antworten
         self.gesehen = {}                       # {Motor: (Zeit, Rückmeldung)}, zehnmal in der Sekunde, auch im Betrieb
         self.weg = FreierWeg()                  # hier ist rund um den Arm Luft
@@ -442,7 +444,7 @@ class Waechter:
         return [j.joint_position(p.decode_motion(self.soll[j.can_id], j.profile).position) for j in self.cfg.joints]
 
     def pruefen(self):
-        """Etwa zehnmal in der Sekunde: Hält überhaupt noch jemand, und wird ein Motor zu heiß?"""
+        """Etwa zehnmal in der Sekunde: Hält überhaupt noch jemand, wird ein Motor zu heiß oder der Akku leer?"""
         frisch = self._frisch()
         if self.stufe in (PAUSE, HAELT) and len(frisch) == len(self.gelenke) and \
                 all(fb.mode != p.MODE_RUN for _, fb in frisch.values()):
@@ -451,6 +453,8 @@ class Waechter:
             m = max(self.temperatur, key=self.temperatur.get)
             if self.temperatur[m] >= self.cfg.hot:
                 self.senken(f'{self.gelenke[m].name} ist {self.temperatur[m]:.0f} °C heiß.')
+        if self.stufe in (GEREGELT, PAUSE, HAELT) and self.akku.stufe == akku.LEER:
+            self.senken(self.akku.hinweis())
 
     def zustand(self):
         letzte = self.sperren[-1] if self.sperren else None
@@ -464,6 +468,8 @@ class Waechter:
                 'stumm': [j.name for m, j in sorted(self.gelenke.items())
                           if (m not in frisch if self.hoert_zu else m in self.schweigt)],
                 'zu_warm': warm or None, 'liegt_auf': self.liegt_auf,
+                'akku': self.akku.stufe, 'akku_text': self.akku.hinweis(),
+                'spannung_v': None if self.akku.wert is None else round(self.akku.wert, 2),
                 'fenster_offen': self.fenster_offen, 'durchgelassen': self.durchgelassen,
                 'gesperrt': len(self.sperren), 'letzte_sperre_motor': letzte.motor if letzte else None,
                 'ohne_moment_bis_regler': self.stufe == FREI, 'ohne_moment': self.ohne_moment,

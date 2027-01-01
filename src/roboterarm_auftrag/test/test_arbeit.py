@@ -148,6 +148,74 @@ def test_without_a_person_nothing_moves(a, waechter, greifer, grund, im_text):
     assert a.looker.fahrten == []
 
 
+@pytest.mark.parametrize('akku, holt', [('niedrig', False), ('leer', False), ('gut', True), (None, True)])
+def test_with_a_low_battery_it_fetches_nothing_more_but_still_puts_down_and_hangs_down(a, akku, holt):
+    a.waechter = {'zustand': 'geregelt', 'akku': akku}
+    e = a.ausfuehren('holen', holen())
+    assert (e.grund != ausgang.AKKU_LEER) == holt
+    if not holt:
+        assert e.weiter == ausgang.PERSON and '„Dose“' in e.text and 'laden' in e.text and a.looker.fahrten == []
+    a.wo = IN_RUHE
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
+    a.gehalten = dose()
+    assert a.ausfuehren('holen', holen()).grund == ausgang.HAND_VOLL
+    assert a.ausfuehren('abstellen', Abstellen.Goal()).grund != ausgang.AKKU_LEER
+
+
+LEER = {'akku': 'leer', 'akku_text': 'Der Akku ist fast leer: 32,0 V an den Motoren. Bitte laden.', 'grund': 'der Akku'}
+
+
+@pytest.mark.parametrize('haelt', [False, True])
+@pytest.mark.parametrize('waechter, grund, im_text', [
+    ({'zustand': 'senkt', **LEER}, ausgang.AKKU_LEER, '32,0 V'), ({'zustand': 'aus', **LEER}, ausgang.AKKU_LEER, '32,0 V'),
+    ({'zustand': 'senkt', 'akku': 'gut', 'grund': 'arm_j2 ist 91 °C heiß.'}, ausgang.STOERUNG, '91 °C'),
+    ({'zustand': 'haelt', 'akku': None, 'grund': 'arm_j4 hat sich abgeschaltet.'}, ausgang.STOERUNG, 'arm_j4')])
+def test_when_the_guard_takes_over_the_order_says_why(a, waechter, grund, im_text, haelt):
+    """Er bricht die Fahrt ab. Für dieses Programm sieht es aus, als hätte nur sie nicht geklappt."""
+    a.vor, a.kennt_umgebung = 0.68, True
+    a.gehalten, a.wo, a.looker.joints = (dose(), AM_TISCH, np.full(6, 0.5)) if haelt else (None, UNTERWEGS, np.full(6, 0.5))
+
+    def bricht_ab(*_, **__):
+        a.looker.fahrten.append('abgebrochen')
+        a.waechter = waechter
+        return False, 'Text'
+    a.looker.drive = a.looker.tragen = a.looker.aufrecht = a.looker.heim = bricht_ab
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.weiter, e.fahren) == (grund, ausgang.PERSON, ausgang.STEHEN) and im_text in e.text
+    assert ('legt sich ab' in e.text) == (waechter['zustand'] == 'senkt' and grund == ausgang.AKKU_LEER)
+    assert ('noch im Greifer' in e.text) == (haelt and grund == ausgang.AKKU_LEER) and a.wo == (HAELT if haelt else UNTERWEGS)
+    versucht = len(a.looker.fahrten)
+    assert a._aufraeumen(Ende(ausgang.KEIN_WEG)).grund == ausgang.KEIN_WEG and len(a.looker.fahrten) == versucht, 'er plant nicht weiter'
+
+
+def test_it_stops_at_once_when_the_guard_takes_over(a):
+    """Beim Umsehen probierte er sonst einen Blick nach dem anderen, und keine Fahrt ging mehr durch."""
+    a.kennt_umgebung, a.wo, a.looker.joints = True, UNTERWEGS, np.full(6, 0.5)
+    runden = []
+
+    def sieht_sich_um(*_, **__):
+        a.waechter = {'zustand': 'senkt', **LEER}
+        for n in range(20):
+            runden.append(n)
+            a.planer.check_abbruch()                            # so fragt jede Fahrt, jede Planung und jedes Warten
+    a.looker.drive = sieht_sich_um
+    e = a.ausfuehren('haltung', Haltung.Goal())
+    assert (e.grund, e.in_der_hand, runden) == (ausgang.AKKU_LEER, False, [0])
+    a.waechter = {'zustand': 'geregelt'}
+    a.looker.drive = lambda *_, **__: (True, '')
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN, 'danach geht es wieder'
+
+
+@pytest.mark.parametrize('zustand', ['senkt', 'haelt', 'aus'])
+def test_the_fingers_stay_closed_once_the_guard_has_taken_over(a, zustand):
+    """Der Arm steht dann nicht mehr dort, wo er abstellen sollte, und der Gegenstand fiele."""
+    a.gehalten, a.waechter = dose(), {'zustand': zustand}
+    a.greifer.oeffnen = lambda breite: pytest.fail('er öffnet')
+    with pytest.raises(Ende):
+        a._loslassen()
+    assert a.gehalten is not None and not a.planer.getan
+
+
 def test_without_a_trajectory_controller_it_is_not_released(a):
     a.planer.soll = None
     assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.NICHT_FREIGEGEBEN

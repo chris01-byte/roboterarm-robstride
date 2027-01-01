@@ -19,7 +19,9 @@ Warum das zählt, zeigt die Simulation. So schnell trifft der Greifer unten auf,
 4. **Nach einem Fehler geht es ohne Loslassen weiter.** Eine Person gibt neu frei, der Arm bleibt dabei oben. Kurze Aussetzer bis 5 s heilen ganz von selbst. Nur die laufende Fahrt bricht schon nach 0,6 s ab, damit kein Programm glaubt, der Arm sei angekommen, und etwa den Greifer öffnet.
 5. **Abgestürzte Programme kommen wieder.** Wächter und Brücke starten nach einer Sekunde neu. Der Wächter sieht nach, ob die Motoren noch halten, und hält dann weiter.
 6. **Bevor ein Motor zu heiß wird, geht der Arm nach unten.** Ab 75 °C warnt der Wächter, ab 90 °C senkt er ab. Die Handbücher zum RS02 nennen für seine Selbstabschaltung je nach Ausgabe 103 bis 145 °C (Suchauszüge vom 25.12.2026 aus dem [RS02-IP67-Handbuch](https://cdn.shopify.com/s/files/1/0673/6848/5000/files/ROBSTRIDE_02-IP67_User_Manual.pdf?v=1775298786), dem [RS02-Handbuch](https://files.seeedstudio.com/products/RobStride/Product%20Literature/RS02/RS02User%20Manual251112.pdf) und älteren; welche Ausgabe zu unseren Motoren gehört, ist noch zu prüfen).
-7. **Nach einer Lücke springt nichts.** Folgt ein Gelenk der Bahn nicht auf 7°, bricht der Bahnregler sie ab und hält. Die Brücke führt den Sollwert danach mit höchstens 0,8 rad/s heran.
+7. **Bevor der Akku leer ist, geht der Arm nach unten (01.01.2027).** Die Motoren messen ihre Spannung selbst, und der Wächter fragt zweimal in der Sekunde reihum einen davon. Unter 35 V warnt er, und der Arm holt nichts Neues mehr. Unter 33 V senkt er ihn ab. Das sind die Werte für den Akku des HomeMY, der bei 27,5 V trennt; jeder Roboter nennt seine eigenen. Kürzere Einbrüche zählen nicht.
+8. **Solange der Wächter absenkt, bricht jede Fahrt ab, und die Finger bleiben zu (01.01.2027).** Der Bahnregler weiß nichts davon. Weicht der Arm 7° von seiner Bahn ab, bricht er sie zwar selbst ab, doch kurz vor ihrem Ende blieb eine Lücke: In der Simulation ließ das Programm für die Aufträge beim Abstellen den Becher los, 1 s nachdem der Arm zu sinken begann. Jetzt sieht es vorher nach. Es bricht auch den ganzen Auftrag sofort ab und sagt, warum. Vorher probierte es beim Umsehen minutenlang weiter, obwohl der Arm längst unten war. Das gilt auch, wenn ein Motor zu heiß wird.
+9. **Nach einer Lücke springt nichts.** Folgt ein Gelenk der Bahn nicht auf 7°, bricht der Bahnregler sie ab und hält. Die Brücke führt den Sollwert danach mit höchstens 0,8 rad/s heran.
 
 Einstellungen: `config/motoren.yaml` (`watchdog_ticks`, `absenken`, `temperatur_c`). `joints.py` lehnt eine Einstellung ab, mit der die Motoren wieder loslassen würden.
 
@@ -46,6 +48,8 @@ Geprüft mit dem echten Treiber, dem Wächter und der Motor-Attrappe, nach echte
 | Sollwert hinter der Grenze | fiel | hält, eine Person senkt ab | 0,0° |
 | Ein Motor schaltet sich ab | alle ließen los | die anderen fünf halten | 0,1° |
 | Motoren werden zu heiß | jeder fiel für sich aus | senkt sich vorher ab | langsam |
+| Akku wird leer und trennt | fiel, bis 11 rad/s | warnt, senkt sich ab und ist unten, bevor der Akku trennt | langsam |
+| Spannung bricht 3 s lang auf 30 V ein | hielt | hält | 0,0° |
 | Eine Person schaltet ab | fiel | senkt sich ab, dann aus | langsam |
 | **Motorstrom weg** | fiel | **fällt**, bis 11 rad/s | |
 
@@ -71,7 +75,7 @@ Gegenproben: Sechs der Ursachen gegen den Stand davor (`80cf87f`) nachgestellt, 
 
 | Ursache | Was man dagegen tun kann |
 | --- | --- |
-| **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern, auch das USB-Kabel: Am Tisch verlor ein Rechner den Kontakt dort einmal für eine Minute. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
+| **Der Strom ist weg:** Not-Halt, Netzteil, Akku, Stecker, Sicherung, Stromplatine | Kein Programm kann das verhindern. Nur ein leerer Akku kündigt sich an, dann liegt der Arm schon. Die Stromversorgung darf deshalb nur im Notfall sofort trennen, siehe unten. Steckverbinder gegen Lösen sichern, auch das USB-Kabel: Am Tisch verlor ein Rechner den Kontakt dort einmal für eine Minute. Wer auch diesen Fall ausschließen will, braucht eine Bremse an J2, die ohne Strom schließt |
 | **Ein Motor schaltet sich selbst ab,** weil seine Elektronik defekt ist oder die Spannung einbricht | Nur sein Gelenk wird kraftlos, die anderen halten. Hitze fängt der Wächter vorher ab. Der Motor rechnet zusätzlich seine Wicklungstemperatur aus dem Strom mit und schaltet bei Überlast ab. Mehr als sein Dauermoment bekommt bei uns kein Motor (`limit_torque`), das gilt aber nur mit der Kühlung, mit der der Hersteller misst; A5 misst die Erwärmung am Arm. Gegen den Spannungseinbruch hilft nur eine Versorgung mit Reserve, siehe unten |
 | **Zu schwere Last:** Ab 1,3 kg am Greifpunkt gibt J4 in der ungünstigsten Stellung nach, schon in der Haltung „Tragen“ (gerechnet, Massen geschätzt). Eine volle 1,5-Liter-Flasche ist also zu schwer | Ausgelegt ist der Arm für 0,85 kg. Er hebt jeden Gegenstand zuerst nur 3 cm, wiegt ihn dabei und stellt ihn ab 0,95 kg wieder ab ([`griff.md`](../contracts/griff.md), nur in der Simulation geprüft). Fallen kann er dabei höchstens diese 3 cm. Die gemessenen Haltemomente aus A5 zeigen die echte Grenze |
 
@@ -95,6 +99,7 @@ Noch zu zeigen, am ganzen Arm, unterstützt und beaufsichtigt. Der HomeMy brauch
 - **Der Rechner startet neu, während der Arm oben ist.** Der Wächter übernimmt ihn ohne Ruck und senkt ihn ab.
 - **Ein Arm, der auf dem Tisch aufliegt, bleibt ohne Strom dort liegen,** auch wenn er halb über die Kante hängt.
 - **RS00 und RS02 halten ihre Last 10 min ohne Bus,** auch warm.
+- **Die Spannung, die die Motoren melden, stimmt.** Am Tisch meldeten beide 24,9 bis 25,0 V bei eingestellten 26 V, nachgemessen hat das niemand. Einmal mit dem Multimeter an der Motorklemme vergleichen, am Netzteil und am Akku. Melden sie zu viel, müssen die Schwellen um so viel höher.
 
 **Ohne Strom bremst der RS02 nicht,** auch nicht schnell gedreht (31.12.2026, von Hand). Im Handbuch steht es anders. J1 bis J4 sind RS02: Bei Stromausfall fällt der Arm ungebremst. Der RS00 in J5 und J6 bremst deutlich, das hilft dem Arm aber nicht.
 
@@ -105,7 +110,7 @@ Gelten für HomeMy und Amadeus. Was in der Stromplatine von HomeMy dafür zu än
 1. **Sofort trennen nur im Notfall:** Not-Halt, Kurzschluss, gefährliche Spannung.
 2. **Fehlt das Lebenszeichen des Rechners, bleibt der Strom an, solange der Arm frei ist.** Er hält dann von selbst. Räder und Hub müssen dafür auf ihre eigene Weise anhalten. Arbeitet der Arm gerade, muss der Strom weg: Beim Greifen drückte er sonst mit 20 bis 30 N weiter, und niemand könnte ihn anhalten. Ob er frei ist, meldet der Wächter laufend auf `arm/frei` ([Vertrag](../contracts/frei.md)).
 3. **Vor jedem geplanten Abschalten senkt der Roboter den Arm ab** und wartet auf die Antwort von `arm/freigeben` (bis zu 40 s, gewöhnlich 10 s). Mindestens 20 s einplanen: Aus den höchsten Stellungen dauert es in der Simulation 11,0 s.
-4. **Rechtzeitig vor leerem Akku** ebenso.
+4. **Rechtzeitig vor leerem Akku** ebenso. Der Wächter tut es auch von selbst. Seine Schwellen müssen weit genug über der Spannung liegen, bei der der Akku trennt: Er braucht bis zu 5 s, um es zu merken, und 11 s für den Weg.
 5. **Die Spannung bricht unter Last nicht ein.** Sonst schalten sich Motoren mit dem Fehler „Unterspannung“ ab, und ihr Gelenk fällt. Am Labornetzteil gilt das auch für die Strombegrenzung: Greift sie, während der Arm oben ist, sinkt die Spannung.
 
 ## Der neue CAN-Adapter

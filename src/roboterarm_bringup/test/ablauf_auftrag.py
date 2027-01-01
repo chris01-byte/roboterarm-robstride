@@ -11,7 +11,9 @@ Fahrhaltung und stellt ihn auf einer anderen Fläche ab.
 
 Mit --abbruch nimmt der Roboter das Holen an einer Stelle zurück, mit --stoerungen geht beim Abstellen erst alles Mögliche schief.
 Jedes Mal muss der Arm anhalten, behalten, was er hat, und auf den nächsten Auftrag hin wieder herausfinden. Mit --wackelkontakt
-ist das USB-Kabel des Greifers mitten im Zugreifen und mitten im Loslassen kurz ab. Davon darf der Auftrag nichts merken.
+ist das USB-Kabel des Greifers mitten im Zugreifen und mitten im Loslassen kurz ab. Davon darf der Auftrag nichts merken. Mit --senkt
+legt der Wächter den Arm mitten in einem Auftrag von selbst ab, weil der Akku einbricht oder ein Motor zu heiß wird. Dabei bleiben die
+Finger zu.
 
 Die ganze Zeit misst es mit, was wirklich geschieht: Wie schief steht der Gegenstand, hält ihn der Greifer, stößt etwas an?
 Es ist kein echter Bus, keine echte Kamera und kein echter Servo beteiligt.
@@ -38,7 +40,7 @@ from roboterarm_nachmessen.ablauf import Looker
 from roboterarm_planning import aufrecht, flaeche
 from roboterarm_planning.planer import Planer
 from roboterarm_robstride import netz
-from std_msgs.msg import String
+from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
 
 ZURUECK = 0.68                  # m vor der Kante, so weit fährt HomeMY zurück
@@ -80,6 +82,8 @@ class Roboter(Serie):
                          for name, typ in (('holen', Holen), ('abstellen', Abstellen), ('haltung', Haltung))}
         self.schritte_, self.stand, self.laeuft = [], {}, None
         self.create_subscription(String, 'arm/auftrag', lambda m: setattr(self, 'stand', json.loads(m.data)), LATCHED)
+        self.waechter = {}
+        self.create_subscription(String, 'arm/waechter', lambda m: setattr(self, 'waechter', json.loads(m.data)), LATCHED)
         self.sensor = Kantensensor(self)
         self.umgebung, self.steht = self.create_publisher(String, umgebung.THEMA, LATCHED), [0.0, 0.0]
         self.kippt, self.neigung, self.arm = [], None, None
@@ -336,6 +340,57 @@ def abbruch(c, art, x, y, wann, report):
     report['faelle'].append(eintrag)
 
 
+def waechter_senkt(c, ursache, art, x, y, hoehe, wann, report):
+    """Der Wächter legt den Arm mitten in einem Auftrag ab: Der Akku bricht ohne Warnung ein (akku), oder ein Motor wird zu heiß (hitze).
+
+    Das Programm gibt dann auf und sagt warum. Ab dem Augenblick dürfen die Finger nicht mehr aufgehen: Der Arm steht nicht mehr, wo er
+    abstellen sollte. Den Akku merkt der Wächter erst nach 5 s, die Hitze in einer.
+    """
+    name, schritt, bedingung = wann
+    print(f'\nDer Wächter senkt den Arm ab ({ursache}), {name}', flush=True)
+    stellen = {n: c.create_publisher(Float64, f'sim/{n}', 1) for n in ('spannung', 'temperatur')}
+    if schritt in ('absetzen', 'hinfahren'):                    # dafür muss er erst etwas haben
+        if not ganz(c, art, x, y, report):
+            return
+        c.fahren(ZUM_ABSTELLEN, hoehe)
+        auftrag, ziel = 'abstellen', Abstellen.Goal()
+    else:
+        c.fahren(c.am_tisch[0], tempo=1.0)
+        c.place(x, y, art)
+        c.spin(1.0)
+        auftrag, ziel = 'holen', c.holen(art, x, y, 0.02)
+    stoesse, griff = list(c.stoesse), c.schicken(auftrag, ziel)
+    if not c.ok(c.warten(lambda: bedingung(c)), 'so weit kam er', c.dauern()):
+        return
+    beginn, verlauf = time.monotonic(), []                      # (s, Stufe des Wächters, hält der Greifer wirklich etwas?), bei jedem Wechsel
+
+    def mitsehen():
+        jetzt = c.waechter.get('zustand'), c.gripper_truth.get('gehalten') == 'ziel'
+        if not verlauf or verlauf[-1][1:] != jetzt:
+            verlauf.append((round(time.monotonic() - beginn, 1), *jetzt))
+    c.wackelt = mitsehen                                        # läuft bei jedem Umlauf mit
+    stellen['spannung' if ursache == 'akku' else 'temperatur'].publish(Float64(data=32.0 if ursache == 'akku' else 95.0))
+    status, e = c.ergebnis(griff)
+    dauer = time.monotonic() - beginn
+    c.warten(lambda: c.waechter.get('zustand') == 'aus' or c.waechter.get('liegt_auf'), 40.0)
+    c.wackelt, w = None, c.waechter
+    gesenkt = next((n for n, (_, stufe, _) in enumerate(verlauf) if stufe == 'senkt'), None)
+    if not c.ok(gesenkt is not None, 'der Wächter senkt ab', str(verlauf)):
+        return
+    hielt = verlauf[gesenkt][2]
+    grund, wort = ('akku_leer', 'Akku') if ursache == 'akku' else ('stoerung', '95 °C')
+    c.ok(status == GoalStatus.STATUS_ABORTED and e.grund == grund and e.weiter == Ergebnis.PERSON and wort in e.text
+         and e.fahren == Ergebnis.STEHEN and e.in_der_hand == hielt, 'das Programm gibt auf und sagt warum', f'nach {dauer:.0f} s')
+    c.ok(w.get('zustand') == 'aus' or w.get('liegt_auf'), 'der Arm hängt oder liegt auf', f"{w.get('zustand')}, liegt auf: "
+         f"{w.get('liegt_auf')}, {np.degrees(c.truth).round()}")
+    offen = [v for v in verlauf[gesenkt:] if hielt and not v[2]]
+    c.ok(not offen, 'die Finger blieben dabei zu' if hielt else 'in der Hand hatte er nichts', str(verlauf))
+    neu = neue_stoesse(stoesse, c.stoesse)
+    print(f'         berührt beim Absinken: {"; ".join(neu) or "nichts"}', flush=True)
+    report['faelle'].append({'fall': f'Wächter senkt ab, {ursache} {name}', 'antwort_s': round(dauer, 1), 'hielt': hielt,
+                             'verlauf': verlauf, 'stoesse': neu})
+
+
 def nach(schritt, sekunden):
     """Bedingung: so viele Sekunden, nachdem dieser Schritt begann."""
     def stimmt(c):
@@ -354,6 +409,8 @@ def main():
     parser.add_argument('--stoerungen', action='store_true', help='vor dem Abstellen geht erst einiges schief')
     parser.add_argument('--neustart', action='store_true', help='mit dem Gegenstand in der Hand fällt das Programm des Arms aus')
     parser.add_argument('--wackelkontakt', action='store_true', help='beim Zugreifen und beim Loslassen ist das USB-Kabel des Greifers kurz ab')
+    parser.add_argument('--senkt', help='statt eines ganzen Auftrags: Ursache (akku, hitze), Schritt und Sekunden danach, zum Beispiel '
+                                        'hitze:absetzen:0.5. „hinfahren“ und „absetzen“ meinen das Abstellen, alles andere das Holen')
     args = parser.parse_args()
     netz.nur_dieser_rechner()
     rclpy.init()
@@ -374,6 +431,10 @@ def main():
     if args.abbruch:
         schritt, sekunden = args.abbruch.split(':')
         abbruch(c, args.arten[0], *ort, (f'{sekunden} s nach „{schritt}“', nach(schritt, float(sekunden))), report)
+    elif args.senkt:
+        ursache, schritt, sekunden = args.senkt.split(':')
+        waechter_senkt(c, ursache, args.arten[0], *ort, args.hoehen[0],
+                       (f'{sekunden} s nach „{schritt}“', schritt, nach(schritt, float(sekunden))), report)
     else:
         for art, hoehe in zip(args.arten, args.hoehen):
             c.fahren(c.am_tisch[0], tempo=1.0)

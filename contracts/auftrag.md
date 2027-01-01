@@ -58,7 +58,8 @@ Bei allen drei gleich, `Ergebnis.msg`. Es sagt nicht nur, ob es ging, sondern au
 | `abgebrochen` | alle | `NOCHMAL` | jemand hat den Auftrag zurückgenommen, oder eine Fahrt endete vorzeitig |
 | `zu_schwer`, `nicht_gefunden`, `verloren` | holen, `verloren` auch abstellen | `PERSON` | wie in [`griff.md`](griff.md). Nach `verloren` hält der Arm an, `fahren` ist `STEHEN` |
 | `nicht_freigegeben` | alle | `PERSON` | niemand hat den Arm freigegeben |
-| `stoerung` | alle | `PERSON` | ein Motor, der Greifer oder der Bahnregler macht nicht mit. Der Arm hält |
+| `akku_leer` | holen, sonst nur mitten im Auftrag | `PERSON` | der Akku wird leer. Neues holt der Arm dann nicht mehr, abstellen und die Fahrhaltung gehen noch. Ist der Akku fast leer, legt er sich mitten im Auftrag ab, `fahren` ist `STEHEN`, und was er in der Hand hat, behält er |
+| `stoerung` | alle | `PERSON` | ein Motor, der Greifer oder der Bahnregler macht nicht mit. Der Arm hält, oder er senkt sich ab, wenn ein Motor zu heiß wird |
 | `hand_voll`, `hand_leer`, `ungueltig` | | `PERSON` | der Auftrag passt nicht: Er hält schon etwas, er hält nichts, oder ein Feld stimmt nicht |
 
 Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `weiter` und `fahren` und zeigt den `text`. Nach jedem `holen` steht dasselbe Ergebnis für die App auf [`arm/griff`](griff.md).

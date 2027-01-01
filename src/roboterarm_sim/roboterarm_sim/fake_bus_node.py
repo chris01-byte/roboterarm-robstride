@@ -14,6 +14,8 @@ Prüfstand, alles unter sim/:
                      oder von -180 bis 180° wie am eingerichteten Arm (false) (std_srvs/SetBool)
   sim/nutzlast       Thema: Masse am Greifpunkt in kg (std_msgs/Float64)
   sim/temperatur     Thema: So warm melden sich alle Motoren, in °C (std_msgs/Float64)
+  sim/spannung       Thema: So viel Volt messen alle Motoren an ihren Klemmen (std_msgs/Float64). Ausgehen sie davon nicht,
+                     dafür gibt es sim/strom
   sim/motorfehler    Thema: Dieses Gelenk schaltet seinen Motor wegen eines Fehlers ab, leer löscht alle Fehler
                      (std_msgs/String)
   sim/kabelbruch     Thema: Vor diesem Gelenk löst sich im Arm das Buskabel, ab da hört kein Motor mehr etwas. Strom haben
@@ -111,6 +113,7 @@ class FakeBusNode(Node):
         self.create_service(SetBool, 'sim/werkszaehlung', self.on_factory_count)
         self.create_subscription(Float64, 'sim/nutzlast', self.on_payload, 10)
         self.create_subscription(Float64, 'sim/temperatur', self.on_temperature, 10)
+        self.create_subscription(Float64, 'sim/spannung', self.on_voltage, 10)
         self.create_subscription(String, 'sim/motorfehler', self.on_fault, 10)
         self.create_subscription(String, 'sim/kabelbruch', self.on_loose_cable, 10)
         self.schnellste = 0.0                          # höchste Drehzahl seit der letzten Meldung, rad/s
@@ -308,6 +311,11 @@ class FakeBusNode(Node):
         with self.lock:
             for motor in self.arm.motors:
                 motor.temperature = float(msg.data)
+
+    def on_voltage(self, msg):
+        with self.lock:
+            for motor in self.arm.motors:
+                motor.voltage = float(msg.data)
 
     def on_fault(self, msg):
         with self.lock:

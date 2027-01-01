@@ -200,7 +200,7 @@ class Attrappe:
         if ziel.form not in FORMEN:
             return ausgang.UNGUELTIG
         ort = self._im_roboter(ziel.ort, stopp)
-        if ansage in (ausgang.KEINE_FLAECHE, ausgang.UNGUELTIG, ausgang.NICHT_FREIGEGEBEN):
+        if ansage in (ausgang.KEINE_FLAECHE, ausgang.UNGUELTIG, ausgang.NICHT_FREIGEGEBEN, ausgang.AKKU_LEER):
             return ansage
         name, last = ziel.gegenstand, None
 

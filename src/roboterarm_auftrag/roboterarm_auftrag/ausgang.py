@@ -10,6 +10,7 @@ STEHEN, ZURUECK, UEBERALL = range(3)
 ABGESTELLT, KEIN_PLATZ, EINGENOMMEN, ZU_NAH = 'abgestellt', 'kein_platz', 'eingenommen', 'zu_nah'
 KEIN_WEG, KEINE_FLAECHE, NICHT_FREIGEGEBEN = 'kein_weg', 'keine_flaeche', 'nicht_freigegeben'
 STOERUNG, BESETZT, UNGUELTIG, HAND_VOLL, HAND_LEER = 'stoerung', 'besetzt', 'ungueltig', 'hand_voll', 'hand_leer'
+AKKU_LEER = 'akku_leer'
 GELUNGEN = griffmeldung.GEGRIFFEN, ABGESTELLT, EINGENOMMEN
 
 # Was der Roboter danach tun soll. Ohne einen gemessenen Ort hilft es nicht, sich anders hinzustellen (nicht_erreichbar).
@@ -20,7 +21,7 @@ FOLGT = {
     KEIN_PLATZ: ANDERS_STEHEN,
     ZU_NAH: ANDERS_STEHEN, KEIN_WEG: ANDERS_STEHEN,
     griffmeldung.ZU_SCHWER: PERSON, griffmeldung.NICHT_GEFUNDEN: PERSON, griffmeldung.VERLOREN: PERSON,
-    NICHT_FREIGEGEBEN: PERSON, STOERUNG: PERSON, UNGUELTIG: PERSON, HAND_VOLL: PERSON, HAND_LEER: PERSON,
+    NICHT_FREIGEGEBEN: PERSON, STOERUNG: PERSON, UNGUELTIG: PERSON, HAND_VOLL: PERSON, HAND_LEER: PERSON, AKKU_LEER: PERSON,
 }
 
 
@@ -71,4 +72,5 @@ def satz(grund, gegenstand='', gewicht=None, in_der_hand=False):
         UNGUELTIG: 'Mit diesem Auftrag kann der Arm nichts anfangen.',
         HAND_VOLL: 'Der Greifer hält schon etwas.',
         HAND_LEER: 'Der Greifer hält nichts, was er abstellen könnte.',
+        AKKU_LEER: f'{name} bleibt stehen: Der Akku wird leer. Bitte erst laden.',
     }[grund]

@@ -21,7 +21,7 @@ from roboterarm_planning import aufrecht, flaeche, gewicht, griff, griffablauf, 
 from roboterarm_planning.flaeche_lesen import Flaechenleser
 from roboterarm_planning.planer import Abgebrochen
 from roboterarm_planning.pruefung import held_surface
-from roboterarm_robstride import joints
+from roboterarm_robstride import akku, joints
 from std_msgs.msg import String
 
 from . import ausgang, greifer
@@ -115,6 +115,7 @@ class Arbeit:
         self._griff = self._halten = self._ziel = None          # der letzte Griff, wohin er zum Stillhalten hebt, und was dort steht
         self._danach = None                                     # wie er absetzt, siehe _absetzen_planen
         self.zu_kurz = False                                    # das letzte Holen scheiterte nur am Blick des Roboters nach hinten
+        self._begonnen = False                                  # alles war bereit: Ab jetzt bricht ab, was der Wächter selbst tut
         self._umrechner = Umrechner(self.node)
 
     def vorbereiten(self):
@@ -202,6 +203,7 @@ class Arbeit:
         self.nachsehen()
         if self._abgleich:
             self._abgleichen()
+        self._begonnen = True
 
     def _abgleichen(self):
         """MoveIt wieder sagen, was stimmt: Ein Abbruch kann mitten in einer Planung kommen."""
@@ -216,14 +218,16 @@ class Arbeit:
     def ausfuehren(self, art, ziel, abbruch=lambda: False):
         """Führt einen Auftrag aus und gibt seinen Ausgang zurück. Danach steht der Arm, was auch geschah."""
         verlor = self.greifer.verloren                          # ein alter Verlust zählt nicht noch einmal
-        self.planer.abbruch = lambda: abbruch() or self.gehalten is not None and self.greifer.verloren and not verlor
+        self._begonnen = False                                  # vorher sagt bereit() selbst, was fehlt
+        self.planer.abbruch = lambda: (abbruch() or self.gehalten is not None and self.greifer.verloren and not verlor
+                                       or self._begonnen and self._uebernommen())
         try:
             ende = {HOLEN: self.holen, ABSTELLEN: self.abstellen, HALTUNG: self.haltung}[art](ziel)
         except Ende as grund:
             ende = self._aufraeumen(grund)
         except Abgebrochen:
             self._abgleich = True
-            ende = Ende(griffmeldung.ABGEBROCHEN if abbruch() else griffmeldung.VERLOREN)
+            ende = Ende(griffmeldung.ABGEBROCHEN if abbruch() or self._uebernommen() else griffmeldung.VERLOREN)
         except ExternalShutdownException:
             raise
         except Exception as grund:                              # noqa: BLE001  MoveIt antwortet nicht, oder hier ist ein Fehler
@@ -233,6 +237,7 @@ class Arbeit:
             ende = Ende(ausgang.STOERUNG, f'Ein Programm des Arms macht nicht mit: {grund}')
         finally:
             self.planer.abbruch = None
+        ende = self._am_waechter(ende)
         name = getattr(ziel, 'gegenstand', '') or (self.gehalten.name if self.gehalten else '')
         if ende.grund == griffmeldung.VERLOREN:
             self._leer()
@@ -243,9 +248,32 @@ class Arbeit:
         self.log.info(f'{art}: {ende.grund}. {text}')
         return Ausgang(ende.grund, fahren, haelt, text, ende.last.kg if ende.last else 0.0, ende.ort)
 
+    def _uebernommen(self):
+        """Hält oder senkt der Wächter den Arm gerade selbst, oder ist er aus? Dann gehen die Bahnen dieses Programms nicht mehr durch."""
+        return self.waechter.get('zustand') in ('haelt', 'senkt', 'aus')
+
+    def _am_waechter(self, ende):
+        """Hat der Wächter den Arm übernommen, scheiterte der Auftrag daran, auch wenn hier nur eine Fahrt abbrach."""
+        if ende.grund in (*ausgang.GELUNGEN, griffmeldung.VERLOREN):
+            return ende
+        for _ in range(5):                                      # bis auch seine letzte Meldung da ist
+            self._drehen(0.02)
+        if not self._uebernommen():
+            return ende
+        if self.wo != IN_RUHE:                                  # wohin er ihn senkte, hat hier niemand geplant
+            self.wo = UNTERWEGS if self.gehalten is None else HAELT
+        if self.waechter.get('akku') == akku.LEER:
+            text = ('Der Arm legt sich ab. ' if self.waechter['zustand'] == 'senkt' else '') + str(self.waechter.get('akku_text'))
+            if self.gehalten is not None:
+                text += f' {f"„{self.gehalten.name}“" if self.gehalten.name else "Der Gegenstand"} ist noch im Greifer.'
+            return Ende(ausgang.AKKU_LEER, text)
+        if self.waechter.get('grund') and ende.grund != ausgang.NICHT_FREIGEGEBEN:
+            return Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {self.waechter["grund"]}')
+        return ende
+
     def _aufraeumen(self, ende):
         """Mit leerer Hand geht der Arm nach einem misslungenen Auftrag von selbst zurück in die Ruhe."""
-        if self.gehalten is None and self.wo in (UNTERWEGS, AM_DING) and ende.grund not in (
+        if self.gehalten is None and self.wo in (UNTERWEGS, AM_DING) and not self._uebernommen() and ende.grund not in (
                 griffmeldung.VERLOREN, ausgang.STOERUNG, ausgang.NICHT_FREIGEGEBEN):
             try:
                 self.in_ruhe()
@@ -444,6 +472,8 @@ class Arbeit:
         self.bereit()
         if self.gehalten is not None or self.greifer.haelt:
             raise Ende(ausgang.HAND_VOLL)
+        if self.waechter.get('akku') in (akku.NIEDRIG, akku.LEER):
+            raise Ende(ausgang.AKKU_LEER)                       # Abstellen und Ablegen gehen noch, Neues fängt er nicht mehr an
         self.in_ruhe()                                          # erst hängen: Sonst verdeckt der Arm, was neben ihm steht
         ort = self.im_roboter(ziel.ort)
         self.schritt('messen', 'Der Roboter misst die Fläche.')
@@ -564,6 +594,8 @@ class Arbeit:
 
     def _loslassen(self):
         """Der Gegenstand steht: Finger auf. Danach hält der Arm nichts mehr, die Finger stehen noch um ihn herum."""
+        if self._uebernommen():                                 # dann steht er nicht mehr dort, und der Gegenstand fiele
+            raise Ende(griffmeldung.ABGEBROCHEN)
         self.planer.detach('ziel')
         if not self.greifer.oeffnen(self.gehalten.breite + SPIEL):
             raise Ende(ausgang.STOERUNG, 'Der Greifer öffnet sich nicht. Bitte nachsehen.')

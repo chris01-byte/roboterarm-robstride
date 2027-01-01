@@ -5,10 +5,12 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
   arm_can/treiber   Thema can_msgs/Frame vom Treiber: was er senden will (sein can_tx_topic)
   to_can_bus        Thema can_msgs/Frame zum Bus oder zur Attrappe: was davon durchgeht, und was der Wächter selbst
                     schickt, solange er hält oder absenkt
-  from_can_bus      Thema can_msgs/Frame vom Bus. Er liest es nur bei einer Freigabe und solange er selbst hält oder absenkt.
+  from_can_bus      Thema can_msgs/Frame vom Bus. Er liest es nur bei einer Freigabe und solange er selbst hält oder absenkt,
+                    sonst sieht er nur die letzten Rahmen an (Lauscher).
                     Er schreibt dort nur eines: seine Antwort, wenn der Treiber nach der Überwachung im Motor fragt
   arm/freigeben     Dienst std_srvs/SetBool. Schaltet immer zuerst den Bahnregler ab.
-                    true, nur durch eine Person: bricht ab, wenn ein Programm des Arms aus dem Heimnetz erreichbar ist
+                    true, nur durch eine Person: bricht ab, wenn der Akku leer wird (akku.py) oder niemand gesagt hat, ab
+                    welcher Spannung er das ist, und wenn ein Programm des Arms aus dem Heimnetz erreichbar ist
                     (netz.py), denn dann könnte auch ein anderer Rechner freigeben. Der Parameter heimnetz_erlaubt macht
                     daraus eine Warnung; nur die Simulation darf ihn setzen. Dann liest er die Winkel aller Motoren und
                     bricht ab, wenn sie nicht glaubwürdig sind. Waren die Motoren ohne Strom, muss der Arm dafür frei
@@ -24,15 +26,23 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     Motoren weiter halten, wenn jetzt der ganze Rechner ausfällt (contracts/frei.md)?
   arm/freier_weg    Thema std_msgs/String, JSON, gehalten, von dem Programm, das den Arm fährt: weg, der Weg mit Luft rundherum
                     als Liste von Gelenkwinkeln in rad, und frei_ab, ab welchem Punkt. Ein leerer Weg heißt: Der Arm arbeitet
+  arm/spannung      Thema std_msgs/Float32, etwa einmal in der Sekunde: Spannung an den Motoren in V, der mittlere Wert der
+                    letzten 10 s. Antwortet kein Motor, kommt nichts
   arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, liegt_auf,
-                    aufgehalten, nicht_frei (warum arm/frei gerade falsch ist, sonst null),
+                    akku (gut, niedrig, leer, null: nicht gemessen oder am Netzteil), akku_text (für die Person, sonst null),
+                    spannung_v, aufgehalten, nicht_frei (warum arm/frei gerade falsch ist, sonst null),
                     fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment,
                     momentgrenzen, alter_ms
   /diagnostics      vom Treiber, einmal in der Sekunde: die Temperatur der Motoren
   arm_controller/follow_joint_trajectory
-                    Antwortet im Betrieb ein Motor 0,5 s lang nicht, bricht der Wächter hier alle laufenden Fahrten ab. Sonst
-                    meldete der Bahnregler eine kurze Fahrt als gelungen, obwohl der Arm steht oder gefallen ist, und ein
-                    Programm öffnete den Greifer zu früh. Kommt der Bus rechtzeitig wieder, geht die nächste Fahrt
+                    Antwortet im Betrieb ein Motor 0,5 s lang nicht, oder senkt der Wächter den Arm ab, bricht er hier alle
+                    laufenden Fahrten ab. Sonst meldete der Bahnregler eine kurze Fahrt als gelungen, obwohl der Arm steht, sinkt
+                    oder gefallen ist, und ein Programm öffnete den Greifer zu früh. Kommt der Bus rechtzeitig wieder, geht die
+                    nächste Fahrt
+
+Ab wann der Akku leer wird und ab wann der Arm sich ablegt, sagen die Parameter akku_warnung_v und akku_ablegen_v, V an den
+Motoren. Sie gehören zum Akku des Roboters und stehen deshalb in dessen Startdatei. Beide 0: Der Arm hängt an einem Netzteil.
+Ohne sie gibt der Wächter nicht frei. Danach fragt er zweimal in der Sekunde reihum einen Motor.
 
 Ob der Bahnregler läuft, fragt der Wächter beim controller_manager nach. Seine eigenen Befehle schickt er mit der
 Absendernummer des Treibers, damit die Motoren ihre Antworten weiter an den Treiber richten.
@@ -59,15 +69,16 @@ from controller_manager_msgs.srv import (ListControllers, ListHardwareComponents
                                          SwitchController)
 from diagnostic_msgs.msg import DiagnosticArray
 from lifecycle_msgs.msg import State
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Float32, String
 from std_srvs.srv import SetBool
 
-from . import joints, netz, protocol as p
+from . import akku, joints, netz, protocol as p
 from .can_topics import from_msg, to_msg
 from .waechter import (ANHALTEN, AUS, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter, momentgrenzen_rahmen,
                        ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
@@ -81,6 +92,8 @@ TAKT = 0.01             # so oft schickt der Wächter Sollwerte, solange er selb
 FREI_ALLE = 0.1         # so oft kommt arm/frei auch ohne Wechsel, s. Schweigt es 0,5 s, gilt der Arm als nicht frei
 ABSENKEN_MAX = 40.0     # so lange wartet arm/freigeben mit false auf den Arm, s
 STUMM = 0.5             # antwortet ein Motor im Betrieb so lange nicht, brechen die Fahrten ab, s
+SPANNUNG_ALLE = 0.5     # so oft fragt er einen Motor nach seiner Spannung, s
+SPANNUNG_FRIST = 0.04   # und so lange wartet er auf die Antwort, s. Kommt sie später, zählt erst wieder die nächste
 TREIBER = 'robstride_driver/'
 
 
@@ -169,19 +182,37 @@ class Lauscher(Node):
         self.abo = self.create_subscription(CanFrame, self.get_parameter('vom_bus').value, lambda _: None, 2 * len(gelenke))
         self.zuletzt = dict.fromkeys(self.gelenke, time.monotonic())
         self.gesehen = {}                                    # {Motor: (Zeit, Rückmeldung)}
+        self.spannung = {}                                   # {Motor: V}, seit der letzten Frage
 
-    def schweigt(self):
-        """Motoren, von denen seit STUMM Sekunden nichts kam. Was die anderen meldeten, steht danach in gesehen."""
+    def abholen(self):
         now = time.monotonic()
         with self.abo.handle:
             while (neu := self.abo.handle.take_message(self.abo.msg_type, self.abo.raw)) is not None:
                 frame = from_msg(neu[0])
-                j = self.gelenke.get(frame.area & 0xFF) if frame is not None and frame.type == p.TYPE_FEEDBACK else None
-                fb = p.decode_feedback(frame, j.profile) if j is not None else None
+                j = self.gelenke.get(frame.area & 0xFF) if frame is not None else None
+                if j is None:
+                    continue
+                fb = p.decode_feedback(frame, j.profile) if frame.type == p.TYPE_FEEDBACK else None
                 if fb:
                     self.zuletzt[j.can_id] = now
                     self.gesehen[j.can_id] = now, fb
+                elif (antwort := p.decode_param_reply(frame)) and antwort[2] == p.PARAM_VBUS:
+                    self.spannung[j.can_id] = antwort[3]
+
+    def schweigt(self):
+        """Motoren, von denen seit STUMM Sekunden nichts kam. Was die anderen meldeten, steht danach in gesehen."""
+        self.abholen()
+        now = time.monotonic()
         return [m for m in sorted(self.zuletzt) if now - self.zuletzt[m] > STUMM]
+
+    def warte_auf_spannung(self, motor, frist):
+        """Was der eben gefragte Motor an Spannung meldet, V. None: nichts bis zur Frist. Es passen nur die letzten Rahmen hinein,
+        deshalb sieht er öfter nach."""
+        ende = time.monotonic() + frist
+        while motor not in self.spannung and time.monotonic() < ende:
+            time.sleep(0.004)
+            self.abholen()
+        return self.spannung.pop(motor, None)
 
 
 class WaechterNode(Node):
@@ -195,7 +226,13 @@ class WaechterNode(Node):
         self.declare_parameter('vorrang', 50)              # SCHED_FIFO für die Weiterleitung, wie ros2_control_node
         self.declare_parameter('zum_bus', 'to_can_bus')
         self.declare_parameter('heimnetz_erlaubt', False)
+        schwellen = []
+        for name in ('akku_warnung_v', 'akku_ablegen_v'):    # V. Ohne Angabe gibt er den Arm nicht frei
+            wert = self.declare_parameter(name, None, ParameterDescriptor(dynamic_typing=True)).value
+            schwellen.append(None if wert is None else float(wert))
         self.w, self.lock, self.weg, self.cfg, self.changed = w, lock, weg, cfg, weg.changed
+        w.akku = akku.Akku(*schwellen)
+        self.akku_gemeldet, self.naechste_frage, self.fragt = None, 0.0, 0
         self.regler_seit = None
         self.frage = None
         self.hoert = False                                   # der Wächter selbst braucht gerade die Rückmeldungen
@@ -206,6 +243,7 @@ class WaechterNode(Node):
         self.status = self.create_publisher(String, 'arm/waechter', latched)
         self.nicht_frei = 'der Wächter startet gerade'
         self.frei = self.create_publisher(Bool, 'arm/frei', 10)
+        self.spannung = self.create_publisher(Float32, 'arm/spannung', 10)
         self.create_subscription(String, 'arm/freier_weg', self.on_weg, latched,
                                  callback_group=MutuallyExclusiveCallbackGroup())
         self.bus = self.create_publisher(CanFrame, self.get_parameter('zum_bus').value, 50)
@@ -238,12 +276,14 @@ class WaechterNode(Node):
 
     def on_timer(self):
         schweigt = self.lauscher.schweigt()
+        self.nach_spannung_fragen()
         with self.lock:
             self.w.pruefen()
             self.w.gesehen = dict(self.lauscher.gesehen)
             hoeren, jetzt = self.w.hoert_zu, (self.w.stufe, self.w.grund)
+            voll, hinweis = self.w.akku.stufe, self.w.akku.hinweis()
             vorher, self.w.schweigt = self.w.schweigt, schweigt if self.w.stufe == GEREGELT else []
-        if self.w.schweigt:
+        if self.w.schweigt or self.w.stufe == SENKT:
             self.fahrten_abbrechen()
         if bool(vorher) != bool(self.w.schweigt):
             self.changed.set()
@@ -257,11 +297,30 @@ class WaechterNode(Node):
             self.gemeldet = jetzt
             self.changed.set()
             self.sagen(*jetzt)
+        if voll != self.akku_gemeldet:
+            self.akku_gemeldet = voll
+            self.changed.set()
+            if hinweis:
+                self.get_logger().warning(hinweis)
         if self.w.wartet_auf_regler and not self.w.fenster_offen:
             self.frage_regler()
         if self.changed.is_set() or time.monotonic() - self.last_publish > 1.0:
             self.changed.clear()
             self.publish()
+
+    def nach_spannung_fragen(self):
+        """Zweimal in der Sekunde den nächsten Motor. Während einer Freigabe nicht: Da wartet der Treiber selbst auf Antworten."""
+        now = time.monotonic()
+        if now < self.naechste_frage or self.w.fenster_offen:
+            return
+        self.naechste_frage, self.fragt = now + SPANNUNG_ALLE, (self.fragt + 1) % len(self.cfg.joints)
+        motor = self.cfg.joints[self.fragt].can_id
+        self.lauscher.spannung.pop(motor, None)
+        self.sende([p.make_read_param(motor, self.cfg.host_id, p.PARAM_VBUS)])
+        volt = self.lauscher.warte_auf_spannung(motor, SPANNUNG_FRIST)
+        if volt is not None:
+            with self.lock:
+                self.w.akku.messung(motor, volt)
 
     def fahrten_abbrechen(self):
         """Der Bahnregler hält danach die letzte gemeldete Stellung, auch wenn der Bus wieder da ist."""
@@ -373,6 +432,8 @@ class WaechterNode(Node):
         z['nicht_frei'] = self.nicht_frei
         z['alter_ms'] = round(max(self.weg.alter_ms, self.weg.alter_zuletzt), 2)   # Alter der Rahmen beim Wächter
         self.status.publish(String(data=json.dumps(z)))
+        if z['spannung_v'] is not None:
+            self.spannung.publish(Float32(data=z['spannung_v']))
         self.last_publish = time.monotonic()
 
     # ---- Winkel und Momentgrenzen ----------------------------------------------------------------
@@ -476,6 +537,30 @@ class WaechterNode(Node):
 
     # ---- Freigabe --------------------------------------------------------------------------------
 
+    def akku_einwand(self):
+        """Warum der Arm wegen des Akkus nicht freigegeben werden darf, als Text für die Person. None: nichts. Hält der Wächter den
+        Arm gerade, darf sie ihn auch bei niedrigem Akku noch zu Ende führen."""
+        if not self.w.akku.eingestellt:
+            return ('Niemand hat gesagt, ab welcher Spannung sich der Arm ablegen soll. In der Startdatei des Roboters akku_warnung_v und '
+                    'akku_ablegen_v setzen, an einem Netzteil beide auf 0.')
+        if not self.w.akku.ein:
+            return None
+        with self.lock:
+            gemessen = self.w.akku.wert is not None
+        if not gemessen:                                     # so kurz nach dem Start fehlen noch Werte
+            with self.mithoeren():
+                neu = self.lies(p.PARAM_VBUS)
+            with self.lock:
+                for motor, volt in neu.items():
+                    self.w.akku.messung(motor, volt)
+        with self.lock:
+            stufe, volt = self.w.akku.stufe, self.w.akku.wert
+        if stufe is None:
+            return 'Die Motoren melden ihre Spannung nicht, und ohne sie fiele der Arm bei leerem Akku. Strom, Kabel und Adapter prüfen.'
+        if stufe == akku.LEER or stufe == akku.NIEDRIG and self.w.stufe in OHNE_KRAFT:
+            return f'Der Akku ist zu leer, {akku.volt(volt)} an den Motoren. Erst laden, dann neu freigeben.'
+        return None
+
     def heimnetz_einwand(self):
         """Warum der Arm wegen des Heimnetzes nicht freigegeben werden darf, als Text für die Person. None: nichts."""
         try:
@@ -570,6 +655,8 @@ class WaechterNode(Node):
             self.feststellen()
         if self.w.stufe == UNKLAR:
             return False, 'Keine Freigabe: Nicht jeder Motor antwortet. Strom, Kabel und Adapter prüfen.'
+        if einwand := self.akku_einwand():
+            return False, f'Keine Freigabe: {einwand}'
         with self.lock:
             self.w.aufnehmen()                               # liegt er auf, geht es ab dort weiter
         if self.w.stufe == SENKT:
