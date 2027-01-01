@@ -14,7 +14,7 @@ Nach jedem Griff steht auf dem Thema `arm/griff`, wie er ausging. Das Programm d
 | `gegenstand` | Name für die Person, zum Beispiel „Dose“, oder null |
 | `text` | ein bis drei Sätze für die Person: was war, und wo der Gegenstand jetzt steht |
 | `gewicht_kg` | gemessen, null ohne Wiegen |
-| `gewicht_mindestens` | true: Ein Motor stand an seiner Momentgrenze. Es kann mehr sein, oder etwas hält den Gegenstand fest |
+| `gewicht_mindestens` | true: Es kann mehr sein. Ein Motor stand an seiner Momentgrenze, oder etwas hält den Gegenstand fest. Seit dem 01.01.2027 auch ab 1,0 kg: Schwereres kann durch die Silikonbacken rutschen, dann spüren die Motoren nur die Reibung |
 | `erlaubt_kg` | so viel darf der Arm heben, null ohne Wiegen |
 | `ort` | wo der Gegenstand wirklich steht, gemessen mit der Handkamera: `rahmen` (`base_footprint`), `x`, `y`, `z` in m, `z` ist die Höhe der Fläche. Nur bei `nicht_erreichbar` und `zugestellt`, und nur, wenn der Arm ihn ganz gesehen hat, sonst null (26.12.2026) |
 | `zeit` | Sekunden seit 1970 |
@@ -48,6 +48,7 @@ Der Arm hebt jeden Gegenstand zuerst nur 3 cm. Aus den Momenten, die seine Motor
 | --- | --- | --- |
 | Erlaubt | 0,85 kg | dafür ist der Arm ausgelegt |
 | Zu schwer ab | 0,95 kg gemessen | 0,10 kg Spielraum für die Messung |
-| Der Ellenbogen gibt nach ab | 1,27 kg | gerechnet in der ungünstigsten Stellung, Massen geschätzt |
+| Die Backen halten sicher bis | 1,0 kg | glattes Metall, 20 N je Finger, Reibwert 0,25 angenommen. Darüber kann es schon beim Anheben herausrutschen, dann heißt es `verloren` |
+| Der Ellenbogen gibt nach ab | 1,19 kg | gerechnet in der ungünstigsten Stellung, Massen aus dem CAD |
 
 Einstellungen: [`gewicht.yaml`](../src/roboterarm_planning/config/gewicht.yaml). Am echten Arm müssen Reibung und Eichung mit bekannten Gewichten bestimmt werden, bevor der Messung zu trauen ist.

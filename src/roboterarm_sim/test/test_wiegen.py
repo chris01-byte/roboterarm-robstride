@@ -74,7 +74,7 @@ class Griff:
 def test_it_weighs_to_100_grams(lagen, kg, reibung):
     g = Griff(reibung).wiegen(lagen, kg)
     assert abs(g.kg - kg) < 0.10, f'{g.kg:.3f} kg statt {kg}'
-    assert g.zu_schwer is (kg > 1.0) and not g.mindestens
+    assert g.zu_schwer is g.mindestens is (kg > 1.0)        # ab 1 kg kann es durch die Backen rutschen
 
 
 @pytest.mark.parametrize('lagen, kg, reibung', [(VORN, 1.7, 1.0), (HINTEN, 1.1, 3.0)])

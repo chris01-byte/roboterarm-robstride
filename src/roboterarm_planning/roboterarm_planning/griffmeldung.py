@@ -23,8 +23,9 @@ def satz(ergebnis, gegenstand=None, gewicht=None):
     """Was die Person liest."""
     name = f'„{gegenstand}“' if gegenstand else 'Der Gegenstand'
     if ergebnis == ZU_SCHWER:
-        wieviel = f'etwa {kilo(gewicht.kg)}' if not gewicht.mindestens else \
-            f'mindestens {kilo(gewicht.kg)}, oder etwas hält den Gegenstand fest'
+        wieviel = f'{"mindestens" if gewicht.mindestens else "etwa"} {kilo(gewicht.kg)}'
+        if gewicht.mindestens and not gewicht.rutscht:
+            wieviel += ', oder etwas hält den Gegenstand fest'
         return (f'{name} ist zu schwer: {wieviel}. Der Arm darf höchstens {kilo(gewicht.erlaubt_kg, 2)} heben. '
                 'Der Gegenstand steht wieder an seinem Platz.')
     return {

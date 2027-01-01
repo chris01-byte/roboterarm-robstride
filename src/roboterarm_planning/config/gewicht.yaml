@@ -9,3 +9,6 @@ eichung: 1.0            # wahre Masse / gemessene Masse. Am echten Arm mit bekan
 # roboterarm_sim/config/sim.yaml, am echten Arm nicht gemessen. J2 hat das Getriebe.
 reibung_nm: [0.10, 0.80, 0.10, 0.10, 0.06, 0.06]
 grenze_anteil: 0.95     # ab diesem Teil seiner Momentgrenze steht ein Motor am Anschlag: Dann wiegt es mindestens so viel
+rutscht_ab_kg: 1.0      # so viel halten die Silikonbacken auf glattem Metall, mit 20 N je Finger und Reibwert 0,25
+                        # (greifer.yaml). Schwereres kann durch sie hindurchrutschen, dann spüren die Motoren nur die
+                        # Reibung, und es wiegt mindestens so viel
