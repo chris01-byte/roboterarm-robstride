@@ -99,7 +99,7 @@ Noch zu zeigen, am ganzen Arm, unterstützt und beaufsichtigt. Der HomeMy brauch
 - **Der Rechner startet neu, während der Arm oben ist.** Der Wächter übernimmt ihn ohne Ruck und senkt ihn ab.
 - **Ein Arm, der auf dem Tisch aufliegt, bleibt ohne Strom dort liegen,** auch wenn er halb über die Kante hängt.
 - **RS00 und RS02 halten ihre Last 10 min ohne Bus,** auch warm.
-- **Die Spannung, die die Motoren melden, stimmt.** Am Tisch meldeten beide 24,9 bis 25,0 V bei eingestellten 26 V, nachgemessen hat das niemand. Einmal mit dem Multimeter an der Motorklemme vergleichen, am Netzteil und am Akku. Melden sie zu viel, müssen die Schwellen um so viel höher.
+- **Die Spannung, die die Motoren melden, stimmt.** Am Tisch meldeten beide 24,9 bis 25,0 V bei eingestellten 26 V, nachgemessen hat das niemand. Einmal mit dem Multimeter an der Motorklemme vergleichen, am Netzteil und am Akku, im Stand und unter Last, und das vor dem ersten Gebrauch am Akku. Melden sie zu viel, müssen die Schwellen um so viel höher. Melden sie auch an 36 V rund 4 % zu wenig, legt sich der Arm zu früh ab: Unter Last bricht die Spannung nach der Rechnung zur Stromplatine bei 20 A um etwa 1,6 V ein, dann wäre es schon bei einem Akku so weit, der im Stand noch 36 V hat. Das ist die sichere Seite, stört aber. Dann bekommt jeder Motortyp einen Korrekturwert.
 
 **Ohne Strom bremst der RS02 nicht,** auch nicht schnell gedreht (31.12.2026, von Hand). Im Handbuch steht es anders. J1 bis J4 sind RS02: Bei Stromausfall fällt der Arm ungebremst. Der RS00 in J5 und J6 bremst deutlich, das hilft dem Arm aber nicht.
 
