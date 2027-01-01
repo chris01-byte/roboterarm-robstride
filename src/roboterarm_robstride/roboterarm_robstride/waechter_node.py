@@ -29,8 +29,9 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
   arm/spannung      Thema std_msgs/Float32, etwa einmal in der Sekunde: Spannung an den Motoren in V, der mittlere Wert der
                     letzten 10 s. Antwortet kein Motor, kommt nichts
   arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund, ohne_kraft, stumm, zu_warm, liegt_auf,
-                    akku (gut, niedrig, leer, null: nicht gemessen oder am Netzteil), akku_text (für die Person, sonst null),
-                    spannung_v, aufgehalten, nicht_frei (warum arm/frei gerade falsch ist, sonst null),
+                    akku (gut, niedrig, leer, unbekannt: die Motoren melden im Betrieb keine Spannung mehr, null: nicht gemessen oder
+                    am Netzteil), akku_text (für die Person, sonst null), spannung_v,
+                    aufgehalten, nicht_frei (warum arm/frei gerade falsch ist, sonst null),
                     fenster_offen, durchgelassen, gesperrt, letzte_sperre_motor, ohne_moment_bis_regler, ohne_moment,
                     momentgrenzen, alter_ms
   /diagnostics      vom Treiber, einmal in der Sekunde: die Temperatur der Motoren
@@ -80,8 +81,8 @@ from std_srvs.srv import SetBool
 
 from . import akku, joints, netz, protocol as p
 from .can_topics import from_msg, to_msg
-from .waechter import (ANHALTEN, AUS, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter, momentgrenzen_rahmen,
-                       ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
+from .waechter import (ANHALTEN, AUS, EINE_PERSON, GEREGELT, HAELT, OHNE_KRAFT, PAUSE, SENKT, UNKLAR, Waechter,
+                       momentgrenzen_rahmen, ohne_strom, ueberwachung_rahmen, unbestaetigt, winkel_einwand)
 
 # Der Wächter läuft immer nach der Wanduhr, auch im Gleichtakt der Simulation und egal, was die Startdatei sagt.
 # Seine Fristen sind echte Zeit wie am Roboter. Mit use_sim_time rechnete sein Executor nach jeder Nachricht auf
@@ -281,7 +282,7 @@ class WaechterNode(Node):
             self.w.pruefen()
             self.w.gesehen = dict(self.lauscher.gesehen)
             hoeren, jetzt = self.w.hoert_zu, (self.w.stufe, self.w.grund)
-            voll, hinweis = self.w.akku.stufe, self.w.akku.hinweis()
+            _, voll, hinweis = self.w.akku_lage()
             vorher, self.w.schweigt = self.w.schweigt, schweigt if self.w.stufe == GEREGELT else []
         if self.w.schweigt or self.w.stufe == SENKT:
             self.fahrten_abbrechen()
@@ -546,16 +547,16 @@ class WaechterNode(Node):
         if not self.w.akku.ein:
             return None
         with self.lock:
-            gemessen = self.w.akku.wert is not None
-        if not gemessen:                                     # so kurz nach dem Start fehlen noch Werte
+            volt, *_ = self.w.akku.lage()
+        if volt is None:                                     # so kurz nach dem Start fehlen noch Werte
             with self.mithoeren():
                 neu = self.lies(p.PARAM_VBUS)
             with self.lock:
-                for motor, volt in neu.items():
-                    self.w.akku.messung(motor, volt)
+                for motor, gemeldet in neu.items():
+                    self.w.akku.messung(motor, gemeldet)
         with self.lock:
-            stufe, volt = self.w.akku.stufe, self.w.akku.wert
-        if stufe is None:
+            volt, stufe, _ = self.w.akku.lage()
+        if volt is None:
             return 'Die Motoren melden ihre Spannung nicht, und ohne sie fiele der Arm bei leerem Akku. Strom, Kabel und Adapter prüfen.'
         if stufe == akku.LEER or stufe == akku.NIEDRIG and self.w.stufe in OHNE_KRAFT:
             return f'Der Akku ist zu leer, {akku.volt(volt)} an den Motoren. Erst laden, dann neu freigeben.'
@@ -635,7 +636,7 @@ class WaechterNode(Node):
                 self.einzeln.release()
         else:
             with self.lock:                                  # sofort, auch wenn gerade noch eine Freigabe läuft
-                self.w.senken('Eine Person schaltet ab.')
+                self.w.senken(EINE_PERSON)
             with self.einzeln:
                 response.success, response.message = self.abschalten()
         self.publish()
@@ -711,7 +712,7 @@ class WaechterNode(Node):
         if self.w.stufe == UNKLAR:
             self.feststellen(alle=False)
             with self.lock:
-                self.w.senken('Eine Person schaltet ab.')
+                self.w.senken(EINE_PERSON)
         treiber = self.cm.wait_for_service(timeout_sec=2.0)  # ohne ihn geht es auch
         if treiber:
             self.schalte(aus=[self.get_parameter('regler').value])

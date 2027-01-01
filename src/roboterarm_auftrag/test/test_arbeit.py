@@ -20,6 +20,7 @@ from roboterarm_interfaces.msg import Ergebnis  # noqa: E402
 from roboterarm_planning import aufrecht, flaeche, griff, griffablauf, griffmeldung, szene  # noqa: E402
 from roboterarm_planning.planer import Abgebrochen  # noqa: E402
 from roboterarm_planning.pruefung import held_surface  # noqa: E402
+from roboterarm_robstride.waechter import EINE_PERSON  # noqa: E402
 from std_msgs.msg import String  # noqa: E402
 
 BEREIT = {'verbunden': True, 'freigegeben': True, 'referenziert': True, 'haelt': False, 'verloren': False}
@@ -169,11 +170,14 @@ LEER = {'akku': 'leer', 'akku_text': 'Der Akku ist fast leer: 32,0 V an den Moto
 @pytest.mark.parametrize('waechter, grund, im_text', [
     ({'zustand': 'senkt', **LEER}, ausgang.AKKU_LEER, '32,0 V'), ({'zustand': 'aus', **LEER}, ausgang.AKKU_LEER, '32,0 V'),
     ({'zustand': 'senkt', 'akku': 'gut', 'grund': 'arm_j2 ist 91 °C heiß.'}, ausgang.STOERUNG, '91 °C'),
-    ({'zustand': 'haelt', 'akku': None, 'grund': 'arm_j4 hat sich abgeschaltet.'}, ausgang.STOERUNG, 'arm_j4')])
+    ({'zustand': 'haelt', 'akku': None, 'grund': 'arm_j4 hat sich abgeschaltet.'}, ausgang.STOERUNG, 'arm_j4'),
+    ({'zustand': 'senkt', 'akku': 'gut', 'grund': EINE_PERSON}, ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat'),
+    ({'zustand': 'aus', 'akku': 'gut', 'grund': f'Abgesenkt. {EINE_PERSON}'}, ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat')])
 def test_when_the_guard_takes_over_the_order_says_why(a, waechter, grund, im_text, haelt):
     """Er bricht die Fahrt ab. Für dieses Programm sieht es aus, als hätte nur sie nicht geklappt."""
     a.vor, a.kennt_umgebung = 0.68, True
     a.gehalten, a.wo, a.looker.joints = (dose(), AM_TISCH, np.full(6, 0.5)) if haelt else (None, UNTERWEGS, np.full(6, 0.5))
+    a.greifer.status['haelt'] = haelt
 
     def bricht_ab(*_, **__):
         a.looker.fahrten.append('abgebrochen')
@@ -186,6 +190,24 @@ def test_when_the_guard_takes_over_the_order_says_why(a, waechter, grund, im_tex
     assert ('noch im Greifer' in e.text) == (haelt and grund == ausgang.AKKU_LEER) and a.wo == (HAELT if haelt else UNTERWEGS)
     versucht = len(a.looker.fahrten)
     assert a._aufraeumen(Ende(ausgang.KEIN_WEG)).grund == ausgang.KEIN_WEG and len(a.looker.fahrten) == versucht, 'er plant nicht weiter'
+
+
+def test_an_object_lost_while_the_guard_lowers_the_arm_is_noticed(a):
+    """Der Auftrag ist dann schon zu Ende. Sonst glaubte das Programm für immer, er sei noch im Greifer, und holte nichts mehr."""
+    a.vor, a.kennt_umgebung = 0.68, True
+    a.gehalten, a.wo, a.looker.joints = dose(), HAELT, np.zeros(6)
+    a.greifer.status.update(haelt=False, verloren=True)
+    e = a.ausfuehren('holen', holen())
+    assert (e.grund, e.weiter, e.in_der_hand) == (griffmeldung.VERLOREN, ausgang.PERSON, False) and a.gehalten is None
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN
+
+
+def test_it_fetches_nothing_while_nobody_knows_the_voltage(a):
+    a.waechter = {'zustand': 'geregelt', 'akku': 'unbekannt', 'akku_text': 'Die Motoren melden ihre Spannung nicht mehr.'}
+    e = a.ausfuehren('holen', holen())
+    assert (e.grund, e.weiter) == (ausgang.STOERUNG, ausgang.PERSON) and 'Spannung nicht mehr' in e.text
+    a.kennt_umgebung = True
+    assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN, 'ablegen geht'
 
 
 def test_it_stops_at_once_when_the_guard_takes_over(a):

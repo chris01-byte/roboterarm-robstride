@@ -44,6 +44,8 @@ from .frei import FreierWeg
 
 UNKLAR, AUS, FREI, GEREGELT, PAUSE, HAELT, SENKT = 'unklar', 'aus', 'frei', 'geregelt', 'pause', 'haelt', 'senkt'
 OHNE_KRAFT = (AUS, FREI)    # In jeder anderen Stufe könnte ein Motor den Arm gerade halten
+OBEN = (GEREGELT, PAUSE, HAELT)     # hier hält ihn jemand, und er geht nicht schon nach unten
+EINE_PERSON = 'Eine Person schaltet ab.'
 STILLE = 0.5                # so lange dürfen Sollwerte ausbleiben, bevor der Wächter selbst hält, s. Eilig ist es nicht:
                             # Die Motoren halten auch ohne ihn
 AKTUELL = 0.5               # so alt darf eine Rückmeldung sein, die noch etwas über den Motor sagt, s
@@ -449,12 +451,18 @@ class Waechter:
         if self.stufe in (PAUSE, HAELT) and len(frisch) == len(self.gelenke) and \
                 all(fb.mode != p.MODE_RUN for _, fb in frisch.values()):
             self._aus('Alle Motoren sind aus, vermutlich war der Strom weg. Der Arm ist gefallen.')
-        if self.temperatur and self.stufe in (GEREGELT, PAUSE, HAELT):
+        if self.temperatur and self.stufe in OBEN:
             m = max(self.temperatur, key=self.temperatur.get)
             if self.temperatur[m] >= self.cfg.hot:
                 self.senken(f'{self.gelenke[m].name} ist {self.temperatur[m]:.0f} °C heiß.')
-        if self.stufe in (GEREGELT, PAUSE, HAELT) and self.akku.stufe == akku.LEER:
-            self.senken(self.akku.hinweis())
+        _, voll, satz = self.akku.lage()
+        if self.stufe in OBEN and voll == akku.LEER:
+            self.senken(satz)
+
+    def akku_lage(self):
+        """(V, Stufe, Satz für die Person) des Akkus. Ist der Arm aus, darf auch der Strom der Motoren aus sein: Dann fehlt nichts."""
+        volt, voll, satz = self.akku.lage()
+        return (volt, None, None) if voll == akku.UNBEKANNT and self.stufe not in OBEN else (volt, voll, satz)
 
     def zustand(self):
         letzte = self.sperren[-1] if self.sperren else None
@@ -463,13 +471,13 @@ class Waechter:
             grenzen = {str(m): round(v, 3) for m, v in sorted(self.momentgrenzen.items())}
         frisch = self._frisch() if self.hoert_zu else {}
         warm = {self.gelenke[m].name: round(t, 1) for m, t in sorted(self.temperatur.items()) if t >= self.cfg.warm}
+        volt, voll, satz = self.akku_lage()
         return {'zustand': self.stufe, 'grund': self.grund, 'aufgehalten': self.aufgehalten,
                 'ohne_kraft': [self.gelenke[m].name for m, (_, fb) in sorted(frisch.items()) if fb.mode != p.MODE_RUN],
                 'stumm': [j.name for m, j in sorted(self.gelenke.items())
                           if (m not in frisch if self.hoert_zu else m in self.schweigt)],
                 'zu_warm': warm or None, 'liegt_auf': self.liegt_auf,
-                'akku': self.akku.stufe, 'akku_text': self.akku.hinweis(),
-                'spannung_v': None if self.akku.wert is None else round(self.akku.wert, 2),
+                'akku': voll, 'akku_text': satz, 'spannung_v': None if volt is None else round(volt, 2),
                 'fenster_offen': self.fenster_offen, 'durchgelassen': self.durchgelassen,
                 'gesperrt': len(self.sperren), 'letzte_sperre_motor': letzte.motor if letzte else None,
                 'ohne_moment_bis_regler': self.stufe == FREI, 'ohne_moment': self.ohne_moment,

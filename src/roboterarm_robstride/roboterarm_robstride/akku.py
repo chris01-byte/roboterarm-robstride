@@ -11,16 +11,18 @@ Fahren die Räder an, bricht die Spannung kurz ein, bremsen sie, steigt sie. Es 
 Sekunden über alle Motoren. Ein einzelner Motor, der falsch misst, ändert daran nichts. Unter dauernder Last liegt die Spannung etwas
 unter der des ruhenden Akkus, dann kommt beides etwas früher.
 
-Antwortet niemand, weiß der Wächter nichts und tut hier nichts: Einen Ausfall am Bus behandelt er schon auf seine Weise.
+Antwortet niemand mehr, weiß der Wächter nichts und legt deshalb auch nichts ab: Einen Ausfall am Bus behandelt er schon auf seine
+Weise. Er sagt es aber, denn der Arm ist dann vor einem leeren Akku nicht mehr geschützt.
 """
 import math
 import statistics
 import time
 from collections import deque
 
-GUT, NIEDRIG, LEER = 'gut', 'niedrig', 'leer'
+GUT, NIEDRIG, LEER, UNBEKANNT = 'gut', 'niedrig', 'leer', 'unbekannt'
 FENSTER = 10.0              # über so viele Sekunden zählt der mittlere Wert
 MINDESTENS, MOTOREN = 6, 3  # so viele Werte von so vielen Motoren braucht er dafür
+OHNE_WERT = 5.0             # so viele Sekunden ohne mittleren Wert, dann ist der Akku unbekannt
 ERHOLT = 0.5                # V: So weit muss die Spannung über einer Schwelle liegen, bis sie nicht mehr gilt
 MOEGLICH = 5.0, 100.0       # V: Was ein Motor außerhalb davon meldet, ist keine Spannung
 ERLAUBT = 20.0, 60.0        # V: Dazwischen müssen die Schwellen liegen, für die Motoren sind 24 bis 60 V vorgesehen
@@ -41,43 +43,45 @@ class Akku:
             raise ValueError(f'Akku: Es muss {volt(ERLAUBT[0])} <= ablegen < warnung <= {volt(ERLAUBT[1])} gelten, oder beides 0 an '
                              f'einem Netzteil. Eingestellt sind {volt(warnung)} und {volt(ablegen)}.')
         self._werte = deque()                   # (Zeit, Motor, V)
-        self._stufe = None
+        self._stufe, self._gewusst = None, uhr()    # wann es zuletzt einen mittleren Wert gab
 
     def messung(self, motor, wert):
         """Ein Motor meldet seine Spannung."""
         if math.isfinite(wert) and MOEGLICH[0] <= wert <= MOEGLICH[1]:
             self._werte.append((self.uhr(), motor, wert))
 
-    @property
-    def wert(self):
-        """Der mittlere Wert der letzten Sekunden, V. None: noch zu wenig oder nichts Neues gemessen."""
-        seit = self.uhr() - FENSTER
-        while self._werte and self._werte[0][0] < seit:
+    def lage(self):
+        """(mittlerer Wert der letzten Sekunden in V oder None, Stufe, Satz für die Person oder None), alle drei aus demselben
+        Augenblick: Nacheinander gefragt, könnte dazwischen ein Wert verfallen.
+
+        Stufe ist gut, niedrig, leer oder unbekannt. None: noch nichts gemessen, oder der Arm hängt an einem Netzteil."""
+        jetzt = self.uhr()
+        while self._werte and self._werte[0][0] < jetzt - FENSTER:
             self._werte.popleft()
-        if len(self._werte) < MINDESTENS or len({m for _, m, _ in self._werte}) < MOTOREN:
+        genug = len(self._werte) >= MINDESTENS and len({m for _, m, _ in self._werte}) >= MOTOREN
+        v = statistics.median(v for *_, v in self._werte) if genug else None
+        if v is not None:
+            self._gewusst = jetzt
+        self._stufe = self._einordnen(v, jetzt - self._gewusst)
+        return v, self._stufe, self._satz(v)
+
+    def _einordnen(self, v, ohne):
+        if not self.ein:
             return None
-        return statistics.median(v for *_, v in self._werte)
+        if v is None:
+            return UNBEKANNT if ohne > OHNE_WERT else None
+        if v < self.ablegen + (ERHOLT if self._stufe == LEER else 0.0):
+            return LEER
+        if v < self.warnung + (ERHOLT if self._stufe in (NIEDRIG, LEER) else 0.0):
+            return NIEDRIG
+        return GUT
 
-    @property
-    def stufe(self):
-        """gut, niedrig oder leer. None: nicht gemessen, oder der Arm hängt an einem Netzteil."""
-        v = self.wert
-        if v is None or not self.ein:
-            self._stufe = None
-        elif v < self.ablegen + (ERHOLT if self._stufe == LEER else 0.0):
-            self._stufe = LEER
-        elif v < self.warnung + (ERHOLT if self._stufe in (NIEDRIG, LEER) else 0.0):
-            self._stufe = NIEDRIG
-        else:
-            self._stufe = GUT
-        return self._stufe
-
-    def hinweis(self):
-        """Was die Person wissen soll, None: nichts."""
-        stufe = self.stufe
-        if stufe == NIEDRIG:
-            return f'Der Akku wird leer: {volt(self.wert)} an den Motoren. Bitte bald laden. Unter {volt(self.ablegen)} legt sich der ' \
-                   'Arm von selbst ab.'
-        if stufe == LEER:
-            return f'Der Akku ist fast leer: {volt(self.wert)} an den Motoren. Bitte laden.'
+    def _satz(self, v):
+        if self._stufe == NIEDRIG:
+            return f'Der Akku wird leer: {volt(v)} an den Motoren. Bitte bald laden. Unter {volt(self.ablegen)} legt sich der Arm von ' \
+                   'selbst ab.'
+        if self._stufe == LEER:
+            return f'Der Akku ist fast leer: {volt(v)} an den Motoren. Bitte laden.'
+        if self._stufe == UNBEKANNT:
+            return 'Die Motoren melden ihre Spannung nicht mehr. Der Arm merkt so nicht, wenn der Akku leer wird. Bitte nachsehen.'
         return None

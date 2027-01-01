@@ -7,7 +7,7 @@ import pytest
 
 from roboterarm_robstride import joints
 from roboterarm_robstride import protocol as p
-from roboterarm_robstride.akku import GUT, LEER, NIEDRIG, Akku
+from roboterarm_robstride.akku import GUT, LEER, NIEDRIG, UNBEKANNT, Akku
 from roboterarm_robstride.waechter import AUS, GEREGELT, HAELT, PAUSE, SENKT, Waechter
 
 CFG = joints.load()
@@ -34,6 +34,11 @@ def akku(uhr):
     return Akku(35.0, 33.0, uhr)
 
 
+def voll(akku):
+    """gut, niedrig, leer oder unbekannt."""
+    return akku.lage()[1]
+
+
 def messen(akku, uhr, sekunden, volt, falsch=None):
     """Zweimal in der Sekunde meldet der nächste Motor volt(s seit Beginn). Gibt (s, Stufe) bei jedem Wechsel zurück."""
     wechsel, beginn = [], uhr.t
@@ -41,9 +46,16 @@ def messen(akku, uhr, sekunden, volt, falsch=None):
         uhr.t += 0.5
         motor = MOTOREN[n % 6]
         akku.messung(motor, falsch if falsch and motor == 3 else volt(uhr.t - beginn) if callable(volt) else volt)
-        if not wechsel or akku.stufe != wechsel[-1][1]:
-            wechsel.append((uhr.t - beginn, akku.stufe))
+        if not wechsel or voll(akku) != wechsel[-1][1]:
+            wechsel.append((uhr.t - beginn, voll(akku)))
     return wechsel
+
+
+def still(akku, uhr, sekunden):
+    """Niemand meldet etwas. Der Wächter sieht trotzdem weiter nach."""
+    for _ in range(round(sekunden * 10)):
+        uhr.t += 0.1
+        akku.lage()
 
 
 def test_an_emptying_battery_warns_first_and_is_empty_before_it_switches_off(akku, uhr):
@@ -64,7 +76,7 @@ def test_a_short_dip_or_peak_changes_nothing(akku, uhr, einbruch):
 def test_a_dip_hides_no_empty_battery(akku, uhr):
     """Bremst der Roboter immer wieder, steigt die Spannung jedes Mal kurz. Leer ist der Akku trotzdem."""
     messen(akku, uhr, 20.0, lambda s: 40.0 if s % 10.0 < 3.0 else 32.5)
-    assert akku.stufe == LEER
+    assert voll(akku) == LEER
 
 
 @pytest.mark.parametrize('falsch', [22.0, 59.0])
@@ -75,29 +87,32 @@ def test_one_motor_that_measures_wrong_changes_nothing(akku, uhr, falsch):
 
 def test_without_answers_it_knows_nothing(akku, uhr):
     messen(akku, uhr, 20.0, 32.0)
-    uhr.t += 10.1
-    assert akku.wert is None and akku.stufe is None and akku.hinweis() is None
+    still(akku, uhr, 12.0)
+    assert akku.lage() == (None, None, None)
+    still(akku, uhr, 2.0)
     for motor in (1, 2, 1, 2, 1, 2, 1):                     # zwei Motoren sind zu wenig
         akku.messung(motor, 32.0)
-    assert akku.stufe is None
+    assert voll(akku) == UNBEKANNT
     for wert in (float('nan'), 0.0, 1e9):                   # das ist keine Spannung
         akku.messung(4, wert)
-    assert akku.stufe is None
+    assert voll(akku) == UNBEKANNT
     akku.messung(4, 32.0)
-    assert akku.stufe == LEER
+    assert voll(akku) == LEER
 
 
 def test_it_counts_as_charged_only_with_some_distance(akku, uhr):
     """Ohne Last erholt sich ein Akku ein wenig. Sonst legte sich der Arm ab und ließe sich gleich wieder freigeben, hin und her."""
     for volt, stufe in ((32.9, LEER), (33.3, LEER), (33.6, NIEDRIG), (35.3, NIEDRIG), (35.6, GUT), (35.1, GUT), (34.9, NIEDRIG)):
         messen(akku, uhr, 15.0, volt)
-        assert akku.stufe == stufe, volt
+        assert voll(akku) == stufe, volt
 
 
 def test_at_a_power_supply_it_only_measures(uhr):
     netzteil = Akku(0.0, 0.0, uhr)
     messen(netzteil, uhr, 20.0, 24.0)
-    assert netzteil.wert == 24.0 and netzteil.stufe is None and netzteil.hinweis() is None and netzteil.eingestellt
+    assert netzteil.lage() == (24.0, None, None) and netzteil.eingestellt
+    uhr.t += 60.0
+    assert netzteil.lage() == (None, None, None)
 
 
 @pytest.mark.parametrize('warnung, ablegen', [(33.0, 35.0), (35.0, 35.0), (35.0, 0.0), (0.0, 33.0), (35.0, 12.0), (80.0, 33.0)])
@@ -127,6 +142,49 @@ def test_a_hanging_arm_stays_as_it_is(uhr):
     messen(w.akku, uhr, 20.0, 32.0)
     w.pruefen()
     assert w.stufe == AUS and w.takt() == []
+
+
+@pytest.mark.parametrize('stufe, sagt_es', [(GEREGELT, True), (PAUSE, True), (HAELT, True), (AUS, False)])
+def test_it_says_so_when_the_motors_stop_reporting_their_voltage(uhr, stufe, sagt_es):
+    """Der Bus geht, nur die Spannung kommt nicht mehr. Ohne Hinweis merkte niemand, dass der Schutz fehlt. Ist der Arm aus, darf auch
+    sein Strom aus sein."""
+    w = Waechter(CFG, clock=uhr, versorgung=Akku(35.0, 33.0, uhr))
+    w.stufe = stufe
+    uhr.t += 4.9
+    assert w.zustand()['akku'] is None, 'gleich nach dem Start hat noch niemand geantwortet'
+    messen(w.akku, uhr, 20.0, 36.0)
+    still(w.akku, uhr, 12.0)
+    w.pruefen()
+    assert w.zustand()['akku'] is None, 'das kann noch ein kurzer Aussetzer sein'
+    still(w.akku, uhr, 1.0)
+    w.pruefen()
+    z = w.zustand()
+    assert (z['akku'] == UNBEKANNT, 'melden ihre Spannung nicht mehr' in str(z['akku_text'])) == (sagt_es, sagt_es)
+    assert z['spannung_v'] is None and w.stufe == stufe, 'ablegen soll er ihn deshalb nicht'
+    messen(w.akku, uhr, 20.0, 36.0)
+    assert w.zustand()['akku'] == GUT and w.zustand()['akku_text'] is None
+
+
+@pytest.mark.parametrize('volt', [36.0, 34.0, 32.0])
+def test_a_reading_that_expires_while_it_calculates_does_no_harm(volt):
+    """Die Uhr läuft auch zwischen zwei Zeilen weiter. Ein Fehler hier beendete den Wächter, und der hält den Arm."""
+    class Laeuft(Uhr):
+        def __call__(self):
+            self.t += 0.01
+            return self.t
+    gesehen = set()
+    for versatz in range(20):                               # so verfällt einmal auch genau zwischen diesen zwei Zeilen ein Wert
+        uhr = Laeuft()
+        w = Waechter(CFG, clock=uhr, versorgung=Akku(35.0, 33.0, uhr))
+        w.soll = {j.can_id: p.make_motion(j.can_id, j.profile, 0.4, 0.0, 0.0, j.kp, j.kd) for j in CFG.joints}
+        messen(w.akku, uhr, 20.0, volt)
+        uhr.t += 7.0 + 0.01 * versatz
+        for _ in range(40):
+            w.stufe = GEREGELT
+            w.pruefen()
+            z = w.zustand()
+            gesehen.add((z['akku'], z['spannung_v']))
+    assert len(gesehen) == 2 and all((a is None) == (v is None) for a, v in gesehen), gesehen
 
 
 @pytest.fixture

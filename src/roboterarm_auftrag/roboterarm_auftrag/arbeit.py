@@ -22,6 +22,7 @@ from roboterarm_planning.flaeche_lesen import Flaechenleser
 from roboterarm_planning.planer import Abgebrochen
 from roboterarm_planning.pruefung import held_surface
 from roboterarm_robstride import akku, joints
+from roboterarm_robstride.waechter import EINE_PERSON
 from std_msgs.msg import String
 
 from . import ausgang, greifer
@@ -193,7 +194,7 @@ class Arbeit:
         if zustand is None or self.looker.joints is None:
             raise Ende(ausgang.STOERUNG, 'Der Arm antwortet nicht. Bitte nachsehen, ob er Strom hat.')
         if zustand in ('haelt', 'senkt'):
-            raise Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {self.waechter.get("grund") or zustand}')
+            raise self._vom_waechter()
         if zustand != 'geregelt' or self.planer.reference() is None:
             raise Ende(ausgang.NICHT_FREIGEGEBEN)
         if not self.greifer.da:
@@ -203,6 +204,8 @@ class Arbeit:
         self.nachsehen()
         if self._abgleich:
             self._abgleichen()
+        if self.gehalten is not None and self.greifer.verloren:     # zwischen zwei Aufträgen, zum Beispiel beim Absenken
+            raise Ende(griffmeldung.VERLOREN)
         self._begonnen = True
 
     def _abgleichen(self):
@@ -252,6 +255,13 @@ class Arbeit:
         """Hält oder senkt der Wächter den Arm gerade selbst, oder ist er aus? Dann gehen die Bahnen dieses Programms nicht mehr durch."""
         return self.waechter.get('zustand') in ('haelt', 'senkt', 'aus')
 
+    def _vom_waechter(self):
+        """Warum der Wächter den Arm hält, senkt oder abgeschaltet hat, als Ende des Auftrags."""
+        grund = self.waechter.get('grund') or self.waechter.get('zustand')
+        if EINE_PERSON in grund:                                # das ist keine Störung
+            return Ende(ausgang.NICHT_FREIGEGEBEN, 'Eine Person hat den Arm abgeschaltet.')
+        return Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {grund}')
+
     def _am_waechter(self, ende):
         """Hat der Wächter den Arm übernommen, scheiterte der Auftrag daran, auch wenn hier nur eine Fahrt abbrach."""
         if ende.grund in (*ausgang.GELUNGEN, griffmeldung.VERLOREN):
@@ -263,13 +273,11 @@ class Arbeit:
         if self.wo != IN_RUHE:                                  # wohin er ihn senkte, hat hier niemand geplant
             self.wo = UNTERWEGS if self.gehalten is None else HAELT
         if self.waechter.get('akku') == akku.LEER:
-            text = ('Der Arm legt sich ab. ' if self.waechter['zustand'] == 'senkt' else '') + str(self.waechter.get('akku_text'))
-            if self.gehalten is not None:
+            text = ('Der Arm legt sich ab. ' if self.waechter['zustand'] == 'senkt' else '') + (self.waechter.get('akku_text') or '')
+            if self.gehalten is not None and self.greifer.haelt:
                 text += f' {f"„{self.gehalten.name}“" if self.gehalten.name else "Der Gegenstand"} ist noch im Greifer.'
             return Ende(ausgang.AKKU_LEER, text)
-        if self.waechter.get('grund') and ende.grund != ausgang.NICHT_FREIGEGEBEN:
-            return Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {self.waechter["grund"]}')
-        return ende
+        return self._vom_waechter() if self.waechter.get('grund') and ende.grund != ausgang.NICHT_FREIGEGEBEN else ende
 
     def _aufraeumen(self, ende):
         """Mit leerer Hand geht der Arm nach einem misslungenen Auftrag von selbst zurück in die Ruhe."""
@@ -474,6 +482,8 @@ class Arbeit:
             raise Ende(ausgang.HAND_VOLL)
         if self.waechter.get('akku') in (akku.NIEDRIG, akku.LEER):
             raise Ende(ausgang.AKKU_LEER)                       # Abstellen und Ablegen gehen noch, Neues fängt er nicht mehr an
+        if self.waechter.get('akku') == akku.UNBEKANNT:
+            raise Ende(ausgang.STOERUNG, f'Der Arm hat eine Störung: {self.waechter.get("akku_text")}')
         self.in_ruhe()                                          # erst hängen: Sonst verdeckt der Arm, was neben ihm steht
         ort = self.im_roboter(ziel.ort)
         self.schritt('messen', 'Der Roboter misst die Fläche.')
