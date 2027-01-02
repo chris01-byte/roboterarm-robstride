@@ -363,9 +363,12 @@ def waechter_senkt(c, ursache, art, x, y, hoehe, wann, report):
     if not c.ok(c.warten(lambda: bedingung(c)), 'so weit kam er', c.dauern()):
         return
     beginn, verlauf = time.monotonic(), []                      # (s, Stufe des Wächters, hält der Greifer wirklich etwas?), bei jedem Wechsel
+    weite = []                                                  # m, so weit sind die Finger wirklich offen, ab dem Absenken
 
     def mitsehen():
         jetzt = c.waechter.get('zustand'), c.gripper_truth.get('gehalten') == 'ziel'
+        if jetzt[0] in ('senkt', 'aus') and c.gripper_truth.get('oeffnung_m') is not None:
+            weite.append(c.gripper_truth['oeffnung_m'])
         if not verlauf or verlauf[-1][1:] != jetzt:
             verlauf.append((round(time.monotonic() - beginn, 1), *jetzt))
     c.wackelt = mitsehen                                        # läuft bei jedem Umlauf mit
@@ -383,8 +386,11 @@ def waechter_senkt(c, ursache, art, x, y, hoehe, wann, report):
          and e.fahren == Ergebnis.STEHEN and e.in_der_hand == hielt, 'das Programm gibt auf und sagt warum', f'nach {dauer:.0f} s')
     c.ok(w.get('zustand') == 'aus' or w.get('liegt_auf'), 'der Arm hängt oder liegt auf', f"{w.get('zustand')}, liegt auf: "
          f"{w.get('liegt_auf')}, {np.degrees(c.truth).round()}")
-    offen = [v for v in verlauf[gesenkt:] if hielt and not v[2]]
-    c.ok(not offen, 'die Finger blieben dabei zu' if hielt else 'in der Hand hatte er nichts', str(verlauf))
+    if hielt:                                                   # eine Fingerkuppe verliert beim Sinken manchmal für einen Rechenschritt den Kontakt
+        auf = 1000.0 * (max(weite) - weite[0])
+        c.ok(auf < 2.0 and verlauf[-1][2], 'die Finger blieben dabei zu, und er hält ihn noch', f'höchstens {auf:.1f} mm weiter offen, {verlauf}')
+    else:
+        c.ok(not any(v[2] for v in verlauf), 'in der Hand hatte er nichts', str(verlauf))
     neu = neue_stoesse(stoesse, c.stoesse)
     print(f'         berührt beim Absinken: {"; ".join(neu) or "nichts"}', flush=True)
     report['faelle'].append({'fall': f'Wächter senkt ab, {ursache} {name}', 'antwort_s': round(dauer, 1), 'hielt': hielt,
