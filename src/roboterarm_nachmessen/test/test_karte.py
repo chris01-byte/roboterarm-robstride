@@ -347,6 +347,29 @@ def test_what_the_robot_leaves_out_the_arm_looks_at_itself():
     assert flaeche.FRONT_VOR + LUFT >= umgebung.AN_DER_KANTE
 
 
+def test_the_robot_itself_is_no_foreign_thing_in_front_of_the_edge(world):
+    """Der Kasten des L2 ragt vor der Kante in die Karte hinein. Als fremdes Ding sperrte er um sich herum alles, und der Arm kam nicht durch."""
+    scene = world.scene
+    l2 = next(b for b in scene.obstacles if b.name == 'koerper_l2_gehaeuse')
+    dort = np.array(l2.center) + [l2.size[0] / 2, 0.0, 0.0]
+    assert karte.VORN - (scene.table_front_x - dort[0]) > 0.03                    # er ragt wirklich hinein
+    lage, rng = world.look_at(dort, 0.35, 15, -75), np.random.default_rng(1)
+    fest = [tiefe.Box(b.name, b.center, b.size, b.yaw) for b in scene.obstacles]
+    fremd = tiefe.Box('fremd', tuple(dort + [0.02, -0.12, 0.0]), (0.03, 0.03, 0.06))
+
+    def davor(*dinge, roboter=True):
+        k = karte.Karte(scene)
+        k.roboter = k.roboter if roboter else []
+        k.sehen(world.camera, lage, world.trim(tiefe.render(tiefe.averaged(world.camera, 4), lage, fest + list(dinge), rng=rng), lage), 4)
+        return k, (k.zustand[:A, :, O:] == karte.BELEGT).sum()
+    assert davor(roboter=False)[1] > 30                                         # so war es
+    k, belegt = davor()
+    assert belegt == 0
+    drin = l2.contains(k.mitten(), 0.005).reshape(k.form)
+    assert drin.any() and not (k.zustand[drin] == karte.FREI).any()             # aber frei wird dadurch nichts
+    assert davor(fremd)[1] > 20                                                 # und ein fremdes Ding daneben bleibt eines
+
+
 def test_the_measured_object_is_taken_out_and_its_neighbour_is_not(world):
     scene = tisch(world)
     x, oben = KANTE + 0.12, scene.table_top_z

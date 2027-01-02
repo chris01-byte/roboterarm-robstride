@@ -21,6 +21,7 @@ from roboterarm_planning.koerper_pruefen import umriss
 from roboterarm_planning.pruefung import check_path, clearances, duenner, fill_in, held_surface
 
 from . import blick, kuenstlich, messen
+from .tiefe import box_hits
 
 # So viel Raum hinter der Kante braucht der Arm für einen Griff, m, um die Stelle herum: 103 Griffe an Flächen von 0,55 bis
 # 0,94 m belegten bis 4 cm dahinter, 18 cm nach außen, 10 cm nach innen und 22 cm in die Höhe (26.12.2026).
@@ -122,14 +123,15 @@ def leer_gesehen(karte, ort, radius, hoehen=(0.02, 0.06)):
 class Bedarf:
     """Der Raum, den der Arm braucht (Maske), und was davon noch unbekannt ist."""
 
-    def __init__(self, karte, maske):
-        self.karte, self.ohne_grund = karte, karte.ohne_grund()
+    def __init__(self, karte, maske, koerper=()):
+        """koerper: was vom Roboter selbst im Bild stehen kann, siehe mit_ecken."""
+        self.karte, self.ohne_grund, self.koerper = karte, karte.ohne_grund(), koerper
         self.maske = offen = maske & (karte.zustand == karten.UNBEKANNT)
         self.offen = int(offen.sum())
         nummer = np.argwhere(offen)
         if len(nummer) > VIELE:                         # zum Schätzen reicht dann jede achte Zelle
             nummer = nummer[np.all(nummer % 2 == 0, axis=1)]
-        self.zellen = karte.ort(nummer)
+        self.nummer, self.zellen = nummer, karte.ort(nummer)
         # Vor der Kante genügt es, wenn sie gleich dahinter frei ist (karte.vor_der_oeffnung).
         davor = np.flatnonzero((nummer[:, 0] < karten.KANTE) & (nummer[:, 2] >= karten.OBEN))
         kante = np.column_stack([np.full(len(davor), karten.KANTE + 1), nummer[davor, 1:]])
@@ -140,28 +142,42 @@ class Bedarf:
         self.belegt = karte.ort(belegt[belegt.sum(axis=1) % 4 == 0])    # jede vierte füllt die groben Blöcke auch
 
     def zeigt(self, kamera, lage, greifer=None, platte_bis=np.inf):
-        """Geschätzter Anteil des Unbekannten, den ein Blick aus dieser Lage zeigt. greifer: sein festes Tiefenbild.
+        """Geschätzter Anteil des Unbekannten, den ein Blick aus dieser Lage zeigt, siehe sichtbar."""
+        return float(self.sichtbar(kamera, lage, greifer, platte_bis).mean()) if len(self.zellen) else 0.0
+
+    def sichtbar(self, kamera, lage, greifer=None, platte_bis=np.inf):
+        """Welche der Zellen dieser Blick vermutlich zeigt, (n,). greifer: sein festes Tiefenbild.
 
         platte_bis: Dicht über der Platte sagt ein Bild nur bis zu dieser Entfernung etwas aus (karte.Karte.platte_bis).
         """
-        if not len(self.zellen):
-            return 0.0
+        zeigt = np.zeros(len(self.zellen), bool)
         p = (self.auch - lage[:3, 3]) @ lage[:3, :3]
         z, (u, v) = p[:, 2], _bildpunkt(kamera, p)
         im_bild = (z > kamera.min_range) & (u >= 0) & (u < kamera.width) & (v >= 0) & (v < kamera.height)
         if not im_bild.any():
-            return 0.0
+            return zeigt
         dahinter = self._hintergrund(kamera, lage, greifer)[v[im_bild] // BLOCK, u[im_bild] // BLOCK]
         frei = (dahinter > 0) & (z[im_bild] + np.where(self.niedrig[im_bild], -0.02, 0.01) < dahinter)
         frei &= ~self.niedrig[im_bild] | (z[im_bild] < platte_bis)
-        zeigt = np.zeros(len(self.zellen), bool)
         zeigt[self.stelle[im_bild][frei]] = True
-        return float(zeigt.mean())
+        return zeigt
+
+    def umsonst(self, sichtbar):
+        """Maske: Was ein Blick zeigen sollte (sichtbar) und jetzt noch unbekannt ist, samt den Zellen ringsum. Leer, wenn er etwas zeigte.
+
+        Was gar nicht im Bild war, zählt nicht. Sonst galt eine einzige letzte Zelle als hoffnungslos, obwohl noch kein Blick ihr galt, und
+        der Arm nahm lieber einen Weg, auf dem 81 fehlten (02.01.2027).
+        """
+        rest, erwartet = np.zeros(self.karte.form, bool), self.nummer[sichtbar]
+        offen = self.karte.zustand[tuple(erwartet.T)] == karten.UNBEKANNT
+        if offen.sum() > 0.9 * len(erwartet):           # auch die Zellen ringsum wird er so nicht zu sehen bekommen
+            rest[tuple(erwartet[offen].T)] = True
+            rest = ndimage.binary_dilation(rest, iterations=3)
+        return rest
 
     def _hintergrund(self, kamera, lage, greifer):
-        """Was die Kamera von dort sähe, soweit bekannt, in groben Blöcken: Platte, schon Gesehenes und der Greifer (0)."""
-        u, v = np.meshgrid((np.arange(kamera.width // BLOCK) + 0.5) * BLOCK, (np.arange(kamera.height // BLOCK) + 0.5) * BLOCK)
-        strahl = np.stack([(u - kamera.cx) / kamera.fx, (v - kamera.cy) / kamera.fy, np.ones_like(u)], axis=-1) @ lage[:3, :3].T
+        """Was die Kamera von dort sähe, soweit bekannt, in groben Blöcken: Platte, schon Gesehenes, der Roboter und der Greifer (0)."""
+        strahl = _strahlen(kamera, lage)
         with np.errstate(divide='ignore', invalid='ignore'):
             platte, boden = ((z - lage[2, 3]) / strahl[..., 2] for z in (self.karte.ursprung[2], self.karte.boden))
         platte, boden = (np.where(weit > 0, weit, np.inf) for weit in (platte, boden))
@@ -170,12 +186,49 @@ class Bedarf:
         feld, drin = self.karte.grundfeld(auf.reshape(-1, 3))
         daneben[drin] |= self.ohne_grund[tuple(feld[drin].T)]           # ein früherer Blick fand dort keine
         tiefe = np.minimum(np.where(daneben.reshape(platte.shape), boden, platte), _davor(kamera, lage, self.belegt))
+        tiefe = np.minimum(tiefe, _roboter(kamera, lage, self.koerper))
         # Die Karte zählt eine Zelle nur, wenn auch ringsum nichts davor liegt und nirgends ein Wert fehlt, etwa neben der
         # Kante, wo nur noch der ferne Boden zu sehen wäre. Fehlende Werte und der Greifer sind deshalb wie etwas ganz Nahes.
         tiefe = np.where(tiefe <= kamera.max_range, tiefe, 0.0)
         if greifer is not None:
             tiefe = np.where(greifer[BLOCK // 2::BLOCK, BLOCK // 2::BLOCK] < 1.0, 0.0, tiefe)
         return ndimage.minimum_filter(tiefe, 3)
+
+
+def mit_ecken(koerper):
+    """Jeder Quader des Roboters mit seinen acht Ecken (8, 3)."""
+    aus = []
+    for b in koerper:
+        c, s = math.cos(b.yaw), math.sin(b.yaw)
+        ecke = np.stack(np.meshgrid(*[(-v / 2, v / 2) for v in b.size]), axis=-1).reshape(-1, 3)
+        aus.append((b, ecke @ np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]]) + b.center))
+    return aus
+
+
+def _strahlen(kamera, lage):
+    """Strahl durch die Mitte jedes groben Blocks, im Rahmen des Arms, so lang, dass er 1 m in Blickrichtung zurücklegt."""
+    u, v = np.meshgrid((np.arange(kamera.width // BLOCK) + 0.5) * BLOCK, (np.arange(kamera.height // BLOCK) + 0.5) * BLOCK)
+    return np.stack([(u - kamera.cx) / kamera.fx, (v - kamera.cy) / kamera.fy, np.ones_like(u)], axis=-1) @ lage[:3, :3].T
+
+
+def _roboter(kamera, lage, koerper):
+    """Tiefenbild in groben Blöcken, in dem nur der Roboter selbst steht, sonst unendlich.
+
+    Blickt die Kamera an seinem Turm vorbei vor die Kante, steht er oft davor. Ohne ihn hielt der Arm solche Blicke für die besten und sah
+    achtmal umsonst auf dieselben drei Zellen, bis ihm die Blicke ausgingen: an einem Platz der Griffserie dreimal von neun (02.01.2027).
+    """
+    weit, strahlen = np.full((kamera.height // BLOCK, kamera.width // BLOCK), np.inf), None
+    for b, ecken in koerper:
+        p = (ecken - lage[:3, 3]) @ lage[:3, :3]
+        if p[:, 2].max() <= kamera.min_range or p[:, 2].min() > kamera.max_range:
+            continue
+        if p[:, 2].min() > 0.0:
+            u, v = _bildpunkt(kamera, p)
+            if u.max() < 0 or u.min() >= kamera.width or v.max() < 0 or v.min() >= kamera.height:
+                continue
+        strahlen = _strahlen(kamera, lage) if strahlen is None else strahlen
+        weit = np.minimum(weit, box_hits(lage[:3, 3], strahlen, b))
+    return weit
 
 
 def _davor(kamera, lage, belegt):
@@ -262,6 +315,7 @@ class Umsicht:
         self.punkte = punkte(arm, self.q)
         # Der Körper des Roboters steht fest, was an ihn stößt, fällt gleich weg.
         self.koerper = self._koerper(world.scene)
+        self.im_weg = mit_ecken(self.koerper)
         flach, frei = self.punkte.reshape(-1, 3), np.ones(len(self.q), bool)
         for b in self.koerper:
             frei &= ~b.contains(flach).reshape(self.punkte.shape[:2]).any(axis=1)
@@ -310,7 +364,7 @@ class Umsicht:
         stehen in self.q. ohne: Nummern, die schon dran waren. nah: Hülle des Gegenstands, wenn die Kamera ihn dabei aus der
         Nähe ganz im Bild haben soll, um ihn auf genau (m) zu messen. fein: nicht aus dem Vorrat, sondern neue suchen.
         """
-        bedarf = Bedarf(karte, maske)
+        bedarf = Bedarf(karte, maske, self.im_weg)
         if not bedarf.offen and nah is None:
             return []
         if self._eng_in[0] is not karte or self._eng_in[1] != karte.bilder:
@@ -335,7 +389,8 @@ class Umsicht:
             passt[passt] = [ganz_zu_sehen(kamera, lage, greifer, nah, RAND[0]) for lage in lagen[passt]]
             # Auch nichts, was schon bekannt ist, darf davor stehen. Er selbst zählt nicht.
             andere = bedarf.belegt[~nah.contains(bedarf.belegt, 0.010)]
-            passt[passt] = [ganz_zu_sehen(kamera, lage, _davor(kamera, lage, andere), nah, 0.0) for lage in lagen[passt]]
+            passt[passt] = [ganz_zu_sehen(kamera, lage, np.minimum(_davor(kamera, lage, andere), _roboter(kamera, lage, self.im_weg)), nah, 0.0)
+                            for lage in lagen[passt]]
         return passt
 
     def _beste(self, karte, bedarf, nummern, nah, von, anzahl):
@@ -708,12 +763,12 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 continue                                # alle drei lehnte MoveIt ab, es gibt noch andere
             break
         lage, tiefe, bilder, eigenes = aufnehmen()
+        bedarf = None if gesucht is None or out.messung is None else Bedarf(karte, gesucht, umsicht.im_weg)
+        erwartet = bedarf and bedarf.sichtbar(world.camera, lage, world.gripper_depth())
         karte.sehen(world.camera, lage, tiefe, bilder, eigenes)
         out.blicke += 1
-        if gesucht is not None and out.messung is not None:
-            rest = gesucht & (karte.zustand == karten.UNBEKANNT)
-            if rest.sum() > 0.9 * gesucht.sum():        # auch die Zellen ringsum wird er so nicht zu sehen bekommen
-                vergeblich |= ndimage.binary_dilation(rest, iterations=3)
+        if bedarf:
+            vergeblich |= bedarf.umsonst(erwartet)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         wo, wie = (stelle, daneben) if out.messung is None else (out.messung.center[:2], 0.005)
         messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt, (world.camera, lage))

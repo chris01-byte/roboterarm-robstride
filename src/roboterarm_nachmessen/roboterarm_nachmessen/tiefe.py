@@ -206,7 +206,8 @@ def make_object(kind, spec, name, x, y, table_z, yaw=0.0):
     return Box(name, (x, y, table_z + spec['hoehe'] / 2), (spec['tiefe'], spec['breite'], spec['hoehe']), yaw)
 
 
-def _box_hits(o, d, box):
+def box_hits(o, d, box):
+    """How many times the ray d each ray from o needs to the box, BIG where it misses it."""
     c, s = math.cos(box.yaw), math.sin(box.yaw)
     r = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1.0]])          # world to box
     lo = r @ (o - np.array(box.center))
@@ -248,7 +249,7 @@ def _disc(o, d, x, y, z0, r_out, r_in=0.0):
 
 def hits(o, d, body):
     if isinstance(body, Box):
-        return _box_hits(o, d, body)
+        return box_hits(o, d, body)
     if isinstance(body, Bottle):
         return np.minimum.reduce([hits(o, d, part) for part in body.parts()])
     if isinstance(body, Cylinder):

@@ -49,6 +49,7 @@ GRUND_FORM = 30, 44             # Felder: 1,5 m hinter der Kante, 2,2 m breit
 VOR = 0.01                      # m: So genau stimmt die gemessene Kante meistens,
 VOR_HOECHSTENS = 0.02           # und so genau immer. Was so nah davor auf der Höhe der Fläche liegt, ist noch die Platte
 UMFELD = 0.02                   # m, siehe vor_der_oeffnung
+EIGEN = 0.010                   # m: So nah am Körper des Roboters ist ein Treffer er selbst, aus der Ferne mehr, siehe _am_roboter
 AUSSEN = 1.5                    # m, so weit reicht die Sperre um die Karte herum
 UNBEKANNT, FREI, BELEGT = 0, 1, 2
 KANTE, OBEN = round(VORN / ZELLE), round(UNTEN / ZELLE)     # Nummern der ersten Zelle hinter der Kante und der untersten über der Fläche
@@ -79,6 +80,7 @@ class Karte:
         self.platte = np.zeros(self.form[:2], bool)                 # Säulen, in denen die Platte zu sehen war und nichts darauf steht
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
         self.boden = scene.floor_z                                  # m, Höhe des Bodens, auf dem der Roboter steht
+        self.roboter = [b for b in scene.obstacles if b.name.startswith('koerper_')]       # so heißen seine Teile, contracts/koerpermodell.md
         self._weg = self._quader = self._mitten = None              # gemerkt, bis sich die Karte ändert
         self._raster = {}                                           # siehe distance
         self.vor = 0.0                                              # m, so weit ragt Gesperrtes nach vorn aus ihr heraus, siehe dicker
@@ -124,8 +126,10 @@ class Karte:
         weit = bild.ravel()[gueltig]
         voll = _luecken_fuellen(np.where(tiefe < 0, -tiefe, bild), kamera.fx)
         self._grund(kamera, lage, tiefe, voll)
-        treffer, platte, platte_weit = self._treffer(punkte[gueltig], weit, self._streuung(kamera, weit, bilder),
-                                                     (weit / (kamera.fx * ZELLE)) ** 2, ebene)
+        streuung = self._streuung(kamera, weit, bilder)
+        fremd = ~self._am_roboter(punkte[gueltig], streuung)
+        treffer, platte, platte_weit = self._treffer(punkte[gueltig][fremd], weit[fremd], streuung[fremd],
+                                                     (weit[fremd] / (kamera.fx * ZELLE)) ** 2, ebene)
         frei, mitte, zu_sehen, entfernung = self._durchgesehen(kamera, lage, voll, bilder)
         # Wo die Platte zu sehen ist, kann nichts auf ihr stehen, sonst hätte es sie verdeckt. Gleich neben einem Gegenstand
         # gilt das nicht: In derselben Zelle ist dort vorn noch Platte und hinten schon er.
@@ -247,6 +251,19 @@ class Karte:
         """Felder von grund unter diesen Punkten, (n, 2), und ob sie darin liegen."""
         feld = np.floor((self.lokal(punkte)[:, :2] - [0.0, GRUND_SEITE]) / GRUND).astype(int)
         return feld, np.all((feld >= 0) & (feld < GRUND_FORM), axis=1)
+
+    def _am_roboter(self, punkte, streuung):
+        """Welche Punkte zeigen den Roboter selbst? Er ragt vor der Kante in die Karte hinein, und die Kamera sieht ihn oft.
+
+        Er ist genau bekannt, und jede Bahn hält eigens Abstand zu ihm. Als fremdes Ding vor der Kante sperrte er 2 cm um sich herum alles,
+        was nicht einzeln zu sehen war, und an zwei von zehn Plätzen der Griffserie musste der Arm genau dort durch (02.01.2027). Frei wird
+        dadurch nichts: Was niemand gesehen hat, bleibt gesperrt, auch ein Ding, das am Roboter lehnt.
+        """
+        aus, nah = np.zeros(len(punkte), bool), np.flatnonzero(self.lokal(punkte)[:, 0] < 0.0)
+        rand = np.maximum(EIGEN, SICHER * streuung[nah])[:, None]
+        for b in self.roboter:
+            aus[nah] |= (np.abs(b.local(punkte[nah])) <= np.array(b.size) / 2 + rand).all(axis=1)
+        return aus
 
     def _treffer(self, punkte, entfernung, streuung, anteil, ebene=None):
         """Wo etwas getroffen ist, in welchen Säulen die Platte zu sehen war, und aus welcher Entfernung.

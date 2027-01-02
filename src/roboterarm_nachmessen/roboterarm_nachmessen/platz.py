@@ -153,7 +153,7 @@ class Blicke:
 
     def beste(self, karte, raum, gesucht, von):
         """Die besten freien Haltungen, um Unbekanntes zu sehen: ihre Nummern, beste zuerst. gesucht: [(Maske, Gewicht)]."""
-        gesucht = [(b, wert) for b, wert in ((Bedarf(karte, maske), wert) for maske, wert in gesucht) if b.offen]
+        gesucht = [(b, wert) for b, wert in ((Bedarf(karte, maske, self.umsicht.im_weg), wert) for maske, wert in gesucht) if b.offen]
         if not gesucht:
             return []
         summe, nummern = sum(wert for _, wert in gesucht), np.setdiff1d(np.arange(len(self.q)), list(self.schon | self.vergeblich))

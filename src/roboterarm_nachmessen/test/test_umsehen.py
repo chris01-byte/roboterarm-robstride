@@ -585,6 +585,36 @@ def test_a_grasp_through_space_that_stays_unseen_comes_last(welt):
     assert [w[1] for w in wege.moegliche(k, 1, vergeblich)] == [b]
 
 
+def test_only_what_a_look_should_have_shown_counts_as_looked_for_in_vain(welt):
+    k = karte.Karte(welt.scene)
+    maske, hier, anderswo = np.zeros(k.form, bool), (karte.KANTE + 20, 100, karte.OBEN + 20), (karte.KANTE + 20, 20, karte.OBEN + 20)
+    maske[hier] = maske[anderswo] = True
+    bedarf = umsehen.Bedarf(k, maske)
+    lage = welt.world.look_at(k.ort([hier])[0], 0.25, 60, 180)
+    sichtbar = bedarf.sichtbar(welt.world.camera, lage)
+    assert {tuple(int(v) for v in n) for n in bedarf.nummer[sichtbar]} == {hier} and bedarf.zeigt(welt.world.camera, lage) == 0.5
+    umsonst = bedarf.umsonst(sichtbar)
+    assert umsonst[hier] and umsonst[hier[0] + 2, hier[1], hier[2]] and not umsonst[anderswo]
+    k.zustand[hier] = karte.FREI
+    assert not bedarf.umsonst(sichtbar).any()
+    assert not bedarf.umsonst(np.zeros(len(bedarf.nummer), bool)).any()         # ein Blick, der nichts davon zeigen sollte
+
+
+def test_the_robot_itself_stands_in_the_way_of_a_look(welt):
+    """Hinter dem Kasten des L2 ist nichts zu sehen. Der Arm hielt solche Blicke für die besten und sah achtmal umsonst hin."""
+    l2 = next(b for b in welt.scene.obstacles if b.name == 'koerper_l2_gehaeuse')
+    k = karte.Karte(welt.scene)
+    dort = np.array(l2.center) + [0.09, 0.125, -0.093]
+    zelle = tuple(int(v) for v in k.nummern(k.lokal(dort))[0])
+    maske = np.zeros(k.form, bool)
+    maske[zelle[0] - 1:zelle[0] + 2, zelle[1] - 1:zelle[1] + 2, zelle[2]] = True
+    assert maske.sum() == 9 and zelle[0] > karte.KANTE
+    davor, darueber = welt.world.look_at(dort, 0.35, 35, 244), welt.world.look_at(dort, 0.30, 75, 180)
+    ohne, mit = umsehen.Bedarf(k, maske), umsehen.Bedarf(k, maske, welt.umsicht.im_weg)
+    assert ohne.zeigt(welt.world.camera, davor) == 1.0 and mit.zeigt(welt.world.camera, davor) == 0.0
+    assert mit.zeigt(welt.world.camera, darueber) == 1.0                        # von oben geht es am Kasten vorbei
+
+
 def test_he_remembers_where_a_look_showed_nothing(welt, monkeypatch):
     """Vor dem Gegenstand steht etwas, von dem die Kamera nie einen Wert bekommt, etwa Glas."""
     scene, ort = vor(welt, 0.75, tief=0.14)
