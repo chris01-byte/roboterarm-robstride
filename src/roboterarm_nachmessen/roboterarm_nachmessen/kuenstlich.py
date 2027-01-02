@@ -106,12 +106,15 @@ class World:
         """A depth image of the camera with the rims that belong to nothing marked as negative. Every image the arm uses goes through here first."""
         return tiefe.trim(self.camera, depth, self.cfg['messen']['saum'] if self.camera.smear > 0 else 0.0, camera_pose)
 
+    def picture(self, camera_pose, bodies, rng, seat=None, noise=True, steady=None):
+        """Depth image as the camera sends it."""
+        return tiefe.render(self.camera, camera_pose, self.fixed + bodies, rng=rng, noise=noise,
+                            gripper=self.gripper_depth(self.arm.camera_nominal if seat is None else seat), steady=steady)
+
     def view(self, camera_pose, bodies, rng, seat=None, noise=True, steady=None):
-        """Depth image as the camera sends it, and the points in the arm frame, as the calibrated arm would compute them."""
-        seat = self.arm.camera_nominal if seat is None else seat
-        link6 = camera_pose @ np.linalg.inv(seat)
-        depth = tiefe.render(self.camera, camera_pose, self.fixed + bodies, rng=rng, noise=noise,
-                             gripper=self.gripper_depth(seat), steady=steady)
+        """The same, and the points in the arm frame, as the calibrated arm would compute them: (image, points, pose of arm_link6)."""
+        link6 = camera_pose @ np.linalg.inv(self.arm.camera_nominal if seat is None else seat)
+        depth = self.picture(camera_pose, bodies, rng, seat, noise, steady)
         pts = self.camera.points(self.trim(depth, camera_pose) if noise else depth)
         world = pts @ camera_pose[:3, :3].T + camera_pose[:3, 3]
         return depth, world, link6

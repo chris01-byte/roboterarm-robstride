@@ -42,7 +42,7 @@ def run(trials=60, scale=0.0, seed=0, oak_sigma=0.025, neighbour=0.3, log=print,
         distance, down, side = rng.uniform(0.18, 0.32), rng.uniform(35, 65), 180 + rng.uniform(-35, 35)
         cam = world.look_at(target, distance, down, side)
         _, pts, link6 = world.view(cam, bodies, rng)
-        r = messen.measure(pts, hint, kind, world.cfg, world.gripper_filter(link6), sc.table_top_z)
+        r = messen.measure(pts, hint, kind, world.cfg, world.gripper_filter(link6), sc.table_top_z, view=(world.camera, cam))
         spec = world.cfg['gegenstaende'][kind]
         true_w = spec['durchmesser'] if 'durchmesser' in spec else min(spec['breite'], spec['tiefe'])
         if not r.ok:

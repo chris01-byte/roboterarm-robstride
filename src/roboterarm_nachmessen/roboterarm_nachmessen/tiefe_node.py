@@ -54,11 +54,11 @@ class DepthFake(Node):
     def on_timer(self):
         if self.q is None:
             return
-        stamp = self.get_clock().now().to_msg()                 # Aufnahmezeit. Das Zeichnen dauert 0,5 bis 1,5 s
+        stamp = self.get_clock().now().to_msg()                 # Aufnahmezeit. Das Zeichnen dauert bis 0,5 s
         cam = self.world.arm.camera(self.q)
         if self.still[0] is None or np.abs(self.still[0] - cam).max() > 1e-3:
             self.still = cam, tiefe.flicker(self.world.camera, self.rng)
-        depth, _, _ = self.world.view(cam, self.bodies, self.rng, steady=self.still[1])
+        depth = self.world.picture(cam, self.bodies, self.rng, steady=self.still[1])
         mm = np.clip(np.round(depth * 1000), 0, 65535).astype(np.uint16)
         c = self.world.camera
         img = Image(height=c.height, width=c.width, encoding='16UC1', is_bigendian=0, step=2 * c.width)

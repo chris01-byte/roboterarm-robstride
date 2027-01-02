@@ -10,7 +10,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | --- | --- |
 | `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
 | `config/blicke.txt` | Vorrat an 12900 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
-| `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Schachteln nach ihrer Oberseite vermessen, Dosen und Flaschen dazu nach ihrer Seite |
+| `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, ihn nach seiner Oberseite und den Seiten vermessen, die zur Kamera zeigen |
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger, auf Wunsch so verschmiert und verrauscht wie die der wirklichen Kamera. `trim` schneidet die verschmierten Ränder weg, auch aus wirklichen Bildern |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
 | `roboterarm_nachmessen/umsehen.py` | Sieht sich um, bis der Weg zu einem Griff bekannt ist, siehe [Umsehen](#umsehen) |
@@ -30,13 +30,13 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 1. Tiefenbild in Punkte im Armrahmen umrechnen, mit dem kalibrierten Kamerasitz aus Abschnitt B.
 2. Punkte auf den eigenen Fingern weglassen. Sie liegen in der unteren Bildhälfte, 5 bis 12 cm vor der Kamera.
 3. Die Tischebene suchen. Auf 1 cm genau hat sie der Roboter schon gemessen, dort zählt die waagrechte Schicht mit den meisten Punkten. Zwischen anderen Dingen ist oft nur ein kleiner Rest des Tisches zu sehen. Ist er schmaler als 17 cm, gilt er als waagrecht: Frei angepasst kippte die Ebene dort zum Brett daneben. In 634 Blicken auf 50 vollgestellte Flächen lag die Höhe am Gegenstand höchstens 1,2 mm daneben, vorher bis 13 mm (26.12.2026).
-4. Punkte über dem Tisch in 8 cm um die gemeldete Stelle, mit 6 cm Rand, auf einem 4-mm-Raster in Gruppen teilen. Ist die Stelle genauer bekannt, zählt nur, was bis 5 cm neben dieser Genauigkeit beginnt: In einem Schrankfach hielt der Arm sonst eine Tasse daneben für den verdeckten Becher (27.12.2026).
+4. Punkte über dem Tisch in 8 cm um die gemeldete Stelle, mit 6 cm Rand, auf einem 4-mm-Raster in Gruppen teilen. Über dem Tisch heißt: höher als 6 mm und als das 3,5-Fache des Rauschens. Aus 0,7 m sah der Arm auf der leeren Platte sonst Dinge, 1 cm hoch, und sagte in 18 von 24 Fällen `zugestellt` statt `nicht_gefunden` (02.01.2027). Ist die Stelle genauer bekannt, zählt nur, was bis 5 cm neben dieser Genauigkeit beginnt: In einem Schrankfach hielt der Arm sonst eine Tasse daneben für den verdeckten Becher (27.12.2026).
 5. Die Gruppe nehmen, die der gemeldeten Stelle am nächsten kommt. Liegt eine zweite, etwa gleich große Gruppe kaum weiter weg, gibt es keine Messung, sondern „Zweifel“.
-6. Die Oberseite vermessen. Sie ist von oben ganz zu sehen, die Seiten nur von einer Seite. Damit nahe Teile nicht mehr zählen als ferne, kommt sie erst auf ein gleichmäßiges 2-mm-Raster.
-   - Dose: Mitte und Fläche des Deckels.
-   - Becher: Kreis durch den Rand.
+6. Die Oberseite vermessen. Sie ist von oben ganz zu sehen, die Seiten nur von einer Seite. Damit nahe Teile nicht mehr zählen als ferne, kommt sie erst auf ein gleichmäßiges 2-mm-Raster. **Vorn ist ein Gegenstand aber dort, wo die Kamera ihn sieht, hinten nicht:** Da verwischt sie die Kante, und `trim` schneidet sie ab. Becher und Schachteln standen für den Arm deshalb bis 6 mm zu nah an der Kamera (02.01.2027). Darum zählen die Seiten, die zu ihr zeigen, jetzt mit:
+   - Dose: Mitte und Fläche des Deckels, dazu die Rundung ihrer Seite.
+   - Becher: Kreis durch den Rand. Wo er steht, sagt seine vordere Wand, wenn genug von ihr zu sehen ist.
    - Ist etwas Rundes darunter dicker, zählt seine dickste Stelle, gemessen an der Seite, die die Kamera sieht. Eine Flasche ist oben so schmal wie ihr Verschluss: Der Arm hielt sie für 30 statt 68 mm dick und hätte den Greifer viel zu wenig geöffnet (Frage des Besitzers, 29.12.2026). An 350 gewürfelten Blicken auf Flaschen liegt die Breite jetzt höchstens 4 mm daneben. Zwischen anderen Dingen griff er vorher keine von 10, denn ihren Bauch hielt er für etwas Fremdes, jetzt 17 von 23. Bei Dosen derselben Größe sind es 9 von 12 (gerechnet ohne MoveIt). Der Henkel einer Tasse zählt nicht mit.
-   - Schachtel: kleinstes Rechteck um den Deckel, daraus Breite, Länge und Drehung.
+   - Schachtel: Ihre vorderen Seiten sagen, wie sie gedreht ist und wo sie beginnt. Wie weit sie nach hinten reicht, sagen Oberseite und Vorderseite, je nachdem, welches Ende quer zum Blick liegt. Sind ihre Seiten nicht zu sehen, zählt wie früher das kleinste Rechteck um den Deckel.
 7. Die Höhe ist der Abstand der Oberseite vom Tisch.
 8. Das Ganze für drei Bilder, die nach dem Halt aufgenommen sind. Ergebnis ist der Median von Lage, Maßen und Tischhöhe.
 
@@ -49,14 +49,15 @@ Das Ergebnis ist ein Vorschlag für den Griff, keine Freigabe für eine Bewegung
 Der Arm weiß vorher nur, wo die Fläche liegt und wo ungefähr der Gegenstand steht. Was sonst dort ist, sagt ihm niemand: Vasen, Flaschen, eine Wand, ein Hängeschrank. Deshalb gilt hinter der Kante und 9 cm davor **alles als gesperrt, bis die Handkamera dort freien Raum gesehen hat** ([`karte.py`](../roboterarm_planning/roboterarm_planning/karte.py)). Kein Hindernis ist ein Sonderfall, und an jeder Fläche läuft dasselbe:
 
 1. **Überblick.** Beim ersten Blick bleibt der ganze Arm 9 cm vor der Kante, denn weiter kennt er noch nichts. Dabei prüft er auch, ob die Fläche so hoch liegt wie gemessen. Zeigt ein Blick nur den Rand der Platte, die Vorderseite eines Bretts oder eine Stuhllehne, zählt das nicht als Fläche (`messen.table_plane`, 29.12.2026).
-2. **Messen.** Den Gegenstand vermisst er nur, wenn er ganz zu sehen ist, und so genau, dass der erwartete Fehler höchstens 3 mm beträgt (`messfehler`). Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit. Aus 42 cm und nur 17° abwärts lag sie bis 8 mm daneben, denn so flach ist die Oberseite im Bild nur noch ein schmaler Streifen (27.12.2026). Ist die Stelle auf 1,5 cm genau gemeldet, zählt ein Nachbar nicht, dessen Mitte weiter weg liegt.
+2. **Messen.** Den Gegenstand vermisst er nur, wenn er ganz zu sehen ist, und so genau, dass der erwartete Fehler höchstens 3 mm beträgt (`messfehler`). Halb hinter einer Vase oder den eigenen Fingern hielt er eine Dose für 5,3 statt 6,5 cm breit. Aus 42 cm und nur 17° abwärts lag sie bis 8 mm daneben, denn so flach ist die Oberseite im Bild nur noch ein schmaler Streifen (27.12.2026). Bei einer Schachtel verlangt er steilere Blicke, je näher, desto mehr: Aus 23 cm und 15° war sie bis 10 mm zu schmal (`JE_M`, 02.01.2027). Ist die Stelle auf 1,5 cm genau gemeldet, zählt ein Nachbar nicht, dessen Mitte weiter weg liegt.
    Reicht kein Blick dafür nah genug heran, sieht er sich erst weiter um: Je mehr freien Raum er kennt, desto näher kommt er.
+   Unerreichbar nennt er ihn erst, wenn er auch um den erwarteten Fehler versetzt keinen Griff fände. Und steht dort aus der Nähe nichts, vergisst er, was er aus der Ferne sah.
 3. **Nachsehen, wo er hin will.** Er sucht Griffe, als wäre alles Ungesehene frei. Dann sieht er dorthin, wo er für den besten hindurch müsste: heran, anheben und mit stillem Arm gerade zurück, wenn der Roboter wegfährt. Zeigt ein Blick dort nichts Neues, etwa weil doch etwas davorsteht, kommen Griffe durch diese Stelle zuletzt an die Reihe.
 4. **Planen.** Ist auf diesem Weg nichts mehr unbekannt, plant MoveIt ihn, samt der freien Fahrt dorthin mit 10 mm Abstand. Geht es für keinen Griff, sieht der Arm noch einmal hin und fragt erneut, zu jedem Griff höchstens zweimal. Nach einem einzigen Blick war es sonst manchmal zu eng, auch am leeren Tisch (27.12.2026).
 
 Findet MoveIt zu einem Blick keinen Weg, nimmt er einen anderen. Gibt es keinen anderen mehr, versucht er jeden abgelehnten noch bis zu dreimal: Neben einer offenen Tür klappt es oft erst dann.
 
-Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Blick mehr etwas Neues zeigt. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)). Läge es nur daran, dass der Roboter neben der Schulter nicht weit genug nach hinten gesehen hat, meldet er `zu_kurz_angefahren`: Dann fährt der Roboter von weiter weg noch einmal heran. Beim ersten Mal sagt er es nach zwei bis drei Blicken. Kommt der Roboter zurück und hat wieder zu wenig gesehen, sieht der Arm noch viermal hin und nimmt, was geht, oft einen waagrechten Griff (`geduldig`).
+Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Blick mehr etwas Neues zeigt. Fehlen dann auf dem Weg nur noch höchstens 60 Zellen, sieht er bis zu viermal mehr hin. Dann bleibt der Arm stehen und meldet `zugestellt`, damit jemand Platz macht ([Vertrag](../../contracts/griff.md)). Läge es nur daran, dass der Roboter neben der Schulter nicht weit genug nach hinten gesehen hat, meldet er `zu_kurz_angefahren`: Dann fährt der Roboter von weiter weg noch einmal heran. Beim ersten Mal sagt er es nach zwei bis drei Blicken. Kommt der Roboter zurück und hat wieder zu wenig gesehen, sieht der Arm noch viermal hin und nimmt, was geht, oft einen waagrechten Griff (`geduldig`).
 
 **Die Karte** hat Zellen von 5 mm. Sie ist 1 m breit, 50 cm hoch und reicht von 9 cm vor der Kante bis 42 cm dahinter, vor der Kante auch 5 cm unter die Fläche. MoveIt und die eigene Prüfung bekommen dieselbe. Was in ihr gilt:
 
@@ -65,6 +66,8 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 | Die Kamera sah durch eine Zelle hindurch | frei | Dahinter war etwas zu messen, also ist davor nichts |
 | Etwas getroffen | belegt | Bleibt es auch bei Zweifel, bis ein deutlich näherer Blick anderes zeigt |
 | Höchstens zwölf getroffene Zellen, die ringsum an Freies grenzen | frei | Ein Krümel aus Rauschen, er müsste schweben. In den wirklichen Bildern lag neben jedem zweiten Ding einer |
+| Höchstens zwölf getroffene Zellen neben Ungesehenem | gesperrt wie Ungesehenes | Aus 65 cm legte das Rauschen vier Zellen hinter einen Becher. In seinem Schatten konnte sie kein Blick mehr widerlegen, und für jeden Griff stand etwas im Weg (02.01.2027). Kommen mit dem nächsten Bild Nachbarn dazu, gelten alle zusammen als belegt |
+| Getroffen aus der Ferne, wo ein viel näherer Blick hindurchging und bis 15 mm daneben etwas Bekanntes steht | bleibt frei | Das Rauschen aus der Ferne legt dessen Oberfläche davor |
 | Verwischter Rand eines Dings | davor frei, dort gesperrt | Bis dorthin sah die Kamera nichts. Ob dort noch das Ding ist, weiß sie nicht |
 | Durch die Mitte der Zelle ging ein Blick ins Freie, und höchstens 15 mm daneben steht etwas Bekanntes | frei | Nur dessen verwischter Rand ließ das offen. Kein anderer Blick könnte es klären |
 | Die Platte, aus höchstens 33 cm gesehen | darüber frei bis 3 cm | Von weiter weg rauscht das Bild so stark, dass etwas 1 cm Hohes darauf liegen könnte |
@@ -81,6 +84,8 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 **Die Karte gilt nur, solange der Roboter steht** und niemand etwas verrückt. Für den nächsten Griff beginnt sie neu.
 
 **Nach dem Griff kommt sie einmal mit.** Der Roboter fährt mit still gehaltenem Gegenstand gerade zurück. Dann misst der Arm die Kante neu, und die Karte rückt um die gefahrene Strecke weg (`Looker.tragen`). Ganz gerade fährt der Roboter nicht, deshalb gilt alles Gesperrte als 1 cm dicker, nur die Gasse nicht, durch die der Arm gerade kam. Hängt der Gegenstand noch über der Fläche oder weniger als 2 cm davor, zieht der Arm ihn zuerst gerade weiter zurück, als führe der Roboter noch ein Stück. So kommt er auch nach „Tragen“, wenn hinter dem Roboter wenig Platz ist. Hat sich der Roboter um mehr als 3° gedreht oder ist die Fläche 2 cm höher oder tiefer als vorher, gilt die Karte nicht mehr, und hinter der Kante ist wieder alles gesperrt.
+
+**Nach Hause kommt er immer so, wie er kam.** Mit leerer Hand sucht der Arm einen Weg in die Ruhe. Steht nach dem Loslassen etwas näher als 10 mm an ihm, gibt es keinen, der den Abstand hält: In der Griffserie blieb er so dreimal über dem Tisch stehen, bis jemand half. Dann fährt er den Weg zum Gegenstand rückwärts bis dorthin, wo er zuletzt hinsah, und versucht es von da, notfalls Blick für Blick zurück (`Looker.zurueck`, 02.01.2027).
 
 **Was sie nicht kann:**
 
@@ -163,7 +168,7 @@ Dieselben elf Aufnahmen, 1280 × 800, Kamera 40 bis 49 cm entfernt, also etwa do
 | Dose 53 mm | +19 | +4 |
 | Flasche 55 mm | +11 | +5 |
 | Tassen 88 und 75 mm | −2, +4 | −3, +1 |
-| Schachteln 57 und 96 mm | +2, −5 | +1, +1 |
+| Schachteln 57 und 96 mm | +2, −5 | −2, +1 |
 | niedrige Schachtel 95 × 107 × 61 mm, fünfmal | −82, −75, 0, 0, −27 | +2, +3, +7, +5, 0 |
 
 Höhen stimmen auf 5 mm, vorher in acht von elf Fällen auf 1,5 mm und sonst bis 12 mm daneben. Der abgeschnittene Rand kostet bei dünnen Rändern oben etwas.
