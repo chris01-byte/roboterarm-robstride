@@ -23,6 +23,8 @@ Der J2-Halter ist neu. Alle Glieder ab J3 sind gleich geblieben, auch Greifer un
 
 **Die Halteplatte ist nur ein Ansatz.** Am Ende sitzt der Arm an einem Hublift, und die Adapterplatte vom Linearwagen zu J1 ist noch nicht entworfen (Angabe des Besitzers vom 02.01.2027). Länge und Dicke der Halteplatte sagen deshalb nichts darüber, wo der Arm am Roboter sitzt. Das legt das Roboter-Repo fest, am HomeMy mit der J1-Achse 0,26 m neben der Robotermitte. Dort hat der neue Arm Platz: `koerper_pruefen` findet in den sechs festen Haltungen, den 24 Kalibrierlagen und rund 258 Haltungen am Tisch keine Berührung. Am engsten ist es wie bisher in der Ruhe, mit 12 mm zur Glocke. Sitzt die Achse nur 25,5 cm neben der Mitte, sind es 7 mm, bei 25 cm 2 mm.
 
+**Was die Adapterplatte halten muss,** ruhend gerechnet mit den Massen aus dem CAD: Waagrecht ausgestreckt und mit 0,85 kg in der Hand kippt der Arm mit 12,3 Nm um die J1-Achse, leer mit 7,0 Nm. Dazu kommt das Gewicht, 37 N ab J1 mit Last. Vor allem muss sie steif sein: Gibt sie um 0,1° nach, sinkt die Hand um 1 mm. Eine flache Platte wie der Ansatz (85 mm breit, 10 mm dick, angenommen 41 mm frei) gäbe aus PETG oder PLA grob 2° nach, sobald der Arm zur Seite zeigt. Das sind rund 2 cm an der Hand, ohne Last gut 1 cm. Zur Seite zeigt er auch beim Umsehen, und dort darf die Kamera nur 5 mm danebenliegen. Aus Aluminium wäre es unter 1 mm, aus Kunststoff braucht es Rippen.
+
 ## Koordinaten der Datei
 
 - Ursprung 0,14 mm neben der J1-Achse, z nach oben, Maße in mm.
