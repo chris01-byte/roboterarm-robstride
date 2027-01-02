@@ -19,8 +19,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.zurueck` bringt die leere Hand wieder nach Hause, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 95 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 104 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_nachmessen.py` | 96 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 107 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_platz.py` | 23 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
@@ -36,7 +36,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
    - Dose: Mitte und Fläche des Deckels, dazu die Rundung ihrer Seite.
    - Becher: Kreis durch den Rand. Wo er steht, sagt seine vordere Wand, wenn genug von ihr zu sehen ist.
    - Ist etwas Rundes darunter dicker, zählt seine dickste Stelle, gemessen an der Seite, die die Kamera sieht. Eine Flasche ist oben so schmal wie ihr Verschluss: Der Arm hielt sie für 30 statt 68 mm dick und hätte den Greifer viel zu wenig geöffnet (Frage des Besitzers, 29.12.2026). An 350 gewürfelten Blicken auf Flaschen liegt die Breite jetzt höchstens 4 mm daneben. Zwischen anderen Dingen griff er vorher keine von 10, denn ihren Bauch hielt er für etwas Fremdes, jetzt 17 von 23. Bei Dosen derselben Größe sind es 9 von 12 (gerechnet ohne MoveIt). Der Henkel einer Tasse zählt nicht mit.
-   - Schachtel: Ihre vorderen Seiten sagen, wie sie gedreht ist und wo sie beginnt. Wie weit sie nach hinten reicht, sagen Oberseite und Vorderseite, je nachdem, welches Ende quer zum Blick liegt. Sind ihre Seiten nicht zu sehen, zählt wie früher das kleinste Rechteck um den Deckel.
+   - Schachtel: Ihre vorderen Seiten sagen, wie sie gedreht ist und wo sie beginnt. Wie weit sie nach hinten reicht, sagen Oberseite und Vorderseite, je nachdem, welches Ende quer zum Blick liegt. Für das hintere Ende der Oberseite zählt auch der verwischte Rand, den `trim` abschneidet: Nur dort steht der Abstand der Kante selbst, davor gibt die Kamera den Bildpunkten den von etwas weiter vorn. Ohne ihn war jede fünfte Schachtel, flach aus 20 bis 30 cm gesehen, 5 bis 13 mm zu kurz (02.01.2027). Sind ihre Seiten nicht zu sehen, zählt wie früher das kleinste Rechteck um den Deckel.
 7. Die Höhe ist der Abstand der Oberseite vom Tisch.
 8. Das Ganze für drei Bilder, die nach dem Halt aufgenommen sind. Ergebnis ist der Median von Lage, Maßen und Tischhöhe.
 
@@ -65,6 +65,7 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 | --- | --- | --- |
 | Die Kamera sah durch eine Zelle hindurch | frei | Dahinter war etwas zu messen, also ist davor nichts |
 | Etwas getroffen | belegt | Bleibt es auch bei Zweifel, bis ein deutlich näherer Blick anderes zeigt |
+| Der Roboter selbst getroffen, bis 1 cm um seinen Körper, aus der Ferne etwas mehr | zählt nicht, und frei wird dadurch nichts | Turm und L2 ragen vor der Kante in die Karte hinein. Als fremde Dinge sperrten sie 2 cm um sich herum alles, und an zwei von zehn Plätzen musste der Arm genau dort durch (02.01.2027). Abstand zu ihm hält jede Bahn ohnehin |
 | Höchstens zwölf getroffene Zellen, die ringsum an Freies grenzen | frei | Ein Krümel aus Rauschen, er müsste schweben. In den wirklichen Bildern lag neben jedem zweiten Ding einer |
 | Höchstens zwölf getroffene Zellen neben Ungesehenem | gesperrt wie Ungesehenes | Aus 65 cm legte das Rauschen vier Zellen hinter einen Becher. In seinem Schatten konnte sie kein Blick mehr widerlegen, und für jeden Griff stand etwas im Weg (02.01.2027). Kommen mit dem nächsten Bild Nachbarn dazu, gelten alle zusammen als belegt |
 | Getroffen aus der Ferne, wo ein viel näherer Blick hindurchging und bis 15 mm daneben etwas Bekanntes steht | bleibt frei | Das Rauschen aus der Ferne legt dessen Oberfläche davor |
@@ -96,7 +97,7 @@ Nach höchstens zehn Blicken ist Schluss, meist reichen zwei, oder wenn kein Bli
 - **Dünnes** wie Trinkhalm oder Kabel kann die Kamera ganz verlieren, sie vergleicht kleine Bildausschnitte. Wie dünn es sein darf, zeigt A8.
 - **Dicht am Gegenstand** kann er nicht trennen: Was näher als 12 mm an seiner Hülle steht, zählt als Teil von ihm, bei einer Schachtel ist das der Kreis um ihre Ecken. Alles Größere ragt darüber hinaus und bleibt gesperrt, ein Stift direkt daneben nicht.
 
-Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Er zieht Blicke vor, auf deren Weg dorthin schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat.
+Die Haltungen für die Blicke kommen aus einem Vorrat, denn sie jedes Mal zu berechnen dauerte bis 20 s. Der Arm nimmt daraus die, die am meisten vom Gesuchten zeigt und nicht weit weg liegt. Er zieht Blicke vor, auf deren Weg dorthin schon alles als frei bekannt ist: Von einer Flasche kennt er nur die Seite, die er sah, der Rest steht ihm sonst doch im Bild. Haltungen, in denen er sich selbst im Bild hätte, sind nicht im Vorrat. Auch der Turm und der L2 stehen manchmal davor, das rechnet er mit ein. Als umsonst gesucht gilt nur, was ein Blick hätte zeigen müssen.
 
 Der Vorrat ist grob. In einem schmalen Fach neben einer Tür passt manchmal keine Haltung daraus. Dann verändert der Arm die besten versperrten zufällig ein wenig, bis sie frei sind, und prüft sie so genau wie alle anderen (`Umsicht._gesucht`, etwa 4 s). Am Tisch kommt er damit mit 26 statt 34 cm Platz neben der Schulter aus (28.12.2026). Lehnt MoveIt sie ab, sucht er neue.
 
@@ -179,7 +180,7 @@ Die künstliche Kamera macht das alles nach (`tiefe` in `nachmessen.yaml`). `tie
 | --- | --- | --- | --- | --- |
 | Dose | 6,6 mm | 1,0 bis 1,2 mm (rms), höchstens 3,3 mm | +4,1 bis +6,4 mm | −0,8 bis −0,5 mm |
 | Becher | 91 mm | 1,3 mm, höchstens 3,2 mm | +5,4 bis +14,7 mm | +1,9 bis +2,1 mm |
-| Schachtel | 110 mm | 1,1 bis 1,2 mm, höchstens 2,8 mm | +4,5 bis +8,0 mm | +1,5 bis +1,7 mm |
+| Schachtel | 110 mm | 1,0 bis 1,1 mm, höchstens 2,7 mm | +4,5 bis +8,0 mm | +1,3 bis +1,6 mm |
 
 Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von den 240 wurden jetzt sieben nicht gemessen (Zweifel, es standen zwei dicht beieinander), dann sieht der Arm noch einmal hin. Eine Dose zählt nicht mit: Sie steckte in der Studie halb im Greifer, und so eine Stellung fährt der Arm nie an.
 
@@ -189,7 +190,7 @@ Der Arm kommt am Tisch aber oft nur flacher oder weiter weg hin. Dort half am 02
 | --- | --- | --- | --- | --- |
 | Dose | 1,2 mm, 3,7 mm | 1,2 mm, 3,7 mm | | |
 | Becher | 1,4 mm, 4,0 mm | 1,0 mm, 2,6 mm | | |
-| Schachtel | 2,2 mm, 12,1 mm | 1,2 mm, 3,1 mm | auf 11°, einmal 88° daneben | auf 1,7°, höchstens 5,8° |
+| Schachtel | 2,2 mm, 12,1 mm | 1,1 mm, 3,1 mm | auf 11°, einmal 88° daneben | auf 1,8°, höchstens 5,8° |
 
 Von 270 Gegenständen, an den Plätzen der Griffserie so gemeldet wie dort und wie bei einem Auftrag, lag keiner mehr als 5 mm daneben.
 
