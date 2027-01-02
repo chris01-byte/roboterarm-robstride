@@ -104,11 +104,10 @@ Weitere Gründe können dazukommen. Wer einen nicht kennt, richtet sich nach `we
 | --- | --- |
 | 0,65 bis 0,70 m | 5 bis 11 cm |
 | 0,75 m | 5 bis 14 cm |
-| 0,80 m | 8 bis 14 cm |
-| 0,85 bis 0,90 m | 8 bis 17 cm |
-| 0,95 m | 8 bis 11 cm |
+| 0,80 bis 0,90 m | 8 bis 17 cm |
+| 0,95 m | nur 11 cm |
 
-Auf 0,60 m sind es nur 5 cm, darunter geht es nicht.
+Auf 0,60 m sind es nur 5 cm, darunter geht es nicht. Gerechnet mit dem Armmodell vom 01.01.2027, die Werte für 0,80 und 0,95 m gelten seit dem 02.01.2027.
 
 **Platz neben dem Roboter:** Außen neben der Schulter braucht der Arm zum Abstellen 40 cm, das sind beim HomeMY 66 cm neben seiner Mitte. Nach hinten genügen dann 10 cm. Hat der Roboter 30 cm weit hinter die Schulter gesehen, reichen 35 cm. Gerechnet am 30.12.2026 auf vollen Flächen neben einer Wand, ohne MoveIt: So fand er in 21 von 21 und in 24 von 25 Fällen einen Platz. Mit 35 cm und nur 10 cm nach hinten waren es 18 von 23, mit 30 cm fast keine: Den Weg über die Fläche gibt es dann oft noch, aber kaum eine Haltung, aus der die Handkamera am Gegenstand vorbei hinsehen kann. Der Arm meldet dann `kein_platz`.
 
