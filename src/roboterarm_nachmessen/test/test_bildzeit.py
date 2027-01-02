@@ -49,18 +49,21 @@ def knoten(monkeypatch):
 
 
 def test_nachmessen_nimmt_nur_bilder_nach_dem_halt(knoten, monkeypatch):
-    used = []
+    used, seen_from, pose = [], [], np.eye(4)
+    pose[2, 3] = 0.5
 
-    def measure(points, *_):
+    def measure(points, *_, view):
         used.append(round(1000 * points[0, 0]))
+        seen_from.append(view)
         return ablauf.messen.Measurement(True, '', points[0], 0.1, 0.06, 0.06, table_z=points[0, 0])
     monkeypatch.setattr(ablauf.messen, 'measure', measure)
     world = SimpleNamespace(cfg={}, trim=lambda bild, lage: bild, gripper_filter=lambda link: None, scene=SimpleNamespace(table_top_z=0.0, obstacles=[]),
-                            arm=SimpleNamespace(camera=lambda q: np.eye(4), link6=lambda q: None),
+                            arm=SimpleNamespace(camera=lambda q: pose, link6=lambda q: None),
                             camera=SimpleNamespace(points=lambda depth: np.full((1, 3), depth[0, 0])))
     result = ablauf.Looker(knoten, SimpleNamespace(check_abbruch=lambda: None), world).measure((0.4, 0.0), 'dose')
     assert used == GUT
     assert result.ok and result.table_z == pytest.approx(0.004)
+    assert all(camera is world.camera and np.array_equal(where, pose) for camera, where in seen_from)      # Seiten zählen nur, wenn er weiß, von wo er sah
 
 
 def test_kalibrierung_nimmt_nur_bilder_nach_dem_halt(knoten, monkeypatch):

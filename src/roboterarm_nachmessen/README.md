@@ -146,12 +146,12 @@ Mit `tools/nachmessen/studie.py` und der Kamera ohne verschmierte Kanten (`ideal
 
 | Maßstabsfehler der Tiefe | Lage, Mittel (rms) | größter Fehler | Breite |
 | --- | --- | --- | --- |
-| 0 | 0,60 bis 0,84 mm | 1,58 mm | +0,3 bis +1,5 mm |
-| +1 % | 0,97 bis 1,50 mm | 2,63 mm | +1,0 bis +2,2 mm |
-| +2 % | 2,7 bis 3,2 mm | 4,77 mm | +1,5 bis +2,9 mm |
-| −2 % | 3,8 bis 4,3 mm | 6,97 mm | −0,9 bis +0,5 mm |
+| 0 | 0,18 bis 0,62 mm | 2,98 mm | −0,2 bis +1,5 mm |
+| +1 % | 1,5 bis 2,1 mm | 3,56 mm | +0,5 bis +2,1 mm |
+| +2 % | 3,1 bis 3,8 mm | 6,23 mm | +1,1 bis +2,8 mm |
+| −2 % | 3,1 bis 3,8 mm | 5,78 mm | −1,5 bis +0,2 mm |
 
-Alle 360 Fälle wurden gemessen. Der Fehler liegt fast ganz längs der Blickrichtung. Quer dazu bleibt er unter 0,3 mm. Daraus folgt für B2: Der Maßstab der Tiefe muss auf 1 % stimmen.
+Gerechnet am 02.01.2027. Alle 360 Fälle wurden gemessen. Der Fehler liegt fast ganz längs der Blickrichtung. Quer dazu bleibt er im Mittel unter 0,2 mm. Daraus folgt für B2: Der Maßstab der Tiefe muss auf 1 % stimmen.
 
 ## Mit der wirklichen Kamera
 
@@ -173,15 +173,15 @@ Dieselben elf Aufnahmen, 1280 × 800, Kamera 40 bis 49 cm entfernt, also etwa do
 
 Höhen stimmen auf 5 mm, vorher in acht von elf Fällen auf 1,5 mm und sonst bis 12 mm daneben. Der abgeschnittene Rand kostet bei dünnen Rändern oben etwas.
 
-Die künstliche Kamera macht das alles nach (`tiefe` in `nachmessen.yaml`). `tiefe.ideal` ist die alte, zu gute, für Prüfungen der reinen Geometrie. Dieselbe Studie mit der wirklichkeitsnahen, 40 Gegenstände je Art, 18 bis 32 cm entfernt:
+Die künstliche Kamera macht das alles nach (`tiefe` in `nachmessen.yaml`). `tiefe.ideal` ist die alte, zu gute, für Prüfungen der reinen Geometrie. Dieselbe Studie mit der wirklichkeitsnahen, 80 Gegenstände je Art, 18 bis 32 cm entfernt, gerechnet am 02.01.2027 (vorher: Stand vor dem 31.12.2026):
 
 | Art | Lage vorher, größter Fehler | Lage jetzt | Breite vorher | Breite jetzt |
 | --- | --- | --- | --- | --- |
-| Dose | 6,6 mm | 0,5 bis 1,2 mm (rms), höchstens 3,3 mm | +4,1 bis +6,4 mm | −1,1 bis −0,4 mm |
-| Becher | 91 mm | 0,9 bis 1,3 mm, höchstens 2,1 mm | +5,4 bis +14,7 mm | +0,9 bis +2,3 mm |
-| Schachtel | 110 mm | 1,0 bis 1,5 mm, höchstens 2,9 mm | +4,5 bis +8,0 mm | +1,1 bis +2,6 mm |
+| Dose | 6,6 mm | 1,0 bis 1,2 mm (rms), höchstens 3,3 mm | +4,1 bis +6,4 mm | −0,8 bis −0,5 mm |
+| Becher | 91 mm | 1,3 mm, höchstens 3,2 mm | +5,4 bis +14,7 mm | +1,9 bis +2,1 mm |
+| Schachtel | 110 mm | 1,1 bis 1,2 mm, höchstens 2,8 mm | +4,5 bis +8,0 mm | +1,5 bis +1,7 mm |
 
-Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von 120 wurde jetzt einer nicht gemessen (Zweifel).
+Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von den 240 wurden jetzt sieben nicht gemessen (Zweifel, es standen zwei dicht beieinander), dann sieht der Arm noch einmal hin. Eine Dose zählt nicht mit: Sie steckte in der Studie halb im Greifer, und so eine Stellung fährt der Arm nie an.
 
 Der Arm kommt am Tisch aber oft nur flacher oder weiter weg hin. Dort half am 02.01.2027, dass die Seiten mitzählen, die zur Kamera zeigen. 480 Blicke aus 20 bis 58 cm und 10 bis 40° abwärts, gerechnet sind die, aus denen er greifen würde (erwarteter Fehler höchstens 3 mm):
 
