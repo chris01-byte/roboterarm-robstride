@@ -393,7 +393,7 @@ def test_a_silent_motor_ends_the_running_trajectories():
         dienst = wn.WaechterNode(weg.w, weg.lock, weg, CFG)
         bus = rclpy.create_node('bus')
         senden = bus.create_publisher(CanFrame, 'from_can_bus', 50)
-        rufe = []
+        rufe, gesendet = [], {}                             # gesendet: wann jeder Motor sich zuletzt meldete
         bus.create_service(CancelGoal, 'arm_controller/follow_joint_trajectory/_action/cancel_goal',
                            lambda _, antwort: rufe.append(time.monotonic()) or antwort)
         ex = SingleThreadedExecutor()
@@ -405,6 +405,7 @@ def test_a_silent_motor_ends_the_running_trajectories():
             while time.monotonic() < ende:
                 for j in CFG.joints:
                     if j.can_id not in ohne:
+                        gesendet[j.can_id] = time.monotonic()
                         senden.publish(to_msg(p.make_feedback(j.can_id, HOST, j.profile, p.MODE_RUN, 0, 0, 0, 0, 30),
                                               bus.get_clock().now().to_msg()))
                 bis = time.monotonic() + 0.01
@@ -414,7 +415,7 @@ def test_a_silent_motor_ends_the_running_trajectories():
         weg.w.stufe = GEREGELT
         laufen(1.0)
         assert not rufe and weg.w.zustand()['stumm'] == []
-        ab = time.monotonic()
+        ab = gesendet[4]                                    # solange der Wächter auf eine Antwort wartet, sendet hier niemand
         laufen(1.2, ohne=(4,))
         assert rufe and 0.4 < rufe[0] - ab < 0.9, [round(r - ab, 2) for r in rufe]
         assert weg.w.zustand()['stumm'] == ['arm_j4']
