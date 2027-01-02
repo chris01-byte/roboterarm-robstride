@@ -36,8 +36,9 @@ LUFT_UNGESEHEN = 0.005
 WANDERT = 0.010                 # m: So weit seitlich kommt der Roboter beim Zurückfahren höchstens ab, HomeMy rechnet mit 5 mm
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
 BLICKE = 10                     # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
-# Fehlen dann auf dem Weg nur noch so viele Zellen, lohnen sich noch so viele Blicke: Jeder zeigte zuletzt die Hälfte davon (02.01.2027).
-FAST, DAZU = 60, 4
+# Fehlen dann auf dem Weg nur noch so viele Zellen, lohnen sich noch so viele Blicke: Jeder zeigte zuletzt mindestens die Hälfte davon. Mit 60
+# gab er in der Griffserie zweimal kurz vor dem Ziel auf, es fehlten 70 und 99 von 10000 (02.01.2027).
+FAST, DAZU = 120, 4
 # m: Aus der Ferne gemessen kann er um den geschätzten Fehler danebenliegen, mindestens und höchstens um so viel. Gäbe es dort einen Griff,
 # sieht er genauer hin, bevor er etwas unerreichbar nennt. Eine 60 mm lange Schachtel maß er als 71 mm und gab sie auf (02.01.2027).
 DANEBEN = 0.005, 0.020
