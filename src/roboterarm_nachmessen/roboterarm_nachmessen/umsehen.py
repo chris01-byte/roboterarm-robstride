@@ -65,6 +65,9 @@ NAH = 0.15                      # m: Näher geht die Kamera nicht an ihn heran, 
 # flacher der Blick, desto schmaler ist die Oberseite im Bild. Aus 42 cm und 17° abwärts gemessen lag eine Dose 8 mm daneben,
 # aus derselben Entfernung und 40° abwärts 2 mm (27.12.2026, künstliche Bilder).
 GENAU, JE_M2 = 0.003, 0.009
+# Von einer Schachtel verwischt die hintere Kante der Oberseite um einige Bildpunkte, und ein Bildpunkt ist dort um so mehr mm, je flacher der
+# Blick. Aus 23 cm und 15° abwärts war sie 10 mm zu kurz und lag 5 mm daneben (02.01.2027). Dose und Becher verrät ihre runde Wand.
+JE_M = {'schachtel': 0.004}
 UNGENAU = 0.006                 # m: Aus so einem Blick greift er nicht, er weiß danach aber, wo er besser hinsieht
 GENAUER = 0.9                   # Noch einmal messen lohnt nur mit höchstens so viel des bisherigen Fehlers. Sonst sieht er sich erst weiter um.
 RAND = 0.012, 0.004             # m um die Oberseite herum muss er ganz im Bild sein: beim Planen eines Blicks, beim Messen
@@ -216,10 +219,11 @@ def ganz_zu_sehen(kamera, lage, davor, ziel, rand):
     return not np.any((hier > 0) & (hier < p[:, 2] - 0.010 - saum))
 
 
-def messfehler(ziel, orte):
-    """So weit liegt die Mitte von ziel höchstens daneben, m, wenn die Kamera ihn von diesen Orten (n, 3) aus misst."""
+def messfehler(ziel, orte, je_m=0.0):
+    """So weit liegt die Mitte von ziel höchstens daneben, m, wenn die Kamera ihn von diesen Orten (n, 3) aus misst. je_m: aus JE_M."""
     strahl = np.reshape(orte, (-1, 3)) - ziel.center - [0.0, 0.0, ziel.height / 2]
-    return JE_M2 * np.linalg.norm(strahl, axis=1) ** 3 / np.maximum(strahl[:, 2], 1e-6)     # Entfernung² / sin(Winkel)
+    weit = np.linalg.norm(strahl, axis=1)
+    return np.maximum(JE_M2 * weit, je_m) * weit ** 2 / np.maximum(strahl[:, 2], 1e-6)     # Entfernung² oder Entfernung, durch sin(Winkel)
 
 
 def verdeckt(karte, orte, punkte_, egal):
@@ -264,9 +268,11 @@ class Umsicht:
         self.q, self.punkte = self.q[frei], self.punkte[frei]
         self.lagen = arm.links(self.q)[-1] @ arm.camera_nominal
         self.vorrat = len(self.q)                       # was danach kommt, hat er für einen einzelnen Gegenstand gesucht
+        self.je_m = 0.0                                 # siehe JE_M
 
-    def vergessen(self):
-        """Nur noch der feste Vorrat."""
+    def vergessen(self, art=''):
+        """Nur noch der feste Vorrat. art: So etwas wird als Nächstes vermessen."""
+        self.je_m = JE_M.get(art, 0.0)
         self.q, self.punkte, self.lagen = (v[:self.vorrat] for v in (self.q, self.punkte, self.lagen))
         self._am_koerper = {n: ok for n, ok in self._am_koerper.items() if n < self.vorrat}
         self._eng_in = None, 0, None
@@ -325,7 +331,7 @@ class Umsicht:
             passt = (mitte[:, 2] > 0.0) & (u >= 0) & (u < kamera.width) & (v >= 0) & (v < kamera.height)
         if nah is not None:
             passt = ((np.linalg.norm(lagen[:, :3, 3] - nah.center, axis=1) >= NAH)
-                     & (messfehler(nah, lagen[:, :3, 3]) <= genau))
+                     & (messfehler(nah, lagen[:, :3, 3], self.je_m) <= genau))
             passt[passt] = [ganz_zu_sehen(kamera, lage, greifer, nah, RAND[0]) for lage in lagen[passt]]
             # Auch nichts, was schon bekannt ist, darf davor stehen. Er selbst zählt nicht.
             andere = bedarf.belegt[~nah.contains(bedarf.belegt, 0.010)]
@@ -340,7 +346,7 @@ class Umsicht:
         zeigt = np.array([bedarf.zeigt(kamera, self.lagen[n], greifer) for n in nummern])
         weg = np.zeros(len(nummern)) if von is None else JE_RAD * np.abs(self.q[nummern] - von).max(axis=1)
         if nah is not None:                             # 1 mm genauer wiegt so viel wie 0,3 mehr zu sehen
-            weg = weg + 300.0 * messfehler(nah, orte)
+            weg = weg + 300.0 * messfehler(nah, orte, self.je_m)
         if karte.bilder:
             weg = weg + self._unsicher(karte, orte, bedarf, nah)
         gut = []
@@ -647,7 +653,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     3. Einen Griff suchen, als wäre alles Ungesehene frei, und dort nachsehen, wo der Arm für ihn hindurch müsste.
     Fertig ist er, wenn auf diesem Weg nichts mehr unbekannt ist und MoveIt ihn plant.
     """
-    umsicht.vergessen()
+    umsicht.vergessen(art)
     world, karte, oben, von = umsicht.world, karten.Karte(scene), scene.table_top_z, None
     out, masken, schon, wege, fehler = Fund(karte=karte), [], set(), None, np.inf
     genau, abgelehnt, stelle = False, Counter(), np.asarray(ort, float)[:2]     # wie oft MoveIt welchen Griff ablehnte
@@ -726,7 +732,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             messung = replace(messung, ok=False, reason='breiter, als der Greifer sich öffnet, oder etwas steht direkt daneben')
         if messung.ok:
             if ganz_da:
-                hier = float(messfehler(ziel, lage[:3, 3])[0])
+                hier = float(messfehler(ziel, lage[:3, 3], umsicht.je_m)[0])
                 if hier < fehler:                                   # der genaueste Blick auf ihn zählt
                     out.messung, out.ziel, fehler, genau = messung, ziel, hier, hier <= GENAU
                     wege, abgelehnt = Wege(umsicht, scene, karte, ziel, griffe(messung, art, oben, neigung)), Counter()

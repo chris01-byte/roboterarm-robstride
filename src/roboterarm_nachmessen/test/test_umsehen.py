@@ -358,6 +358,33 @@ def test_when_almost_everything_is_seen_a_few_more_looks_are_worth_it(welt, monk
     assert not auf.wahl and len(war_auf) == len(war) - 1
 
 
+def test_a_box_wants_a_steeper_look_than_a_can(welt):
+    """Flach aus der Nähe ist die Oberseite einer Schachtel nur ein paar Bildpunkte hoch, und hinten verwischt sie. Aus 23 cm und 15° lag sie
+    5 mm daneben, obwohl der Arm höchstens 2 erwartete (02.01.2027)."""
+    scene, ort = vor(welt, 0.75)
+    ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + 0.05), 0.036, 0.10)
+    oben = np.array([*ort, scene.table_top_z + 0.10])
+
+    def von(weit, grad, art):
+        strahl = np.array([-math.cos(math.radians(grad)), 0.0, math.sin(math.radians(grad))])
+        return float(umsehen.messfehler(ziel, oben + weit * strahl, umsehen.JE_M.get(art, 0.0))[0])
+    assert von(0.23, 15, 'dose') < umsehen.GENAU < von(0.23, 15, 'schachtel') < umsehen.UNGENAU
+    assert von(0.23, 30, 'schachtel') < umsehen.GENAU and von(0.60, 40, 'schachtel') == von(0.60, 40, 'dose'), 'weit weg zählt nur das Rauschen'
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    welt.world.scene = replace(scene, obstacles=scene.obstacles + (k,))
+    flach = {}
+    for art in ('dose', 'schachtel'):
+        welt.umsicht.vergessen(art)
+        nummern = np.arange(len(welt.umsicht.q))
+        gut = nummern[welt.umsicht._im_bild(umsehen.Bedarf(k, np.zeros(k.form, bool)), welt.umsicht.lagen[nummern], ziel, umsehen.GENAU)]
+        weg = welt.umsicht.lagen[gut][:, :3, 3] - oben
+        weit = np.linalg.norm(weg, axis=1)
+        flach[art] = float(np.degrees(np.arcsin(weg[:, 2] / weit))[weit > 0.22].min())
+    assert flach['dose'] < 14 and flach['schachtel'] > 16, flach
+    welt.umsicht.vergessen()
+
+
 def test_a_spot_counts_as_empty_only_when_it_was_seen(welt):
     scene, ort = vor(welt, 0.75)
     k = karte.Karte(scene)
