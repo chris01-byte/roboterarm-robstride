@@ -26,7 +26,7 @@ Die RobStride-Motoren des Arms am CAN-Bus: das Protokoll, die Zuordnung von Gele
 | `test/test_protocol.py` | 51 Prüfungen, ohne ROS und ohne Hardware. |
 | `test/test_waechter.py` | 49 Prüfungen des Wächters. Acht davon brauchen ROS. Ob der Arm dabei oben bleibt, prüft `test_halten.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_akku.py` | 35 Prüfungen, ab wann der Akku als leer gilt und was der Wächter dann tut. Neun davon brauchen ROS. Den ganzen Ablauf prüft `ablauf_halten.py akku` in [`roboterarm_bringup`](../roboterarm_bringup/README.md). |
-| `test/test_stellung.py` | 15 Prüfungen, dass `joint_states` stimmt oder schweigt. Fünf davon brauchen ROS. `test/bus_mit_motoren.py` stellt dafür und für den Akku einen Bus mit sechs Motoren, die nur antworten. |
+| `test/test_stellung.py` | 16 Prüfungen, dass `joint_states` stimmt oder schweigt. Sechs davon brauchen ROS. `test/bus_mit_motoren.py` stellt dafür und für den Akku einen Bus mit sechs Motoren, die nur antworten. |
 | `test/test_frei.py` | 38 Prüfungen, wann der Arm frei ist, eine davon mit ROS. Am Armmodell mit Schwerkraft prüft es `test_frei_am_arm.py` in [`roboterarm_sim`](../roboterarm_sim/README.md). |
 | `test/test_netz.py` | 36 Prüfungen der Netzwerksperre. Drei davon brauchen ROS und prüfen, ob es dem Profil gehorcht. |
 

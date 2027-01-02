@@ -166,10 +166,11 @@ Gefunden auf eine Frage der L2-Sitzung von HomeMY. Gemessen in der Simulation mi
 | gehobener Arm, eine Person schaltet ab | 100-mal in der Sekunde die gehobene Stellung mit der Uhrzeit von jetzt, bis zu 88° daneben | die gemessenen Winkel, auch beim Absenken |
 | der Wächter legt den Arm ab, wegen Akku oder Hitze | nichts mehr: Der Treiber sah seine Motoren ausgehen und meldete einen Fehler | die gemessenen Winkel, und der Treiber ist ordentlich abgemeldet |
 | der Treiber stürzt ab | nichts mehr | die gemessenen Winkel |
+| mitten im Betrieb fällt nur dem Arm der Strom aus, zum Beispiel seine Sicherung | bis zu 5 s lang die gehobene Stellung, während er fällt | nach 0,5 s nichts mehr |
 
 Ist die Hardware nicht aktiv, liest der Treiber die Rückmeldungen nicht mehr und gibt nur wieder, was er zuletzt hatte. Ein Roboter, der sich danach richtet, blendet den Arm an der falschen Stelle aus. Ganz ohne Meldung bleibt HomeMY stehen, auch auf dem Weg zur Ladestation.
 
-Abhilfe: Der Wächter liest dann selbst (`mechPos`, zehnmal in der Sekunde) und meldet, was er vor einer Freigabe auch glauben würde (`stellung.py`). Der `joint_state_broadcaster` läuft nur noch mit aktiver Hardware. Ohne Strom fragt der Wächter fast nichts mehr, denn auf dem Bus bestätigt dann niemand. `ablauf_halten.py` vergleicht bei jeder Ursache, was `joint_states` sagt, mit der wahren Stellung. Gegen den alten Wächter schlägt das fehl.
+Abhilfe: Der Wächter liest dann selbst (`mechPos`, zehnmal in der Sekunde) und meldet, was er vor einer Freigabe auch glauben würde (`stellung.py`). Der `joint_state_broadcaster` läuft nur noch mit aktiver Hardware und solange die Motoren antworten. Ohne Strom fragt der Wächter fast nichts mehr, denn auf dem Bus bestätigt dann niemand. `ablauf_halten.py` vergleicht bei jeder Ursache, was `joint_states` sagt, mit der wahren Stellung. Gegen den alten Wächter schlägt das fehl.
 
 ## Winkel nach dem Einschalten (A4)
 

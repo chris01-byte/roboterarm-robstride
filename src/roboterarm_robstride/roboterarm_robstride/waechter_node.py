@@ -27,7 +27,7 @@ Was er warum tut, steht in waechter.py, das Absenken in absenken.py. Hier sind n
                     als Liste von Gelenkwinkeln in rad, und frei_ab, ab welchem Punkt. Ein leerer Weg heißt: Der Arm arbeitet
   joint_states      Thema sensor_msgs/JointState, zehnmal in der Sekunde, nur solange die Hardware nicht aktiv ist: die Winkel,
                     die er selbst liest (stellung.py). Sonst meldet sie der Treiber über den joint_state_broadcaster, und den
-                    schaltet der Wächter mit der Hardware ein und aus
+                    schaltet der Wächter ein und aus, mit der Hardware und wenn im Betrieb die Motoren nicht mehr antworten
   arm/spannung      Thema std_msgs/Float32, etwa einmal in der Sekunde: Spannung an den Motoren in V, der mittlere Wert der
                     letzten 10 s. Antwortet kein Motor, kommt nichts
   arm/waechter      Thema std_msgs/String, JSON, gehalten: zustand (Stufe), grund (für die Person), ursache (person, akku, hitze,
@@ -276,6 +276,7 @@ class WaechterNode(Node):
         self.akku_gemeldet, self.naechste_frage, self.fragt = None, 0.0, 0
         self.stellung = Stellung(cfg.joints, winkel_einwand, ohne_strom)
         self.ohne_stellung, self.naechste_pruefung, self.melder_gefragt = None, 0.0, 0.0
+        self.ohne_treiber = 0                                # so viele Blicke lang kam keine Stellung vom Treiber
         self.regler_seit = None
         self.frage = None
         self.hoert = False                                   # der Wächter selbst braucht gerade die Rückmeldungen
@@ -381,10 +382,15 @@ class WaechterNode(Node):
             stufe, lage = self.w.stufe, dict(self.w.lage)
         for m, (zeit, fb) in (*self.lauscher.gesehen.items(), *lage.items()):
             self.stellung.messung(m, self.cfg.by_can_id(m).joint_position(fb.position), zeit)
-        aus = stufe in (AUS, UNKLAR)
+        aus, stumm = stufe in (AUS, UNKLAR), bool(self.w.schweigt)
+        self.ohne_treiber = 0 if etwas else self.ohne_treiber + 1
         if etwas and (aus or not zahlen):
             self.melder_pruefen()                            # er meldet nur mit aktiver Hardware, was ist
-        if zahlen and not aus:
+        elif etwas and stumm:
+            self.melder_schalten(False)                      # hört er die Motoren nicht, wiederholt er die letzte Stellung
+        elif stufe == GEREGELT and not stumm and self.ohne_treiber > 3:
+            self.melder_schalten(True)
+        if zahlen and not aus and not stumm:
             self.setze_ohne_stellung(None)
             return
         self.stellung_lesen()
@@ -416,6 +422,16 @@ class WaechterNode(Node):
             self.changed.set()
         self.ohne_stellung = warum
 
+    def melder_schalten(self, an):
+        """Den Melder des Treibers im Betrieb aus- und wieder einschalten. Der Bahnregler läuft dabei weiter."""
+        if time.monotonic() < self.melder_gefragt or self.einzeln.locked() or not self.cm_switch.service_is_ready():
+            return
+        self.melder_gefragt = time.monotonic() + 0.5
+        melder = [self.get_parameter('melder').value]
+        self.cm_switch.call_async(SwitchController.Request(
+            activate_controllers=melder if an else [], deactivate_controllers=[] if an else melder,
+            strictness=SwitchController.Request.BEST_EFFORT, timeout=Duration(sec=2)))
+
     def melder_pruefen(self):
         """Meldet der Treiber, obwohl seine Hardware nicht aktiv ist? Dann ist es eine alte Stellung oder gar keine Zahl, und sein Melder
         geht aus. Die nächste Freigabe schaltet ihn wieder ein."""
@@ -428,10 +444,9 @@ class WaechterNode(Node):
         def antwort(future):
             result, name = future.result(), self.get_parameter('hardware').value
             zustand = next((c.state.label for c in result.component if c.name == name), None) if result else None
-            if zustand not in (None, 'active') and not self.einzeln.locked():
-                self.cm_switch.call_async(SwitchController.Request(
-                    deactivate_controllers=[self.get_parameter('melder').value],
-                    strictness=SwitchController.Request.BEST_EFFORT, timeout=Duration(sec=2)))
+            if zustand not in (None, 'active'):
+                self.melder_gefragt = 0.0
+                self.melder_schalten(False)
         self.cm_list.call_async(ListHardwareComponents.Request()).add_done_callback(antwort)
 
     def selbst_ablegen(self):

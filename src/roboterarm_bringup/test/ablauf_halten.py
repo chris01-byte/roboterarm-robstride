@@ -586,7 +586,6 @@ def strom(c):
     c.dienst('sim/strom', True)
     c.ok(c.bis('aus', 15.0), 'der Wächter merkt es', c.stufe())
     c.ok(c.modes() == [0] * 6, 'und niemand gibt von selbst frei', str(c.modes()))
-    c.stellung_ab_jetzt()                           # bis zu 5 s lang wiederholte der Treiber die Stellung vor dem Sturz
     c.anfang()
     antwort = c.dienst('arm/freigeben', True)
     c.ok(antwort.success and c.regler(True) and c.bis('geregelt'), 'eine Person gibt neu frei', antwort.message)

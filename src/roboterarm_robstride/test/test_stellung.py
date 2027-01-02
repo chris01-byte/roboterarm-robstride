@@ -1,5 +1,6 @@
 """Prüft, dass joint_states die gemessene Stellung sagt oder schweigt, auch wenn der Treiber es nicht tut (stellung.py)."""
 import math
+import time
 
 import pytest
 
@@ -129,7 +130,7 @@ def test_only_one_of_the_two_speaks_and_nobody_waits_long(knoten):
     dienst, welt = knoten
     welt.grenzen, welt.winkel = dict(EIGENE), dict(GEHOBEN)
     assert warte(lambda: welt.stellungen)
-    dienst.w.stufe, welt.treiber = GEREGELT, list(GEHOBEN.values())
+    dienst.w.stufe, welt.treiber, welt.in_run = GEREGELT, list(GEHOBEN.values()), True
     assert warte(lambda: len([1 for _, wer, _ in welt.stellungen if wer == 'treiber']) > 30)
     vorher = len(welt.stellungen)
     assert warte(lambda: len(welt.stellungen) > vorher + 100) and {wer for _, wer, _ in welt.stellungen[vorher:]} == {'treiber'}
@@ -141,6 +142,26 @@ def test_only_one_of_the_two_speaks_and_nobody_waits_long(knoten):
     assert gradzahlen(welt.stellungen[-1][2]) == gradzahlen(GEHOBEN.values())
     vorher, welt.treiber = len(welt.stellungen), [float('nan')] * 6     # er läuft wieder, weiß aber noch nichts
     assert warte(lambda: len([1 for _, wer, _ in welt.stellungen[vorher:] if wer == 'arm_waechter']) > 5)
+
+
+@pytest.mark.parametrize('knoten', [NETZTEIL], indirect=True)
+def test_once_the_motors_are_silent_the_driver_does_not_repeat_the_last_pose(knoten):
+    """Löst nur die Sicherung des Arms aus, fällt er, und die Räder von HomeMY fahren weiter. Der Treiber wiederholte 5 s lang die Stellung
+    von davor. Kommen die Motoren vorher wieder, geht es ohne Person weiter."""
+    dienst, welt = knoten
+    welt.grenzen, welt.winkel = dict(EIGENE), dict(GEHOBEN)
+    assert warte(lambda: welt.stellungen)
+    dienst.w.stufe, welt.treiber, welt.in_run = GEREGELT, list(GEHOBEN.values()), True
+    assert warte(lambda: welt.stellungen[-1][1] == 'treiber')
+    warte(lambda: False, 1.0)
+    assert welt.melder
+    ab, welt.antwortet = time.monotonic(), False
+    assert warte(lambda: not welt.melder, 2.0)
+    warte(lambda: False, 0.5)
+    assert 0.4 < welt.stellungen[-1][0] - ab < 1.0 and 'antwortet' in dienst.ohne_stellung
+    welt.antwortet, ab = True, time.monotonic()
+    assert warte(lambda: welt.melder and welt.stellungen[-1][1] == 'treiber', 3.0)
+    assert min(t for t, *_ in welt.stellungen if t > ab) - ab < 0.6, 'der Wächter meldet schon, bevor der Treiber es wieder tut'
 
 
 @pytest.mark.parametrize('knoten', [NETZTEIL], indirect=True)
