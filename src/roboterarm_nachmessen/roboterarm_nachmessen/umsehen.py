@@ -771,7 +771,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             vergeblich |= bedarf.umsonst(erwartet)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         wo, wie = (stelle, daneben) if out.messung is None else (out.messung.center[:2], 0.005)
-        messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt, (world.camera, lage))
+        messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt, (world.camera, lage, tiefe))
         if messung.table_z:
             flaeche.kamera_stimmt(scene, messung.table_z)
             bestaetigt = True                           # spätere Blicke zeigen oft nur den Rand der Platte oder was daneben steht

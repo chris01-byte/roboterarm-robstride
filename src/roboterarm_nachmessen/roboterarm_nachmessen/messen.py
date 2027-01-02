@@ -47,8 +47,9 @@ WALL = 0.25                     # so far may the curve of the wall of a cup be o
 FACE_POINTS, FACE_SHARE, IN_FRONT = 40, 0.05, 0.06
 # A face ends where this share of its width next to there is left. At the back of the top trim() then cut off so many pixels too much, and at an
 # upright edge it left some too many. With these numbers 200 artificial looks at boxes are right on average (width +0.4 mm, length +0.2 mm),
-# and the two real boxes of 2026-12-31 are, too (width -4 to +2 mm).
-ENDS, BACK, ASIDE = 0.3, 0.25, -0.75
+# and the two real boxes of 2026-12-31 are, too (width -4 to +2 mm). Where the blurred rim counts, see _box, it lies so many pixels too far out.
+# Across the line of sight that is as much as it looks, along it nothing: 2 to 5 give nearly the same.
+ENDS, BACK, ASIDE, BLURRED = 0.3, 0.25, -0.75, 3.0
 # The front faces say where they end only so far below the top, m: That is whole in the image, further down fingers or the edge of the image
 # cut them off. And only if they face the camera by this much (cosine): Along its surface a wall has holes, its depth changes as fast as at an edge.
 BELOW, FACING = 0.03, 0.6
@@ -165,7 +166,8 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     for doubt, and what begins further away is a neighbour: In a cupboard one was taken for the cup hidden behind it.
     None: as the OAK reports it, see suchradius and zweifel_abstand in nachmessen.yaml.
     sure: the camera has seen the table at z_guess before (table_plane).
-    view: (camera, its pose in the frame of the points). Without it a box is measured by its top face alone, and a cup by its rim.
+    view: (camera, its pose in the frame of the points, its image after tiefe.trim). Without it a box is measured by its top face alone, and
+    a cup by its rim.
     """
     m = cfg['messen']
     far = m['suchradius'] if hint_error is None else min(m['suchradius'], hint_error + m['halb'])
@@ -248,7 +250,7 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     else:
         center, width, length, yaw = _rectangle(cells, cell)
         if view is not None:
-            center, width, length, yaw = _box(obj, oh, face, noise, view, (center, width, length, yaw))
+            center, width, length, yaw = _box(obj, oh, face, noise, view[:2], (center, width, length, yaw), _blurred(*view, gripper_filter))
     if kind != 'schachtel':
         if kind == 'dose':
             center, radius = _can(obj, oh, face, center, radius, noise)
@@ -491,13 +493,25 @@ def _end(along, area, inside, blur):
     return low + (k + 0.5 + min(max(part, 0.0), 1.0)) * 1e-3
 
 
-def _box(points, heights, face, noise, view, rough):
+def _blurred(camera, pose, depth, gripper_filter=None):
+    """Points at the edges that trim() marked as blurred (negative), with the distance the camera gave them."""
+    v, u = np.nonzero(depth < 0)
+    z = -depth[v, u]
+    points = np.column_stack([(u - camera.cx) / camera.fx * z, (v - camera.cy) / camera.fy * z, z]) @ pose[:3, :3].T + pose[:3, 3]
+    return points if gripper_filter is None else points[~gripper_filter(points)]
+
+
+def _box(points, heights, face, noise, view, rough, blurred):
     """Centre, width, length and yaw of a box from its front faces and where they and its top face end, rough if too little of it is seen.
 
-    view: (camera, its pose). rough: the same from the top face alone.
+    view: (camera, its pose). rough: the same from the top face alone. blurred: points at the edges, as from _blurred.
 
     How far it reaches back, both its top face and the front face beside say. What counts is the one whose end lies more across the line of
     sight: From flat in front the top is only a few pixels high, and 1 pixel of it is up to 8 mm.
+
+    Within a few pixels of the far edge the camera gives every point the distance of what lies nearer. Only beyond the edge, where the image
+    is blurred, comes the distance of the edge itself. trim() cuts that off where something is seen behind. Without it every fifth box seen
+    flat from 20 to 30 cm came out 5 to 13 mm too short (2027-01-02).
     """
     (camera, pose), (middle, short, long, yaw) = view, rough
     eye, edge = pose[:3, 3], max(0.006, 2.5 * noise)
@@ -526,6 +540,7 @@ def _box(points, heights, face, noise, view, rough):
                               for d in (along @ pose[:3, :3], end @ pose[:3, :3]))
         return there[2] / camera.fx * math.hypot(ex, ey) / max(abs(ax * ey - ay * ex), 1e-3)
     abouts = (long, short) if abs(math.cos(yaw - angle)) > 0.707 else (short, long)
+    blurred = blurred[np.abs(blurred[:, 2] - np.median(points[:, 2] - heights) - face) < edge]
     center, size = np.zeros(2), []
     for i, about in enumerate(abouts):
         axis, beside = axes[i], axes[1 - i]
@@ -543,6 +558,10 @@ def _box(points, heights, face, noise, view, rough):
             on_it = sides @ axis
             near = float(np.median(on_it[np.abs(on_it - faces[i]) < tol]))
         inside = max(min(inside, near - 0.3 * about), near - 0.75 * about)
+        if seen is top and len(blurred):
+            behind, (left, right) = blurred @ axis, np.percentile(top @ beside, [10, 90])
+            behind = blurred[(behind < inside) & (behind > near - 1.5 * about - 0.02) & (blurred @ beside > left) & (blurred @ beside < right)]
+            along, area, cut = np.append(along, behind @ axis), np.append(area, ((behind - eye) @ pose[:3, 2]) ** 3), -BLURRED * ray[2] ** 2
         back = _end(along, area, (inside - 0.15 * about, inside + 0.15 * about), blur) - cut * one
         center += axis[:2] * (near + back) / 2
         size.append(near - back)

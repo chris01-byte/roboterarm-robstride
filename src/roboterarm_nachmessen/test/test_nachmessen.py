@@ -72,9 +72,9 @@ def test_without_noise_the_object_is_measured_exactly(world, kind, seen):
     yaw = 0.5 if kind == 'schachtel' else 0.0
     bodies = world.objects([(kind, 'ziel', x, y, yaw)])
     cam = look(world, x, y)
-    _, pts, link6 = world.view(cam, bodies, np.random.default_rng(1), noise=False)
+    depth, pts, link6 = world.view(cam, bodies, np.random.default_rng(1), noise=False)
     r = messen.measure(pts, (x + 0.03, y - 0.02), kind, world.cfg, world.gripper_filter(link6), world.scene.table_top_z,
-                       view=(world.camera, cam) if seen else None)
+                       view=(world.camera, cam, depth) if seen else None)
     spec = world.cfg['gegenstaende'][kind]
     assert r.ok, r.reason
     assert np.linalg.norm(r.center[:2] - [x, y]) < 0.0015
@@ -174,14 +174,14 @@ def test_what_the_arm_measures_with_the_real_camera(real, kind, body, width, see
     rng = np.random.default_rng(seed)
     x, y = spot(real)
     cam = real.look_at([x, y, real.scene.table_top_z + 0.06], rng.uniform(0.18, 0.32), rng.uniform(35, 65), rng.uniform(150, 210))
-    _, pts, link6 = real.view(cam, [body(x, y, real.scene.table_top_z, rng.uniform(0, 3))], rng)
+    depth, pts, link6 = real.view(cam, [body(x, y, real.scene.table_top_z, rng.uniform(0, 3))], rng)
     r = messen.measure(pts, (x + 0.01, y - 0.01), kind, real.cfg, real.gripper_filter(link6), z_guess=real.scene.table_top_z,
-                       view=(real.camera, cam))
+                       view=(real.camera, cam, real.trim(depth, cam)))
     assert r.ok and math.dist(r.center[:2], (x, y)) < 0.0035 and r.width == pytest.approx(width, abs=0.007), r
 
 
 def far_looks(real, kind, seed, distance=(0.28, 0.48), down=(20, 40)):
-    """Der Gegenstand, die Kamera und die Punkte, die sie sieht, wenn er noch weit weg steht: (x, y, Drehung, Kamera, Punkte, Filter)."""
+    """Der Gegenstand, was die Kamera von ihm sieht, wenn er noch weit weg steht: (x, y, Drehung, Blick, Punkte, Filter)."""
     rng = np.random.default_rng(seed)
     x, y = spot(real)
     yaw = rng.uniform(0, math.pi) if kind == 'schachtel' else 0.0
@@ -189,7 +189,7 @@ def far_looks(real, kind, seed, distance=(0.28, 0.48), down=(20, 40)):
     quiet, body = tiefe.averaged(real.camera, 3), real.objects([(kind, 'ziel', x, y, yaw)])
     depth = real.trim(tiefe.render(quiet, cam, real.fixed + body, rng=rng, gripper=real.gripper_depth()), cam)
     pts = real.camera.points(depth) @ cam[:3, :3].T + cam[:3, 3]
-    return x, y, yaw, cam, pts, real.gripper_filter(cam @ np.linalg.inv(real.arm.camera_nominal))
+    return x, y, yaw, (real.camera, cam, depth), pts, real.gripper_filter(cam @ np.linalg.inv(real.arm.camera_nominal))
 
 
 @pytest.mark.parametrize('kind, before', [('becher', 0.0011), ('schachtel', 0.0018)])
@@ -198,10 +198,11 @@ def test_nothing_seems_to_stand_nearer_to_the_camera_than_it_does(real, kind, be
     Becher 6,4 mm (02.01.2027). Vorn ist alles dort, wo die Kamera es sieht."""
     nearer, old, off = [], [], []
     for seed in range(18):
-        x, y, _, cam, pts, fingers = far_looks(real, kind, seed)
+        x, y, _, seen, pts, fingers = far_looks(real, kind, seed)
+        cam = seen[1]
         toward = (cam[:2, 3] - [x, y]) / math.dist(cam[:2, 3], (x, y))
         with_view, without = (messen.measure(pts, (x + 0.01, y - 0.01), kind, real.cfg, fingers, real.scene.table_top_z, sure=True, view=view)
-                              for view in ((real.camera, cam), None))
+                              for view in (seen, None))
         if with_view.ok:                                                # in some of these looks hardly any of the table is to be seen
             nearer.append((with_view.center[:2] - [x, y]) @ toward)
             old.append((without.center[:2] - [x, y]) @ toward)
@@ -211,12 +212,30 @@ def test_nothing_seems_to_stand_nearer_to_the_camera_than_it_does(real, kind, be
     assert abs(np.mean(nearer)) < 0.0012 and np.mean(off) < 0.0030 and max(off) < 0.0065, (nearer, off)
 
 
+def test_a_box_seen_flat_from_near_ends_where_it_ends(real, monkeypatch):
+    """Hinter der hinteren Kante der Oberseite sieht die Kamera den Tisch, und trim() schneidet den verwischten Rand ab. Nur dort steht aber der
+    Abstand der Kante selbst. In der Griffserie war eine Schachtel so 32 statt 40 mm breit, und der Greifer fasste sie schräg (02.01.2027)."""
+    def short_and_off():
+        short, off = [], []
+        for seed in range(24):
+            x, y, _, view, pts, fingers = far_looks(real, 'schachtel', seed, distance=(0.20, 0.26), down=(14, 24))
+            r = messen.measure(pts, (x, y), 'schachtel', real.cfg, fingers, real.scene.table_top_z, sure=True, view=view)
+            if r.ok:
+                short.append(min(r.width - 0.040, r.length - 0.060))
+                off.append(math.dist(r.center[:2], (x, y)))
+        return np.array(short), np.array(off)
+    short, off = short_and_off()
+    assert len(short) > 20 and short.min() > -0.006 and off.mean() < 0.0017 and off.max() < 0.0040, (short, off)
+    monkeypatch.setattr(messen, '_blurred', lambda *view: np.zeros((0, 3)))
+    assert (short_and_off()[0] < -0.006).sum() >= 4                       # ohne den Rand fehlte oft ein Stück
+
+
 def test_the_front_faces_of_a_box_say_how_it_is_turned(real):
     """Danach richtet sich der Greifer. Allein nach der Oberseite lag die Richtung auch aus der Nähe manchmal um 90 Grad daneben."""
     turned = []
     for seed in range(16):
-        x, y, yaw, cam, pts, fingers = far_looks(real, 'schachtel', seed, distance=(0.20, 0.34), down=(15, 45))
-        r = messen.measure(pts, (x, y), 'schachtel', real.cfg, fingers, z_guess=real.scene.table_top_z, view=(real.camera, cam))
+        x, y, yaw, view, pts, fingers = far_looks(real, 'schachtel', seed, distance=(0.20, 0.34), down=(15, 45))
+        r = messen.measure(pts, (x, y), 'schachtel', real.cfg, fingers, z_guess=real.scene.table_top_z, view=view)
         if not r.ok:
             continue
         assert r.width == pytest.approx(0.040, abs=0.008) and r.length == pytest.approx(0.060, abs=0.010), r
@@ -274,7 +293,8 @@ def test_things_measured_from_twice_as_far_as_usual(real, seed):
             ('schachtel', tiefe.Box('ziel', (x, y, top + 0.0305), (0.095, 0.107, 0.061), rng.uniform(0, 1.5)), 0.095, 0.061),
             ('dose', tiefe.Cylinder('ziel', x, y, top, 0.0265, 0.135), 0.053, 0.135)):
         depth = real.trim(tiefe.render(quiet, cam, real.fixed + [body], rng=rng), cam)
-        r = messen.measure(real.camera.points(depth) @ cam[:3, :3].T + cam[:3, 3], (x, y), kind, real.cfg, z_guess=top, view=(real.camera, cam))
+        r = messen.measure(real.camera.points(depth) @ cam[:3, :3].T + cam[:3, 3], (x, y), kind, real.cfg, z_guess=top,
+                           view=(real.camera, cam, depth))
         assert r.ok and r.width == pytest.approx(width, abs=0.015) and r.height == pytest.approx(height, abs=0.008), (kind, r)
         assert math.dist(r.center[:2], (x, y)) < 0.008
 

@@ -515,10 +515,11 @@ class Looker:
         results = []
         for msg in self._fresh(frames):
             cam = self.world.arm.camera(self.joints)
-            world_pts = self.world.camera.points(self.world.trim(depth_of(msg), cam)) @ cam[:3, :3].T + cam[:3, 3]
+            depth = self.world.trim(depth_of(msg), cam)
+            world_pts = self.world.camera.points(depth) @ cam[:3, :3].T + cam[:3, 3]
             results.append(messen.measure(world_pts, hint, kind, self.world.cfg,
                                           self.world.gripper_filter(self.world.arm.link6(self.joints)),
-                                          self.world.scene.table_top_z, view=(self.world.camera, cam)))
+                                          self.world.scene.table_top_z, view=(self.world.camera, cam, depth)))
         good = [r for r in results if r.ok]
         if not good:
             return results[-1] if results else messen.Measurement(False, 'kein Tiefenbild nach dem Halt')
