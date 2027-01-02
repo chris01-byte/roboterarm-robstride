@@ -43,7 +43,7 @@ Nach dem Einrichten mit dem Lesewerkzeug prüfen: Hängt der Arm mit der Kamera 
 | Gelenk | Name | Aufgabe | Plus dreht | Grenzen | Antrieb |
 | --- | --- | --- | --- | --- | --- |
 | J1 | `arm_j1` | Schulter drehen | den gehobenen Arm nach innen | −120° bis +10° | RS02 |
-| J2 | `arm_j2` | Arm heben | den Arm nach vorn und oben | 0° bis +105° | RS02 mit 5:1-Getriebe |
+| J2 | `arm_j2` | Arm heben | den Arm nach vorn und oben | 0° bis +102° | RS02 mit 5:1-Getriebe |
 | J3 | `arm_j3` | Oberarm drehen | den gebeugten Unterarm nach innen | −30° bis +150° | RS02 |
 | J4 | `arm_j4` | Ellenbogen | den Unterarm nach vorn | −118° bis +118° | RS02 |
 | J5 | `arm_j5` | Unterarm drehen | die Kamera von innen nach vorn | −10° bis +200° | RS00 |
@@ -56,13 +56,15 @@ Die Grenzen stammen aus der Armprüfung am früheren CAD. Am gültigen CAD sind 
 | Gelenk | Grenzen | Erste Berührung | Teile im CAD |
 | --- | --- | --- | --- |
 | J1 | −120° bis +10° | keine zwischen −180° und +70° | Die Grenzen kommen vom Roboterkörper, nicht vom Arm. |
-| J2 | 0° bis +105° | +110,5° an der Basis, bei jedem Winkel von J1; +118° an der Schulter | `J3_Motorhalter` gegen `J1_Motorhalter_Basis`; `RobStride02` gegen `J2_Motorhalter` |
+| J2 | 0° bis +102°, vorher +105° | +110,5° an der Basis, bei jedem Winkel von J1; +118° an der Schulter | `J3_Motorhalter` gegen `J1_Motorhalter_Basis`; `RobStride02` gegen `J2_Motorhalter` |
 | J3 | −30° bis +150° | keine zwischen −90° und +210° | Die Grenzen kommen von Kabeln und Bauform. |
 | J4 | −118° bis +118°, vorher ±120° | −122° und +122,5° | `J5_Motorhalter` gegen `J4_Motorhalter` |
 | J5 | −10° bis +200° | keine zwischen −70° und +260° | Die Grenzen kommen von den Kabeln. |
 | J6 | −119° bis +100°, vorher −122° | −124° und +123,5° | `Komponente155` am Greifer gegen `J6_Motorhalter` |
 
 Bei J4 und J6 hätte die Grenze des Treibers die Berührung zugelassen. Jetzt bleiben an der Grenze etwa 3 mm Luft und an der Grenze des Treibers noch etwa 1 bis 2 mm. Die Winkel sind auf etwa 1° genau.
+
+**J2 (Entscheidung des Besitzers vom 01.01.2027):** Bis dahin waren 105° erlaubt, und der Treiber schaltete bei 111° ab. Der Oberarm berührt die Basis aber schon ab 110,5°, am CAD V1.0 ab 108,5°. Das Werkzeug hatte bis dahin nur Nachbarglieder geprüft. Mit 102° schaltet der Treiber bei 108° ab, dort sind noch 3 mm Luft. Gerechnet bleibt an Tischen von 0,60 bis 1,00 m jeder Platz erreichbar.
 
 Zu den Nachweisen: Die Berührwinkel stehen in `src/roboterarm_description/config/grenzen_cad.json`, ein Test hält jede Grenze mindestens 4° davor. Fertigungstoleranzen und Kabel sind im CAD nicht enthalten; die Drehbereiche werden am gebauten Arm nachgemessen.
 

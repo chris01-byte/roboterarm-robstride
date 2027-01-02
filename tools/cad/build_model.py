@@ -34,7 +34,7 @@ LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 # limits in degrees; effort in Nm and velocity in rad/s are provisional, see README of the package
 JOINTS = [
     dict(name='j1', sign=+1, lower=-120, upper=10, effort=6.0, velocity=0.5),
-    dict(name='j2', sign=-1, lower=0, upper=105, effort=30.0, velocity=0.5),
+    dict(name='j2', sign=-1, lower=0, upper=102, effort=30.0, velocity=0.5),
     dict(name='j3', sign=+1, lower=-30, upper=150, effort=6.0, velocity=0.5),
     dict(name='j4', sign=-1, lower=-118, upper=118, effort=6.0, velocity=0.5),     # A3: berührt bei -122/+123
     dict(name='j5', sign=-1, lower=-10, upper=200, effort=3.6, velocity=0.5),

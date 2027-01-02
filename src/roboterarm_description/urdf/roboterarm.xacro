@@ -152,7 +152,7 @@
       <parent link="${prefix}link1"/>
       <child link="${prefix}link2"/>
       <axis xyz="0 -1 0"/>
-      <limit lower="0" upper="1.832596" effort="30" velocity="0.5"/>
+      <limit lower="0" upper="1.780236" effort="30" velocity="0.5"/>
     </joint>
 
     <joint name="${prefix}j3" type="revolute">

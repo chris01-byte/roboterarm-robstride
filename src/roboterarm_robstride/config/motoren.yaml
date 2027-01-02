@@ -30,12 +30,13 @@ temperatur_c: {warnung: 75, absenken: 90}       # die Handbücher zum RS02 nenne
                         # Ausgabe 103 bis 145 °C. Abgesenkt wird mit Abstand unter dem kleinsten Wert
 limit_margin_deg: 3.0   # Der Treiber schaltet erst so weit hinter der Vertragsgrenze ab. J2 hat 6: Seine untere
                         # Grenze ist die Hängestellung, und nach einem Absturz hält die Reibung ihn bis etwa -4°.
+                        # Oben schaltet der Treiber J2 damit bei 108° ab, ab 110,5° berührt der Oberarm die Basis.
 
 joints:
   arm_j1: {can_id: 1, model: RS02, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
            lower_deg: -120.0, upper_deg: 10.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0, limit_torque: 3.0}
   arm_j2: {can_id: 2, model: RS02, gear_ratio: 5.0, direction: 1, position_offset: 0.0,
-           lower_deg: 0.0, upper_deg: 105.0, velocity: 0.5, effort: 30.0, kp: 150.0, kd: 2.0, limit_torque: 4.0,
+           lower_deg: 0.0, upper_deg: 102.0, velocity: 0.5, effort: 30.0, kp: 150.0, kd: 2.0, limit_torque: 4.0,
            limit_margin_deg: 6.0, hang_tol_deg: 15.0}
   arm_j3: {can_id: 3, model: RS02, gear_ratio: 1.0, direction: 1, position_offset: 0.0,
            lower_deg: -30.0, upper_deg: 150.0, velocity: 0.5, effort: 6.0, kp: 150.0, kd: 2.0, limit_torque: 6.0}
