@@ -659,6 +659,23 @@ def test_a_view_past_the_end_of_the_table_counts_for_nothing(welt):
     assert umsehen.Bedarf(k, maske).zeigt(welt.world.camera, lage) < 0.1
 
 
+def test_the_underside_of_a_tabletop_is_not_the_floor(welt):
+    """Der Prüftisch ist nur eine Platte. Dicht unter ihrer Kante wird nur frei, was vor dem Boden zu sehen ist, und der ist 75 cm tiefer.
+
+    Hält der Arm die Unterseite der Platte für den Boden, erwartet er dort von überall etwas zu sehen und sieht immer wieder umsonst hin:
+    an drei von zehn Plätzen der Griffserie, bis ihm die Blicke ausgingen (01.01.2027).
+    """
+    k = karte.Karte(welt.scene)
+    assert k.boden == pytest.approx(welt.scene.table_top_z - 0.75)
+    assert karte.Karte(vor(welt, 0.90)[0]).boden == pytest.approx(k.boden)          # eine gemessene Fläche reicht bis zu ihm hinunter
+    maske = np.zeros(k.form, bool)
+    maske[2:6, 95:105, karte.OBEN - 2:karte.OBEN] = True
+    dort = k.ort(np.argwhere(maske)).mean(axis=0)
+    bedarf = umsehen.Bedarf(k, maske)
+    assert bedarf.zeigt(welt.world.camera, welt.world.look_at(dort, 0.35, 60, 180)) == 0.0
+    assert bedarf.zeigt(welt.world.camera, welt.world.look_at(dort, 0.15, 80, 180)) > 0.9
+
+
 def test_what_the_edge_shows_counts_for_the_space_in_front_of_it(welt):
     """Den Streifen vor der Kante sieht er von oben nur vor dem fernen Boden. Es genügt, wenn er gleich dahinter freien Raum sieht."""
     scene, _ = vor(welt, 0.90)

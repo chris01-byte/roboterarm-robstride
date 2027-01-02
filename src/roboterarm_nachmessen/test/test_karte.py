@@ -166,6 +166,25 @@ def test_a_near_view_outweighs_hits_from_afar(world):
     assert fern > 5 and nah <= fern / 4
 
 
+def test_hits_from_afar_do_not_block_what_a_near_view_saw_through(world):
+    """Umgekehrt genauso: Ging ein naher Blick dicht vor etwas Bekanntem hindurch, macht das Rauschen eines fernen dort nichts mehr zu.
+
+    Steht weiter davor etwas Neues, zählt es auch aus der Ferne.
+    """
+    scene = tisch(world)
+    x = KANTE + 0.153
+    paket = tiefe.Box('paket', (x + 0.05, 0.0, scene.table_top_z + 0.06), (0.10, 0.20, 0.12))
+    davor = replace(umgebung.koerper(paket), center=(x - 0.008, 0.0, scene.table_top_z + 0.07), size=(0.006, 0.12, 0.06))
+    k, _, _ = blick_auf(world, scene, [paket], (x, 0.0, 0.06), abstand=0.25, ab=30)
+    dort = davor.contains(k.mitten()) & (k.zustand.ravel() == karte.FREI)
+    assert dort.sum() > 100
+    k, _, _ = blick_auf(world, scene, [paket], (x, 0.0, 0.06), abstand=0.65, ab=30, bilder=1, auf=k)
+    assert not (k.zustand.ravel()[dort] == karte.BELEGT).any()
+    neu = tiefe.Box('neu', (x - 0.06, 0.0, scene.table_top_z + 0.06), (0.03, 0.03, 0.12))
+    k, _, _ = blick_auf(world, scene, [paket, neu], (x, 0.0, 0.06), abstand=0.65, ab=30, bilder=1, auf=k)
+    assert (k.zustand.ravel()[umgebung.koerper(neu).contains(k.mitten())] == karte.BELEGT).sum() > 20
+
+
 def test_nothing_floats_but_what_is_attached_stays(world):
     scene = tisch(world)
     k = karte.Karte(scene)
