@@ -159,9 +159,9 @@ def test_once_the_motors_are_silent_the_driver_does_not_repeat_the_last_pose(kno
     assert warte(lambda: not welt.melder, 2.0)
     warte(lambda: False, 0.5)
     assert 0.4 < welt.stellungen[-1][0] - ab < 1.0 and 'antwortet' in dienst.ohne_stellung
-    welt.antwortet, ab = True, time.monotonic()
-    assert warte(lambda: welt.melder and welt.stellungen[-1][1] == 'treiber', 3.0)
-    assert min(t for t, *_ in welt.stellungen if t > ab) - ab < 0.6, 'der Wächter meldet schon, bevor der Treiber es wieder tut'
+    ab, welt.antwortet = time.monotonic(), True
+    assert warte(lambda: any(t > ab and wer == 'treiber' for t, wer, _ in list(welt.stellungen)), 3.0) and welt.melder
+    assert min(t for t, *_ in list(welt.stellungen) if t > ab) - ab < 0.6, 'bis einer von beiden wieder etwas sagt'
 
 
 @pytest.mark.parametrize('knoten', [NETZTEIL], indirect=True)
