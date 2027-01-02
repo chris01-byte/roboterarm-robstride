@@ -678,7 +678,7 @@ Darf `mujoco/c6-griffserie` nach `main`, als Vorspulen ohne Zusammenführungscom
 
 ## Massen aus dem CAD und Silikonbacken
 
-Stand: 01.01.2027, Zweig `mujoco/cad-massen-silikon` von `main` mit Commit a187039. Der Besitzer hat sein CAD-Modell des Arms übergeben (`HomeMy_Arm_rechts`, Fusion, 01.01.2027, mit Massen, Schwerpunkten und Trägheiten) und die Backen beschrieben: aus vollem Silikon gegossen, Shore-Härte 32. Gerechnet ist das als Shore A, die übliche Skala für Gießsilikon. Für die Reibung sollten Näherungswerte gesucht werden.
+Stand: 01.01.2027, Zweig `mujoco/cad-massen-silikon` von `main` mit Commit a187039. Der Besitzer hat sein CAD-Modell des Arms übergeben (`HomeMy_Arm_rechts`, Fusion, 01.01.2027, mit Massen, Schwerpunkten und Trägheiten) und die Backen beschrieben: aus vollem Silikon gegossen, Shore A 32 (die Skala hat er am 02.01.2027 bestätigt). Für die Reibung sollten Näherungswerte gesucht werden.
 
 ### Kurz
 
@@ -738,7 +738,7 @@ Im CAD hat die Backe Stege von 2,5 mm Breite mit 0,6 mm tiefen Rillen dazwischen
 | Gegenstand bei 20 N | liegt auf | Druck | Reibwert |
 | --- | --- | --- | --- |
 | Dose oder Becher, 65 mm, glatt | 69 mm² | 290 kPa | 0,11, weit außerhalb der Messwerte |
-| dieselbe Dose, Backe ohne Rillen | 139 mm² | 143 kPa | 0,20 |
+| dieselbe Dose, Backe ohne Rillen und ohne Loch | 139 mm² | 143 kPa | 0,20 |
 | ebene Wand der Pappschachtel | 317 mm² | 63 kPa | 0,57 |
 
 Die Rechnung für die Dose reicht über die Messwerte hinaus und rechnet mit gleitender Reibung. Haften ist meist besser. Deshalb gilt als Näherung der kleinste wirklich gemessene Wert, und die 0,12 rechnet die Studie als ungünstigen Fall mit:
@@ -824,7 +824,20 @@ Dasselbe mit Becher und Schachtel, einmal mit sauberer und einmal mit staubiger 
 | um 0,5 kg | 0,25 | wie hier angenommen |
 | ab 0,8 kg | ab 0,4 | gut, mehr als dreifache Reserve |
 
-**Backen verbessern:** Nach derselben Rechnung halten glatt gegossene Backen an der Dose 8,1 statt 4,6 N, also das 1,75-Fache, glatte mit Shore A 10 sogar 10,4 N. Der Versuch zeigt, ob das stimmt.
+**Backen verbessern:** Nach derselben Rechnung halten beide Backen zusammen die glatte Dose bei 20 N so:
+
+| Backe | hält |
+| --- | --- |
+| wie im CAD, mit Rillen und dem Schraubenloch in der Mitte | 4,5 N, das sind 0,46 kg |
+| glatt gegossen, Loch in der Mitte | 6,8 N, 0,69 kg |
+| glatt gegossen, Loch neben der Auflage | 8,1 N, 0,83 kg |
+| ebenso, Silikon mit Shore A 10 | 10,4 N, 1,06 kg |
+
+- **Das Loch zählt mit.** Es hat 5,9 mm Durchmesser und sitzt genau dort, wo die Dose anliegt. Bis zum 02.01.2027 standen hier 8,1 N für jede glatte Backe, das gilt aber nur ohne das Loch. Mit den Rillen von heute hilft es wenig, die Dose 9 mm daneben zu fassen: 4,9 statt 4,5 N.
+- **Flacher Schraubenkopf:** Die Mulde ist 3,2 mm tief. Der Kopf einer Zylinderschraube M3 ist 3 mm hoch, und die Dose drückt sich rund 0,3 mm ein. Er könnte also anliegen. Ein Linsenkopf mit 1,65 mm hat Luft. Im CAD fehlt die Schraube.
+- **Fester zudrücken hilft kaum:** 28 statt 20 N halten nur 15 % mehr.
+
+Der Versuch zeigt, ob das stimmt.
 
 ### Offene Punkte
 
