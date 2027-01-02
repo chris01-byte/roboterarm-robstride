@@ -17,10 +17,10 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/platz.py` | Sucht mit dem Gegenstand in der Hand einen Platz zum Abstellen, siehe [Abstellen](#abstellen) |
 | `roboterarm_nachmessen/umgebung.py` | Würfelt volle Flächen und Schrankfächer für die Prüfungen: Nachbarn, Rückwand, Hängeschrank, Hochschrank, Wände und Böden eines Fachs, eine offene Tür, eine Wand oder einen Kühlschrank daneben. `ROBOTERARM_FREMDES` stellt sie in Kamera und Physik der Simulation, der Planung sagt niemand etwas davon |
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
-| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
+| `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.zurueck` bringt die leere Hand wieder nach Hause, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 83 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 92 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_nachmessen.py` | 95 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 104 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_platz.py` | 23 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
@@ -183,15 +183,27 @@ Die künstliche Kamera macht das alles nach (`tiefe` in `nachmessen.yaml`). `tie
 
 Vorher verschmolzen Nachbarn durch den Schleier zu einem Gegenstand, daher die großen Fehler. Von 120 wurde jetzt einer nicht gemessen (Zweifel).
 
+Der Arm kommt am Tisch aber oft nur flacher oder weiter weg hin. Dort half am 02.01.2027, dass die Seiten mitzählen, die zur Kamera zeigen. 480 Blicke aus 20 bis 58 cm und 10 bis 40° abwärts, gerechnet sind die, aus denen er greifen würde (erwarteter Fehler höchstens 3 mm):
+
+| Art | Lage vorher, Mittel und größter Fehler | Lage jetzt | Drehung vorher | Drehung jetzt |
+| --- | --- | --- | --- | --- |
+| Dose | 1,2 mm, 3,7 mm | 1,2 mm, 3,7 mm | | |
+| Becher | 1,4 mm, 4,0 mm | 1,0 mm, 2,6 mm | | |
+| Schachtel | 2,2 mm, 12,1 mm | 1,2 mm, 3,1 mm | auf 11°, einmal 88° daneben | auf 1,7°, höchstens 5,8° |
+
+Von 270 Gegenständen, an den Plätzen der Griffserie so gemeldet wie dort und wie bei einem Auftrag, lag keiner mehr als 5 mm daneben.
+
 **Umsehen.** Ohne Anpassung hielt der Arm Krümel aus Rauschen für Dinge und sah immer wieder auf dieselbe Stelle, weil ihm ein verwischter Rand den Blick verstellte. Gewürfelte Umgebungen aus `ablauf_ankunft.py`, ohne MoveIt gerechnet:
 
 | Reihe | Griffe gefunden, von möglichen | Blicke im Mittel | am engsten |
 | --- | --- | --- | --- |
-| 50 eng vollgestellte Flächen | 32 von 37 | 2,8 | 19 mm |
-| 40 Schrankfächer | 39 von 39 | 2,5 | 18 mm |
+| 50 eng vollgestellte Flächen | 33 von 37 | 2,8 | 18 mm |
+| 40 Schrankfächer | 39 von 39 | 2,3 | 17 mm |
 | 60 Fächer und Arbeitsplatten zwischen geschlossenen Türen | 58 von 59 | 2,3 | 19 mm |
-| 44 Fächer und Flächen neben offenen Türen, Wänden, Kühlschränken | 37 von 38 | 2,8 | 25 mm |
+| 44 Fächer und Flächen neben offenen Türen, Wänden, Kühlschränken | 36 von 38 | 2,3 | 16 mm |
 | 40 runde Tische | 39 von 40 | 3,3 | 39 mm |
+
+Das ist der Stand vom 02.01.2027. Vor den Änderungen dieses Tages waren es ebenso viele, 205 von 213, nach etwas mehr Blicken. Einen Platz zum Abstellen findet er weiter in 39 von 40 Fällen.
 
 Mit der zu guten Kamera waren es auf den vollgestellten Flächen 34 von 37 nach 2,4 Blicken. Ohne die Anpassung fand er mit der wirklichkeitsnahen in den ersten 24 davon 10 von 15 Griffen, nach 5,6 Blicken. Wo es jetzt nicht klappt, stehen die Nachbarn meist weniger als 4 cm neben ihm. Er bleibt dann stehen und meldet `zugestellt`. Für frei hielt er je Fall höchstens 23 Zellen (3 cm³), in denen in Wahrheit etwas ist. Die nachgesehenen lagen am Fuß einer Wand oder Tasse, 4 bis 6 mm tief. Der Arm bleibt 1 cm weg.
 

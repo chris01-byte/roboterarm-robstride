@@ -1,0 +1,112 @@
+name: Griffserie
+
+# Die 90 Griffe der Serie C6 und ihre Fehlerfälle, mit Bahnplanung und Kontaktphysik (src/roboterarm_bringup/test/ablauf_serie.py). Auf einem
+# Rechner dauert das gut drei Stunden, auf zehn verteilt eine halbe. Nicht bei jedem Push, sondern wenn in tools/griffserie/anlass.md ein neuer
+# Grund steht oder jemand sie von Hand startet: nach jeder Änderung daran, wie der Arm misst, sich umsieht, plant oder greift.
+#
+# Seit dem 26.12.2026 gelangen nur noch 74 von 90, und das fiel erst am 01.01.2027 auf.
+#
+# Die Rechner mit ARM sind bei GitHub alle gleich. Von den anderen sind manche zu langsam für die ganze Software auf einmal (Erfahrung beim HomeMY).
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/griffserie/anlass.md'
+      - '.github/workflows/griffserie.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  liste:
+    runs-on: ubuntu-24.04
+    outputs:
+      teile: ${{ steps.lesen.outputs.teile }}
+    steps:
+      - id: lesen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Kommt derselbe Stand auf einen anderen Zweig, zum Beispiel nach main, muss er nicht noch einmal greifen.
+          schon=0
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            schon=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/griffserie.yml/runs?head_sha=$GITHUB_SHA&per_page=50" \
+              --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and (.status != \"completed\" or .conclusion == \"success\"))] | length")
+          fi
+          if [ "$schon" -gt 0 ]; then
+            echo "Der Stand $GITHUB_SHA greift schon auf einem anderen Zweig."
+            echo 'teile=[]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'teile=["1","2","3","4","5","6","7","8","9","fehlerfaelle"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  greifen:
+    needs: liste
+    if: ${{ needs.liste.outputs.teile != '[]' }}
+    name: Teil ${{ matrix.teil }}
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: ros:jazzy-ros-base
+      options: --cap-add SYS_NICE         # der Wächter leitet mit Echtzeit-Vorrang weiter
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: ${{ fromJSON(needs.liste.outputs.teile) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Was fehlt, installieren
+        run: |
+          apt-get update
+          for pause in 10 30 60 0; do rosdep update --rosdistro jazzy && break; sleep "$pause"; done
+          rosdep install --from-paths src --ignore-src -y --rosdistro jazzy
+          apt-get install -y python3-pip
+          python3 -m pip install --break-system-packages "mujoco==4.2.0" "numpy<2"        # wie in src/roboterarm_mujoco/README.md
+      - name: Bauen
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --base-paths src
+      - name: Greifen
+        env:
+          TEIL: ${{ matrix.teil }}
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          source install/setup.bash
+          mkdir -p ergebnis
+          if [ "$TEIL" = fehlerfaelle ]; then
+            auswahl=(--runden 0)
+          else
+            auswahl=(--ohne-fehlerfaelle --nur "$(seq -s, "$TEIL" 9 90)")
+          fi
+          # Ob es reicht, sagt erst die Auswertung aller Teile. Hier zählt nur, dass der Lauf bis zum Ende kam.
+          tools/griffserie/lauf.sh "ergebnis/teil_$TEIL.json" "${auswahl[@]}" || true
+          python3 -c "import json, sys; sys.exit('dauer_min' not in json.load(open('ergebnis/teil_$TEIL.json')))"
+      - name: Was die Simulation dabei sagte
+        if: ${{ failure() }}
+        run: tail -n 200 ergebnis/*.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: teil-${{ matrix.teil }}
+          path: ergebnis
+          retention-days: 14
+
+  auswerten:
+    needs: [liste, greifen]
+    if: ${{ !cancelled() && needs.liste.outputs.teile != '[]' }}
+    name: Auswertung
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: teil-*
+          path: ergebnis
+          merge-multiple: true
+      - run: |
+          set -o pipefail
+          python3 tools/griffserie/auswerten.py --griffe 90 --fehlerfaelle 9 ergebnis/*.json | tee -a "$GITHUB_STEP_SUMMARY"
