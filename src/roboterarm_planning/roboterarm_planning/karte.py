@@ -42,7 +42,7 @@ FLACH = 0.010                   # m: Flacheres darf er übersehen, so viel Absta
 GEHOERT_DAZU, SCHATTEN = 0.010, 0.025       # m um einen vermessenen Gegenstand, siehe ohne
 INSEL = 1e-4                    # m³, 100 Zellen von 1 cm: Bis zu dieser Größe gilt „nichts schwebt“, siehe _inseln
 # Zellen: So viel Getroffenes ist noch ein Krümel aus Rauschen. In den wirklichen Bildern lagen neben jedem zweiten Ding welche aus 1 bis 9
-# Zellen in der Luft, 10 bis 20 mm neben ihm. Ein einziger davon versperrte jeden Griff (31.12.2026).
+# Zellen in der Luft, 10 bis 20 mm neben ihm. Ein einziger davon versperrte jeden Griff (31.12.2026). Siehe _inseln und _kruemel.
 KRUEMEL = 12
 GRUND, GRUND_SEITE = 0.05, -0.60    # m, so grob merkt sich die Karte, wo die Platte zu Ende ist, und ab wo, neben der Karte
 GRUND_FORM = 30, 44             # Felder: 1,5 m hinter der Kante, 2,2 m breit
@@ -74,6 +74,7 @@ class Karte:
         self.zustand[KANTE:, :, :OBEN] = FREI                       # in der Platte: Darum kümmert sich der Tisch in der Szene
         self.abstand = np.full(self.form, np.inf, np.float32)       # aus welcher Entfernung zuletzt gesehen
         self.mitte = np.full(self.form, np.inf, np.float32)         # aus welcher Entfernung ein Blick durch ihre Mitte ins Freie ging
+        self.kruemel = np.zeros(self.form, bool)                    # getroffen, aber zu wenig, um es zu glauben, siehe _kruemel
         self.bilder = 0
         self.platte = np.zeros(self.form[:2], bool)                 # Säulen, in denen die Platte zu sehen war und nichts darauf steht
         self.grund = np.zeros(GRUND_FORM, np.int8)                  # 1: dort war die Platte zu sehen, -1: dort müsste sie es sein
@@ -134,6 +135,7 @@ class Karte:
         self.platte = (self.platte | platte) & ~treffer[:, :, OBEN:].any(axis=2)
         entfernung[:, :, unten] = np.minimum(entfernung[:, :, unten], platte_weit[:, :, None])
         naeher = entfernung < SCHARF * self.abstand
+        self.zustand[self.kruemel & (self.zustand == UNBEKANNT)] = BELEGT       # vielleicht wird mit diesem Bild mehr daraus
         # Das Rauschen aus der Ferne legt Treffer bis 1 cm vor eine Fläche. Aus der Nähe zählt nur, was dort zu sehen ist.
         self.zustand[(self.zustand == BELEGT) & zu_sehen & ~treffer & naeher] = UNBEKANNT
         neu = np.where(treffer, BELEGT, np.where(frei, FREI, UNBEKANNT)).astype(np.uint8)
@@ -156,6 +158,7 @@ class Karte:
         self.zustand[KANTE:, :, :OBEN] = FREI
         self.bilder += 1
         self._inseln()
+        self._kruemel()
 
     @staticmethod
     def platte_bis(kamera, bilder):
@@ -187,6 +190,23 @@ class Karte:
         self.zustand[~fest[teile]] = FREI
         self.vor_der_oeffnung()
         self._weg = self._quader = None
+
+    def _kruemel(self):
+        """Ein Krümel, der nicht frei schwebt, gilt als ungesehen: Er beweist nicht, dass dort etwas steht, und auch nicht das Gegenteil.
+
+        Gesperrt bleibt er. Hinein darf der Arm erst, wenn er dort hingesehen hat. Als belegt versperrte er jeden Griff für immer: Aus 65 cm
+        legte das Rauschen vier Zellen hinter den Rand eines Bechers, und dort hatte sie jeder weitere Blick in dessen Schatten (02.01.2027).
+        """
+        self.kruemel = self._kleine(self.zustand == BELEGT)
+        self.zustand[self.kruemel] = UNBEKANNT
+
+    @staticmethod
+    def _kleine(belegt):
+        """Maske: alle Stücke daraus, die nicht größer sind als ein Krümel."""
+        teile, anzahl = ndimage.label(belegt, np.ones((3, 3, 3)))
+        klein = np.bincount(teile.ravel(), minlength=anzahl + 1) <= KRUEMEL
+        klein[0] = False
+        return klein[teile]
 
     def vor_der_oeffnung(self):
         """Wo an der Kante freier Raum zu sehen war, ist auch der Streifen davor frei, auch wenn ihn die Kamera nicht im Bild hatte.
@@ -338,12 +358,11 @@ class Karte:
 
         Belegtes gehört bis GEHOERT_DAZU neben seiner Hülle zu ihm, alles weitere ist ein Nachbar. Ungesehenes bis SCHATTEN
         zählt nicht: Dort verdeckt er selbst den Blick. Die Finger kommen von vorn und gehen neben ihm vorbei, was ganz in
-        seinem Schatten steht, erreichen sie nicht.
+        seinem Schatten steht, erreichen sie nicht. Ebenso ein Krümel, der dort übrig bleibt: Das ist sein eigener verrauschter Rand.
         """
-        mitten = self.mitten()
-        dazu = (koerper.contains(mitten, GEHOERT_DAZU)
-                | koerper.contains(mitten, SCHATTEN) & (self.zustand.ravel() == UNBEKANNT)).reshape(self.form)
-        neu = self.kopie(self.gesperrt() & ~dazu)
+        er, schatten = (koerper.contains(self.mitten(), um).reshape(self.form) for um in (GEHOERT_DAZU, SCHATTEN))
+        rest = (self.zustand == BELEGT) & ~er
+        neu = self.kopie(self.gesperrt() & ~er & ~(schatten & ((self.zustand == UNBEKANNT) | self._kleine(rest))))
         neu._inseln()
         return neu
 

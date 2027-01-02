@@ -81,7 +81,7 @@ def _patch(radius):
     return x * x + y * y <= radius * radius + 0.5
 
 
-def trim(cam, depth, rim, slope=(0.0, 0.0)):
+def trim(cam, depth, rim, camera_pose=None):
     """Depth image with the rim marked: negative wherever something further away, by a STEP, begins within rim pixels (of an image 640 wide).
 
     A stereo camera compares small patches, and at an edge the nearer side wins. Seen from 0.45 m a can of 53 mm looked 66 mm wide,
@@ -89,29 +89,24 @@ def trim(cam, depth, rim, slope=(0.0, 0.0)):
     distance there is nothing in the way, and the map (karte.py) needs that. Without it, the rim of a cup hid the free space above it
     from every side (2026-12-31).
 
-    slope: disparity per pixel to the right and down of the table in this image (slope_of). A plane is linear in disparity, but close
-    and flat above the table it changes by more than a STEP within the rim. Then the whole table counted as rim.
+    camera_pose: optical frame in a frame with z up. Then what lies behind also has to be lower by as much. Close and flat above a level
+    surface its distance alone changes by more than a STEP within the rim. The whole table counted as rim, and of the top of a box seen
+    from 23 cm the far 12 mm were missing (2027-01-02).
     """
     if rim <= 0:
         return depth
     seen, scale = depth > 0, cam.width / 640
     disparity = np.full(depth.shape, 1e3)
     disparity[seen] = cam.fx * cam.baseline / depth[seen]
-    v, u = np.mgrid[:depth.shape[0], :depth.shape[1]]
-    edge = seen.copy()
-    for right, down in {(0.0, 0.0), tuple(slope)}:                  # an edge is one whichever way the surface may lean
-        level = disparity - right * u - down * v
-        behind = ndimage.minimum_filter(level, footprint=_patch(rim * scale), mode='nearest')
-        edge &= level - behind >= STEP[0] * scale + STEP[1] * disparity
+    step, around = STEP[0] * scale + STEP[1] * disparity, _patch(rim * scale)
+    edge = seen & (disparity - ndimage.minimum_filter(disparity, footprint=around, mode='nearest') >= step)
+    if camera_pose is not None:
+        falls = -cam.rays() @ camera_pose[2, :3]                    # how far the ray of a pixel goes down for each metre of depth
+        down = falls > 0.02                                         # along a level ray nothing can be said
+        # A level surface has the same value everywhere here: the disparity of each point as if its ray went straight down.
+        level = np.where(down, disparity / np.where(down, falls, 1.0), 1e6)
+        edge &= ~down | (falls * (level - ndimage.minimum_filter(level, footprint=around, mode='nearest')) >= step)
     return np.where(edge, -depth, depth)
-
-
-def slope_of(cam, camera_pose, height):
-    """Disparity per pixel to the right and down of a horizontal plane at this height, see trim()."""
-    above = camera_pose[2, 3] - height
-    if above <= 0:
-        return 0.0, 0.0
-    return tuple(-cam.fx * cam.baseline / above * camera_pose[2, i] / f for i, f in ((0, cam.fx), (1, cam.fy)))
 
 
 def _smeared(cam, depth, rng):

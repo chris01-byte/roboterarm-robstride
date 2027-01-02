@@ -293,9 +293,69 @@ def test_nothing_there_and_out_of_reach_have_their_own_reasons(welt):
     assert fund.ort(scene) is None
     weit = np.array([scene.table_front_x + 0.42, -0.10])
     fund, war = umsehen_mit(welt, scene, weit, [dose(scene, weit)])
-    assert not fund.wahl and fund.meldung == griffmeldung.NICHT_ERREICHBAR and len(war) <= umsehen.NOCHMAL
+    assert not fund.wahl and fund.meldung == griffmeldung.NICHT_ERREICHBAR and len(war) <= 3, 'auch etwas näher käme er nicht hin'
     wirklich = [weit[0] + scene.foot[0], weit[1] + scene.foot[1], 0.75]
     assert np.allclose(fund.ort(scene), wirklich, atol=0.010), 'der Roboter erfährt, wohin er neu anfahren soll'
+
+
+@pytest.mark.parametrize('stelle', [(0.12, -0.05), (0.19, 0.05), (0.26, -0.25), (0.26, 0.15)])
+def test_an_empty_spot_is_called_empty_and_not_blocked(welt, stelle):
+    """Aus der Ferne hielt er das Rauschen der Platte für Dinge, sah zehnmal hin und sagte, die Stelle sei zugestellt (02.01.2027)."""
+    scene, _ = vor(welt, 0.75)
+    ort = np.array([scene.table_front_x + stelle[0], stelle[1]])
+    daneben = dose(scene, ort + [0.10, -0.15])                          # steht woanders, als die OAK meldet
+    for dinge in ([], [daneben]):
+        fund, war = umsehen_mit(welt, scene, ort, dinge)
+        assert not fund.wahl and fund.meldung == griffmeldung.NICHT_GEFUNDEN and len(war) <= 3, (fund.grund, len(war))
+
+
+def test_what_he_only_saw_from_afar_is_forgotten_when_nothing_is_there(welt, monkeypatch):
+    """Eine Spiegelung, oder jemand hat ihn inzwischen weggenommen: Aus der Nähe ist dort nichts."""
+    scene, ort = vor(welt, 0.75)
+    wirklich, blicke = messen.measure, []
+
+    def erster_blick_luegt(points, *a, **k):
+        blicke.append(1)
+        if len(blicke) > 1:
+            return wirklich(points, *a, **k)
+        mitte = np.array([*ort, scene.table_top_z])
+        return messen.Measurement(True, '', mitte, 0.115, 0.065, 0.065, 0.0, scene.table_top_z, 500, {'deckel': 200, 'gesehen': mitte[:2]})
+    monkeypatch.setattr(messen, 'measure', erster_blick_luegt)
+    fund, war = umsehen_mit(welt, scene, ort, [])
+    assert not fund.wahl and fund.messung is None and fund.meldung == griffmeldung.NICHT_GEFUNDEN and 2 <= len(war) <= 4, (fund.grund, len(war))
+
+
+def test_measured_from_afar_it_is_not_given_up_while_it_might_be_in_reach(welt):
+    """Aus 53 cm maß er eine 60 mm lange Schachtel als 71 mm, fand dafür keinen Griff und gab auf. 20 cm davor passte alles (02.01.2027)."""
+    scene, oben = vor(welt, 0.75)[0], welt.scene.table_top_z
+    k, ort = karte.Karte(scene), np.array([scene.table_front_x + 0.12, 0.15])
+    welt.world.scene = scene
+
+    def gemessen(x, y, breite, lang):
+        return messen.Measurement(True, '', np.array([x, y, oben]), 0.10, breite, lang, math.radians(176), oben, 1000, {})
+
+    def wege(m):
+        return umsehen.Wege(welt.umsicht, scene, k, blick.body_of(m, 'schachtel'), umsehen.griffe(m, 'schachtel', oben))
+    wahr, falsch = gemessen(*ort, 0.040, 0.060), gemessen(*(ort + [0.007, 0.003]), 0.044, 0.071)
+    assert wege(wahr).erreichbar
+    if not wege(falsch).erreichbar:
+        assert umsehen.knapp_erreichbar(wege(falsch), falsch, 'schachtel', oben, None, 0.0065)
+    weit = gemessen(scene.table_front_x + 0.42, -0.10, 0.040, 0.060)
+    assert not umsehen.knapp_erreichbar(wege(weit), weit, 'schachtel', oben, None, 0.020)
+
+
+def test_when_almost_everything_is_seen_a_few_more_looks_are_worth_it(welt, monkeypatch):
+    """Nach zehn Blicken fehlten noch 6 von 45000 Zellen, und er gab auf (02.01.2027)."""
+    scene, ort = vor(welt, 0.75, 0.24, -0.10)
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
+    assert fund.wahl and len(war) > 2
+    monkeypatch.setattr(umsehen, 'BLICKE', len(war) - 1)
+    monkeypatch.setattr(umsehen, 'FAST', 10 ** 6)
+    noch, war_noch = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
+    assert noch.wahl and len(war_noch) == len(war)
+    monkeypatch.setattr(umsehen, 'FAST', 0)
+    auf, war_auf = umsehen_mit(welt, scene, ort, [dose(scene, ort)])
+    assert not auf.wahl and len(war_auf) == len(war) - 1
 
 
 def test_a_spot_counts_as_empty_only_when_it_was_seen(welt):

@@ -124,7 +124,7 @@ def im_halt(c, looker, entry):
     entry['rueckwege'] = 0
     while np.degrees(np.abs(np.array(looker.joints) - RUHE)).max() >= 2.0 and entry['rueckwege'] < 2:
         entry['rueckwege'] += 1
-        looker.drive(RUHE)
+        looker.zurueck(RUHE)
         looker.spin(0.5)
     a = np.array(looker.joints)
     looker.spin(0.5)

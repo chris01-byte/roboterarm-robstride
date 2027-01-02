@@ -498,7 +498,7 @@ def finish(c, looker, planer, scene, home, ctx):
                               extra=list(scene), skip={('arm_link6', 'ziel')})
         planer.allow('ziel', 'arm_link6', False)
         c.ok(ok, 'gerade zurückgezogen', text)
-    ok, text = looker.drive(RUHE, extra=list(scene))
+    ok, text = looker.zurueck(RUHE, extra=list(scene))
     c.ok(ok, 'zurück nach Ruhe', text)
     planer.remove(['ziel'])
     scene.clear()

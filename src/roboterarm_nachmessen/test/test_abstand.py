@@ -395,6 +395,7 @@ def test_nach_dem_umsehen_ist_der_griff_geplant_und_der_gegenstand_steht_einzeln
     (name, hoehe, body, [(erster, dort)]), = versucht
     assert (name, hoehe, body) == ('ziel', -0.2, DOSE) and dort is winkel[erreichbar.HERAN]
     assert erster.lift == pytest.approx((*g.position[:2], -0.17)) and erster.hold == g.lift      # zum Wiegen erst 3 cm
+    assert len(mit_karte.kette) == (3 if geplant else 1) and mit_karte.kette[1:] == ([weg, 'gerade'] if geplant else []), 'so kommt er wieder weg'
     if geplant:
         assert fund.halten == g.lift and 'ziel' not in mit_karte.entfernt
         assert fund.plan.steps == [('Vorgriff', weg), ('Anfahrt', 'gerade')]
@@ -424,6 +425,33 @@ def test_zurueck_geht_es_nur_die_letzte_bahn_und_nur_einmal(looker):
     assert not looker.drive_back()[0] and len(zurueck) == 1
 
 
+@pytest.mark.parametrize('steht, zurueck, versuche', [
+    (0.5, 1, [6, 1]),                   # am Vorgriff geht nichts, vom letzten Blick aus schon
+    (0.5, 3, [6, 6, 6, 6]),             # nirgends: Dann steht er am Ende, wo das Umsehen begann
+    (0.6, 2, [6, 6, 1]),                # die Finger stehen noch um den Gegenstand
+    (0.7, 0, [15])])                    # auf diesem Weg steht er nicht
+def test_ohne_weg_nach_hause_faehrt_er_den_auf_dem_er_kam(looker, steht, zurueck, versuche):
+    """In der Griffserie stand nach dem Loslassen dreimal etwas näher als 10 mm am Arm, und er blieb über dem Tisch, bis jemand half
+    (01.01.2027)."""
+    def wege(von, bis):
+        return bahn([[von] * 6, [bis] * 6])
+    looker.kette = [wege(0.0, 0.2), wege(0.2, 0.3), wege(0.3, 0.5), wege(0.5, 0.6)]        # zwei Blicke, Vorgriff, Anfahrt
+    punkte, gefahren = [0.6, 0.5, 0.3, 0.2, 0.0], []
+
+    def drive_back(weg, free_from):
+        gefahren.append(weg)
+        looker.beginn = weg.positions[0]
+        return True
+    looker.planer.drive_back, looker.beginn = drive_back, [steht] * 6
+    stellen = punkte[punkte.index(steht):] if steht in punkte else [steht]
+    for n, wo in zip(versuche, stellen):
+        looker.bahnen += [bahn([[wo] * 6, [0.0] * 6], ok=n == 1)] * n
+    geht, text = looker.zurueck([0.0] * 6)
+    assert geht == (versuche[-1] == 1) and not looker.bahnen and len(looker.gefahren) == geht
+    erste = looker.kette[:4 if steht == 0.6 else 3]
+    assert gefahren == erste[::-1][:zurueck] and ('demselben Weg' in text) == (zurueck > 0)
+
+
 def test_nach_einer_fahrt_des_hubs_werden_die_blicke_neu_ausgesucht(mit_karte, monkeypatch):
     """Dann steht der Körper des Roboters anders zum Arm, und manche Haltung stieße an ihn."""
     gebaut = []
@@ -432,7 +460,7 @@ def test_nach_einer_fahrt_des_hubs_werden_die_blicke_neu_ausgesucht(mit_karte, m
         gebaut.append(world.scene)
         return SimpleNamespace(passt=lambda scene, wie=world.scene: scene.table_top_z == wie.table_top_z)
     monkeypatch.setattr(ablauf.umsehen, 'Umsicht', umsicht)
-    monkeypatch.setattr(ablauf.umsehen, 'erkunden', lambda *a: SimpleNamespace(karte=karte.Karte(mit_karte.leer), fuer_moveit=None))
+    monkeypatch.setattr(ablauf.umsehen, 'erkunden', lambda *a: SimpleNamespace(karte=karte.Karte(mit_karte.leer), fuer_moveit=None, plan=None))
     for tiefer, wie_oft in ((0.0, 1), (0.0, 1), (0.2, 2)):
         mit_karte.use(replace(mit_karte.leer, table_top_z=mit_karte.leer.table_top_z + tiefer))
         mit_karte.umsehen((0.4, 0.0), 'dose')

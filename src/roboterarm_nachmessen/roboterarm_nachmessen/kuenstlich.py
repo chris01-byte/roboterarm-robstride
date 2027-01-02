@@ -104,8 +104,7 @@ class World:
 
     def trim(self, depth, camera_pose):
         """A depth image of the camera with the rims that belong to nothing marked as negative. Every image the arm uses goes through here first."""
-        slope = tiefe.slope_of(self.camera, camera_pose, self.scene.table_top_z)
-        return tiefe.trim(self.camera, depth, self.cfg['messen']['saum'] if self.camera.smear > 0 else 0.0, slope)
+        return tiefe.trim(self.camera, depth, self.cfg['messen']['saum'] if self.camera.smear > 0 else 0.0, camera_pose)
 
     def view(self, camera_pose, bodies, rng, seat=None, noise=True, steady=None):
         """Depth image as the camera sends it, and the points in the arm frame, as the calibrated arm would compute them."""

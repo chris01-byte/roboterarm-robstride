@@ -350,12 +350,13 @@ class Arbeit:
             raise Ende(ausgang.STOERUNG, 'Der Arm hängt nicht, und nach einem Neustart weiß er nicht, was um ihn herum steht. '
                                          'Bitte den Arm in der App absenken.')
         steht = [self._ziel] if self._ziel is not None else []
-        if self.wo == AM_DING:                                  # die Finger stehen um den Gegenstand: erst gerade zurück
-            g, start = self._griff, self.planer.start(self.looker.joints)
-            zurueck = self.planer.pose(g.pre, g.quaternion, start=start, linear=True)
-            geht, text = self.looker.run(zurueck, extra=steht, skip={('arm_link6', 'ziel')})
-            if not geht:
-                raise Ende(ausgang.KEIN_WEG, f'Der Arm kommt nicht vom Gegenstand weg: {text}')
+        if self.wo == AM_DING:                                  # die Finger stehen um den Gegenstand: erst gerade zurück, wie sie kamen
+            if not self.looker.ein_stueck_zurueck():
+                g, start = self._griff, self.planer.start(self.looker.joints)
+                zurueck = self.planer.pose(g.pre, g.quaternion, start=start, linear=True)
+                geht, text = self.looker.run(zurueck, extra=steht, skip={('arm_link6', 'ziel')})
+                if not geht:
+                    raise Ende(ausgang.KEIN_WEG, f'Der Arm kommt nicht vom Gegenstand weg: {text}')
             self.wo = UNTERWEGS
             self.planer.allow('ziel', 'arm_link6', False)
         if self.looker.suche is not None and self._ziel is not None:
@@ -365,7 +366,7 @@ class Arbeit:
             self.log.info(f'vor die Fläche: {text}')
         for _ in range(VERSUCHE):
             self.planer.check_abbruch()
-            geht, text = self.looker.drive(griffablauf.RUHE, extra=steht)
+            geht, text = self.looker.zurueck(griffablauf.RUHE, extra=steht)
             if geht:
                 self.wo, self._ziel, self.looker.suche = IN_RUHE, None, None
                 self.planer.remove(['ziel'])

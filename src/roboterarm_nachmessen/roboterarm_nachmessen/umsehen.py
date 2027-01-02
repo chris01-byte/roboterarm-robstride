@@ -35,7 +35,11 @@ LUFT_UNGESEHEN = 0.005
 WANDERT = 0.010                 # m: So weit seitlich kommt der Roboter beim Zurückfahren höchstens ab, HomeMy rechnet mit 5 mm
 UNGEFAEHR = 0.045, 0.12         # m, Halbmesser und Höhe, die ein Gegenstand haben könnte, solange er nicht vermessen ist
 BLICKE = 10                     # öfter sieht der Arm für einen Griff nicht hin, meist reichen zwei oder drei
-NOCHMAL = 3                     # so oft sieht er hin, bevor er etwas nur aus der Ferne Gemessenes unerreichbar nennt
+# Fehlen dann auf dem Weg nur noch so viele Zellen, lohnen sich noch so viele Blicke: Jeder zeigte zuletzt die Hälfte davon (02.01.2027).
+FAST, DAZU = 60, 4
+# m: Aus der Ferne gemessen kann er um den geschätzten Fehler danebenliegen, mindestens und höchstens um so viel. Gäbe es dort einen Griff,
+# sieht er genauer hin, bevor er etwas unerreichbar nennt. Eine 60 mm lange Schachtel maß er als 71 mm und gab sie auf (02.01.2027).
+DANEBEN = 0.005, 0.020
 GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noch einmal, wenn es keinen anderen mehr gibt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
 MIT_NEIGUNG = 4                 # so viele Blicke lang wartet er auf einen Griff mit der gewünschten Neigung (griffe)
@@ -64,6 +68,7 @@ GENAU, JE_M2 = 0.003, 0.009
 UNGENAU = 0.006                 # m: Aus so einem Blick greift er nicht, er weiß danach aber, wo er besser hinsieht
 GENAUER = 0.9                   # Noch einmal messen lohnt nur mit höchstens so viel des bisherigen Fehlers. Sonst sieht er sich erst weiter um.
 RAND = 0.012, 0.004             # m um die Oberseite herum muss er ganz im Bild sein: beim Planen eines Blicks, beim Messen
+HOCH_GENUG = np.array([0.6, 1.6])       # mal halbe Höhe: So hoch muss ein Gegenstand zu sehen sein, den es wirklich gibt
 ANDERER = 0.010                 # m: Liegt seine Mitte so viel weiter weg, als die gemeldete Stelle ungenau ist, ist es ein Nachbar
 BLOCK = 10                      # Bildpunkte: So grob reicht es, um zu schätzen, was ein Blick zeigt.
 GEHOERT_DAZU = 0.012            # m um den Gegenstand: Was dort belegt oder ungesehen ist, ist er selbst
@@ -103,11 +108,11 @@ def griffraum(karte, ort):
     return (i <= x + HINTER) & (j >= y - AUSSEN) & (j <= y + INNEN) & (k >= 0) & (k <= HOCH)
 
 
-def leer_gesehen(karte, ort, radius):
-    """Steht an der gemeldeten Stelle nichts? Dann ist dort, 2 bis 6 cm über der Fläche, fast alles frei gesehen."""
+def leer_gesehen(karte, ort, radius, hoehen=(0.02, 0.06)):
+    """Steht an dieser Stelle nichts? Dann ist dort, 2 bis 6 cm über der Fläche, fast alles frei gesehen."""
     mitte = karte.lokal([[ort[0], ort[1], karte.ursprung[2]]])[0]
     i, j, k = karte.achsen()
-    saeule = np.broadcast_to((np.hypot(i - mitte[0], j - mitte[1]) < radius) & (k > 0.02) & (k < 0.06), karte.form)
+    saeule = np.broadcast_to((np.hypot(i - mitte[0], j - mitte[1]) < radius) & (k > hoehen[0]) & (k < hoehen[1]), karte.form)
     return bool(saeule.any()) and float((karte.zustand[saeule] == karten.FREI).mean()) > 0.97
 
 
@@ -675,7 +680,9 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                     return blicke, maske & (karte.zustand == karten.UNBEKANNT) if genug is None else None
         return [], None
 
-    for _ in range(BLICKE):
+    for nummer_des_blicks in range(BLICKE + DAZU):
+        if nummer_des_blicks >= BLICKE and not (genau and out.unbekannt and 0 < out.unbekannt[-1] <= FAST):
+            break
         world.scene = replace(scene, obstacles=scene.obstacles + (karte,))
         ganz = out.ziel or szene.Cylinder('ungefaehr', (*stelle, oben + UNGEFAEHR[1] / 2), *UNGEFAEHR)
         blicke, gesucht = suchen(ganz)
@@ -703,7 +710,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 vergeblich |= ndimage.binary_dilation(rest, iterations=3)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         wo, wie = (stelle, daneben) if out.messung is None else (out.messung.center[:2], 0.005)
-        messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt)
+        messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt, (world.camera, lage))
         if messung.table_z:
             flaeche.kamera_stimmt(scene, messung.table_z)
             bestaetigt = True                           # spätere Blicke zeigen oft nur den Rand der Platte oder was daneben steht
@@ -713,7 +720,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
             weg = math.dist(messung.center[:2] if ganz_da else messung.details['gesehen'], ort[:2]) - daneben
             if weg > (ANDERER if ganz_da else world.cfg['messen']['halb']):
                 messung = replace(messung, ok=False, reason='dort steht etwas anderes')
-        out.etwas_da |= messung.ok or 'Zweifel' in messung.reason
+        etwas = messung.ok or 'Zweifel' in messung.reason
+        out.etwas_da |= etwas
         if messung.ok and messung.width > griff.GREIFBAR:       # von Weitem verschmilzt er manchmal mit dem, was dicht daneben steht
             messung = replace(messung, ok=False, reason='breiter, als der Greifer sich öffnet, oder etwas steht direkt daneben')
         if messung.ok:
@@ -726,9 +734,13 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                 weg = messung.details['gesehen'] - np.asarray(ort, float)[:2]       # halb gesehen sagt immerhin, wo er ungefähr steht
                 weiter = 1.0 if daneben is None else min(1.0, daneben / max(np.linalg.norm(weg), 1e-9))    # aber nicht weiter weg, als es sein kann
                 stelle = ort[:2] + weiter * weg
+        elif out.messung is not None and leer_gesehen(karte, out.messung.center, out.ziel.radius, 0.5 * out.messung.height * HOCH_GENUG):
+            # Aus der Nähe ist dort nichts: Es war eine Spiegelung, oder jemand hat ihn weggenommen.
+            out.messung, out.ziel, fehler, genau, wege, masken, stelle = None, None, np.inf, False, None, [], np.asarray(ort, float)[:2]
         if out.messung is None:
             out.grund = 'der Gegenstand ist nicht ganz zu sehen' if messung.ok else messung.reason
-            if not out.etwas_da and leer_gesehen(karte, stelle, world.cfg['messen']['suchradius']):
+            if not etwas and leer_gesehen(karte, stelle, world.cfg['messen']['suchradius']):
+                out.etwas_da = False                                # was er aus der Ferne für etwas hielt, war nichts
                 break
             continue
         # Nach einem neuen Blick kennt der Arm mehr freien Raum. Was MoveIt einmal ablehnte, geht jetzt vielleicht.
@@ -762,11 +774,21 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                          'der Gegenstand ist von hier nur ungenau zu messen')
         elif not out.erreichbar:
             out.grund = f'von hier aus kein Griff: {wege.gruende}'
-            if genau or out.blicke >= NOCHMAL:                          # aus der Ferne gemessen kann er knapp danebenliegen
+            if genau or not knapp_erreichbar(wege, out.messung, art, oben, neigung, fehler):
                 break
         else:
             out.grund = 'kein Weg zum Griff' if abgelehnt else 'für jeden Griff steht etwas im Weg'
     return out
+
+
+def knapp_erreichbar(wege, messung, art, oben, neigung, fehler):
+    """Gäbe es einen Griff, wenn der Gegenstand um so viel woanders stünde oder kleiner wäre, wie die Messung danebenliegen kann?"""
+    s = float(np.clip(fehler, *DANEBEN))
+    for dx, dy in ((0.0, 0.0), (-s, 0.0), (s, 0.0), (0.0, -s), (0.0, s)):
+        anders = replace(messung, center=messung.center + [dx, dy, 0.0], width=messung.width - s / 2, length=messung.length - s)
+        if Wege(wege.umsicht, wege.scene, wege.karte, blick.body_of(anders, art), griffe(anders, art, oben, neigung)).erreichbar:
+            return True
+    return False
 
 
 def _wie_gewuenscht(wahl, neigung):

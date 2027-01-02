@@ -9,14 +9,14 @@ hand in section C, by the OAK in section D, to 5 cm) and measures it there:
 4. points above the table within the search radius, grouped on a grid
 5. take the group at the reported spot; a second group of similar size
    means doubt, and doubt means no measurement
-6. the top face gives position, size and turn of a box, the table gives the height
+6. the front faces of a box say how it is turned and where it begins, its top
+   face how far it reaches, the table gives the height
 7. a can or bottle is measured by a circle through its side, where it is
-   thickest, a cup by its rim
+   thickest, a cup by its rim and its side together
 
-The top face is used because a camera looking down sees it whole, while the
-sides are only seen from one side. The side of a can is seen from one side
-too, but its curve says how thick it is, and that does not depend on where
-exactly the image makes it end.
+What faces the camera is where it is seen. Where the top face ends at the back
+is not: There the image is smeared, trim() cuts that off, and everything seemed
+up to 6 mm too short and too near to the camera (2027-01-02).
 """
 import math
 from dataclasses import dataclass, field, replace
@@ -31,6 +31,9 @@ THIN = 0.75                     # share of the points within 8 mm of a table tha
 # In 140 calculated views of tables and shelves 0.38 at most, at the front of a board 0.99 (2026-12-29).
 UPRIGHT, PLACE, BESIDE = 0.6, 0.01, (0.012, 0.05)
 SMALL_REST = 0.17               # m: Of a table seen less wide than that, the tilt is not to be trusted, see _layer
+# Lower than this share of the noise a point belongs to the table. From 0.7 m the empty table looked like things 8 to 15 mm high, and where
+# nothing stood the arm looked ten times and then said the spot was blocked, in 18 of 24 tries (2027-01-02).
+ABOVE = 3.5
 LEVEL = math.cos(math.radians(4.0))     # tables stand level, and the calibrated camera adds less than a degree
 # m: The side of a round object is looked at in slices of this height. Each needs so many points, and they have to lie at one distance from
 # the axis to so much. By so much it has to be thicker than the top to count.
@@ -39,6 +42,16 @@ SLICE, SIDE_POINTS, SAME, THICKER = 0.010, 40, 0.003, 0.004
 # share of the noise). Its radius is in between these (m), and so many slices next to each other have to agree on it. A top that much
 # smaller than the side is only a cap.
 ON_CIRCLE, OF_NOISE, ROUND, NEIGHBOURS, CAP = 0.0015, 0.7, (0.008, 0.075), 5, 0.8
+WALL = 0.25                     # so far may the curve of the wall of a cup be off from its rim, as a share, or there is too little of it
+# The front faces of a box: So many points of its sides (or this share of them) make a face, and hardly any (this share) may be in front of it.
+FACE_POINTS, FACE_SHARE, IN_FRONT = 40, 0.05, 0.06
+# A face ends where this share of its width next to there is left. At the back of the top trim() then cut off so many pixels too much, and at an
+# upright edge it left some too many. With these numbers 200 artificial looks at boxes are right on average (width +0.4 mm, length +0.2 mm),
+# and the two real boxes of 2026-12-31 are, too (width -4 to +2 mm).
+ENDS, BACK, ASIDE = 0.3, 0.25, -0.75
+# The front faces say where they end only so far below the top, m: That is whole in the image, further down fingers or the edge of the image
+# cut them off. And only if they face the camera by this much (cosine): Along its surface a wall has holes, its depth changes as fast as at an edge.
+BELOW, FACING = 0.03, 0.6
 
 
 @dataclass
@@ -145,13 +158,14 @@ def _layer(points, tol):
     return n, off
 
 
-def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_error=None, sure=False):
+def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_error=None, sure=False, view=None):
     """Measure the object of kind ('dose', 'becher', 'schachtel') reported near hint (x, y) in the arm frame.
 
     hint_error: how far off the hint can be at most, m, if that is known. Then only a second object that close is a reason
     for doubt, and what begins further away is a neighbour: In a cupboard one was taken for the cup hidden behind it.
     None: as the OAK reports it, see suchradius and zweifel_abstand in nachmessen.yaml.
     sure: the camera has seen the table at z_guess before (table_plane).
+    view: (camera, its pose in the frame of the points). Without it a box is measured by its top face alone, and a cup by its rim.
     """
     m = cfg['messen']
     far = m['suchradius'] if hint_error is None else min(m['suchradius'], hint_error + m['halb'])
@@ -170,7 +184,11 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     # look a bit beyond the search circle, so that an object only touched by it is measured whole
     reach = m['suchradius'] + m['rand']
     dist = np.linalg.norm(points[:, :2] - hint, axis=1)
-    near = (height > m['ueber_tisch']) & (height < 0.35) & (dist < reach)
+    table = np.abs(height) < 0.015
+    around = table & (dist < reach)
+    # Noise of the table around it. In some looks only what is further away of it is to be seen, above all at the far end of a table.
+    noise = 1.48 * float(np.median(np.abs(height[around if around.sum() >= 30 else table])))
+    near = (height > max(m['ueber_tisch'], ABOVE * noise)) & (height < 0.35) & (dist < reach)
     pts, h, d = points[near], height[near], dist[near]
     if len(pts) < m['min_punkte']:
         return Measurement(False, f'zu wenig Punkte an der Stelle ({len(pts)})', table_z=table_at(hint))
@@ -210,7 +228,6 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     if len(band) < 30:
         return Measurement(False, 'Oberseite nicht zu sehen', table_z=table_at(hint))
     top = float(np.median(oh[in_band]))                               # the face itself, not its noise
-    noise = 1.48 * float(np.median(np.abs(height[(np.abs(height) < 0.015) & (dist < reach)])))         # of the table around it
     if kind != 'becher':                                              # a rim is too thin to pile up
         wide = max(m['deckel_band'], 2.5 * noise)
         face = _face(oh, noise, m['deckel_band'])
@@ -220,6 +237,8 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     cells, cell = _face_cells(band[:, :2], m['deckel_raster'])
     if kind == 'becher':
         center, radius = _ring(band[:, :2], cell)
+        if view is not None:
+            center = _behind_its_wall(obj, oh, top, center, radius, noise, view[1][:2, 3])
         width = length = 2 * radius
         yaw = 0.0
     elif kind in KINDS_ROUND:
@@ -228,6 +247,8 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         yaw = 0.0
     else:
         center, width, length, yaw = _rectangle(cells, cell)
+        if view is not None:
+            center, width, length, yaw = _box(obj, oh, face, noise, view, (center, width, length, yaw))
     if kind != 'schachtel':
         if kind == 'dose':
             center, radius = _can(obj, oh, face, center, radius, noise)
@@ -356,6 +377,20 @@ def _can(points, heights, face, center, radius, noise):
     return middle + (curve - best) * toward, best
 
 
+def _behind_its_wall(points, heights, top, center, radius, noise, eye):
+    """Axis of a cup, measured from its wall that faces the camera. center, radius: of its rim. eye: (x, y) of the camera.
+
+    Of the rim the far side is often missing. From 0.5 m a cup then stood 6 mm too near to the camera (2027-01-02). Of a shiny cup little is
+    seen of the wall, and its curve says anything between 57 and 124 mm. Then the rim counts.
+    """
+    front = (points[:, :2] - center) @ (eye - center) > 0.0                 # not the far wall, seen from inside
+    side = _side(points[front], heights[front], top, center, noise)
+    if side is None or abs(side[1] - radius) > WALL * radius:
+        return center
+    middle, curve, outline, toward = side
+    return middle + (curve - float(np.median([radius, curve, outline]))) * toward
+
+
 def _side_radius(points, heights, center):
     """Radius of a round object around center where it is thickest, from the side that the camera sees. 0: too little of it.
 
@@ -388,6 +423,132 @@ def _ring(xy, cell):
     center = sol[:2]
     r = np.linalg.norm(pts - center, axis=1)
     return center, float(np.percentile(r, 95))
+
+
+def _peak(values, tol):
+    """(How many of these values lie together within tol, where)."""
+    if len(values) < 20:
+        return 0, 0.0
+    low = values.min()
+    heap = np.convolve(np.bincount(((values - low) / 1e-3).astype(int)), np.ones(max(1, round(2e3 * tol))), 'same')
+    best = int(np.argmax(heap))
+    return int(heap[best]), low + (best + 0.5) * 1e-3
+
+
+def _front(xy, toward, half, tol, angles):
+    """Turn of a box and where its front faces lie, from above: (angle, [position along the first axis, along the second]), None: not seen.
+
+    xy: points on its sides. toward: from its middle to the camera. half: nearer to its middle than that the camera sees no face from
+    there. The angle is the one that puts the most points on one or two faces. Positions grow towards the camera.
+    """
+    def face(along, free):
+        count, at = _peak(along[free], tol)
+        return None if count < enough or np.sum(along > at + 1.5 * tol) > IN_FRONT * count else (count, at)
+    enough, best = max(FACE_POINTS, FACE_SHARE * len(xy)), (-1, None, None)
+    for angle in angles:
+        axes = np.array([[math.cos(angle), math.sin(angle)], [-math.sin(angle), math.cos(angle)]])
+        along = [np.copysign(1.0, toward @ a) * (xy @ a) for a in axes]
+        faces = [None, None]
+        for i in sorted((0, 1), key=lambda i: -_peak(along[i], tol)[0]):
+            if abs(toward @ axes[i]) >= half:
+                other = faces[1 - i]
+                faces[i] = face(along[i], np.ones(len(xy), bool) if other is None else np.abs(along[1 - i] - other[1]) > tol)
+        count = sum(f[0] for f in faces if f is not None)
+        if count > best[0]:
+            best = count, angle, [None if f is None else f[1] for f in faces]
+    return best[1:]
+
+
+def _along(xy, angle, faces, toward, tol):
+    """The angle of _front() made exact: the one at which the points of both faces spread the least across them."""
+    spread = np.zeros((2, 2))
+    for k, at in enumerate(faces):
+        axis = np.array([math.cos(angle + k * math.pi / 2), math.sin(angle + k * math.pi / 2)])
+        if at is not None:
+            on_it = xy[np.abs(np.copysign(1.0, toward @ axis) * (xy @ axis) - at) < tol]
+            on_it = (on_it - on_it.mean(axis=0)) @ (np.array([[0.0, -1.0], [1.0, 0.0]]) if k else np.eye(2))    # the second turned onto the first
+            spread += on_it.T @ on_it
+    across = np.linalg.eigh(spread)[1][:, 0]
+    return angle + (math.atan2(across[1], across[0]) - angle + math.pi / 2) % math.pi - math.pi / 2
+
+
+def _end(along, area, inside, blur):
+    """Where a face ends on the side on which along gets smaller: There is less of it left than ENDS of the width next to it.
+
+    area: so much of the face each point covers. inside: (from, to), certainly in the middle of it. blur: m, at least so far apart are its points.
+    """
+    low = min(along.min(), inside[0]) - 5e-3
+    bins = int((max(along.max(), inside[1]) + 5e-3 - low) / 1e-3) + 2
+    wide = ndimage.gaussian_filter1d(np.bincount(((along - low) / 1e-3).astype(int), area, minlength=bins), max(1.0, 1e3 * blur))
+    first, last = (int((v - low) / 1e-3) for v in inside)
+    level, start = np.median(wide[first:last + 1]), first
+    for _ in range(2):                                                # the far end is often less well seen than the middle
+        k = start
+        while k > 0 and wide[k] > ENDS * level:
+            k -= 1
+        level, start = min(level, np.median(wide[k + 1:k + 1 + max(5, (first - k) // 2)])), min(first, k + 3)
+    part = (ENDS * level - wide[k]) / max(wide[k + 1] - wide[k], 1e-9)
+    return low + (k + 0.5 + min(max(part, 0.0), 1.0)) * 1e-3
+
+
+def _box(points, heights, face, noise, view, rough):
+    """Centre, width, length and yaw of a box from its front faces and where they and its top face end, rough if too little of it is seen.
+
+    view: (camera, its pose). rough: the same from the top face alone.
+
+    How far it reaches back, both its top face and the front face beside say. What counts is the one whose end lies more across the line of
+    sight: From flat in front the top is only a few pixels high, and 1 pixel of it is up to 8 mm.
+    """
+    (camera, pose), (middle, short, long, yaw) = view, rough
+    eye, edge = pose[:3, 3], max(0.006, 2.5 * noise)
+    sides, top = points[(heights > max(0.008, 2.5 * noise)) & (heights < face - edge)], points[np.abs(heights - face) < edge]
+    if len(sides) < 150 or len(top) < 30:
+        return rough
+    sides = sides[np.random.default_rng(0).choice(len(sides), min(len(sides), 2500), replace=False)]
+    foot = np.array([*middle, points[:, 2].min()]) - eye
+    along_ray = noise * np.linalg.norm(foot) / max(abs(foot[2]), 0.03)        # the table shows only the upright part of the noise
+    tol, toward, half = max(0.002, 1.2 * along_ray), eye[:2] - middle, 0.5 * short + 0.005
+    angle, _ = _front(sides[:, :2], toward, half, tol, np.radians(np.arange(0.0, 90.0, 2.0)))
+    if angle is None:
+        return rough
+    angle, faces = _front(sides[:, :2], toward, half, tol, angle + np.radians([-1.0, 0.0, 1.0]))
+    straight, again = _front(sides[:, :2], toward, half, tol, [_along(sides[:, :2], angle, faces, toward, tol)])
+    if straight is not None:
+        angle, faces = straight, again
+    axes = np.array([[math.cos(angle), math.sin(angle), 0.0], [-math.sin(angle), math.cos(angle), 0.0]])
+    axes *= np.copysign(1.0, axes[:, :2] @ toward)[:, None]                   # both towards the camera
+    ray = top.mean(axis=0) - eye
+    there, ray = ray @ pose[:3, :3], ray / np.linalg.norm(ray)
+
+    def pixel(along, end):
+        """So many m along this direction does one pixel cover, across an end that runs in the direction end."""
+        (ax, ay), (ex, ey) = (np.array([d[0] - there[0] / there[2] * d[2], d[1] - there[1] / there[2] * d[2]])
+                              for d in (along @ pose[:3, :3], end @ pose[:3, :3]))
+        return there[2] / camera.fx * math.hypot(ex, ey) / max(abs(ax * ey - ay * ex), 1e-3)
+    abouts = (long, short) if abs(math.cos(yaw - angle)) > 0.707 else (short, long)
+    center, size = np.zeros(2), []
+    for i, about in enumerate(abouts):
+        axis, beside = axes[i], axes[1 - i]
+        seen = [(pixel(axis, beside), BACK, top, ((top - eye) @ pose[:3, 2]) ** 3)]
+        if faces[1 - i] is not None and beside @ -ray > FACING:
+            wall = points[(heights > face - edge - BELOW) & (heights < face - edge) & (np.abs(points @ beside - faces[1 - i]) < tol)]
+            if len(wall) >= FACE_POINTS:
+                seen.append((pixel(axis, np.array([0.0, 0.0, 1.0])), ASIDE, wall, np.ones(len(wall))))
+        one, cut, seen, area = min(seen, key=lambda s: s[0])
+        along, blur = seen @ axis, max(0.5 * tol, one)
+        inside = float(np.median(along))
+        if faces[i] is None:                                          # the camera looks straight along this side
+            near = -_end(-along, area, (-inside - 0.25 * about, -inside), blur) + cut * one
+        else:
+            on_it = sides @ axis
+            near = float(np.median(on_it[np.abs(on_it - faces[i]) < tol]))
+        inside = max(min(inside, near - 0.3 * about), near - 0.75 * about)
+        back = _end(along, area, (inside - 0.15 * about, inside + 0.15 * about), blur) - cut * one
+        center += axis[:2] * (near + back) / 2
+        size.append(near - back)
+    if min(size) < 0.008 or max(size) > 1.5 * long + 0.02:
+        return rough
+    return (center, size[1], size[0], angle) if size[0] >= size[1] else (center, size[0], size[1], angle + math.pi / 2)
 
 
 def _rectangle(cells, cell):

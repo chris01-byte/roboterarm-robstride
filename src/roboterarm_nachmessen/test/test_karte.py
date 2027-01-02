@@ -231,6 +231,28 @@ def test_a_crumb_of_hits_that_floats_is_noise(world):
     assert all(sperre[teil].all() for teil in bleibt) and not any(sperre[teil].any() for teil in weg)
 
 
+def nichts_sehen(world, k):
+    """Ein Bild ohne einen einzigen Wert: Es ändert nichts, aber die Karte sieht sich danach wieder an, was sie hat."""
+    k.sehen(world.camera, world.look_at([KANTE + 0.1, 0.0, 0.0], 0.3, 20, 180), np.zeros((world.camera.height, world.camera.width)), 4)
+
+
+def test_a_crumb_beside_unseen_space_counts_as_unseen_itself(world):
+    """Aus 65 cm legte das Rauschen vier Zellen hinter den Rand eines Bechers. Dort lagen sie danach in seinem Schatten, kein Blick konnte sie
+    widerlegen, und für jeden Griff stand etwas im Weg (02.01.2027). Gesperrt bleiben sie, aber nur wie alles, was niemand gesehen hat."""
+    k = karte.Karte(tisch(world))
+    k.zustand[:] = karte.FREI
+    k.zustand[A + 21:, 40:60, O:O + 30] = karte.UNBEKANNT               # der Schatten
+    krume, wand = (slice(A + 20, A + 21), slice(50, 52), slice(O + 20, O + 22)), (slice(A + 20, A + 21), slice(30, 40), slice(O, O + 10))
+    k.zustand[krume] = k.zustand[wand] = karte.BELEGT
+    nichts_sehen(world, k)
+    assert (k.zustand[krume] == karte.UNBEKANNT).all() and k.gesperrt()[krume].all()
+    assert (k.zustand[wand] == karte.BELEGT).all(), 'was größer ist, bleibt ein Ding'
+    # Kommt mit dem nächsten Bild daneben mehr dazu, zählt alles zusammen.
+    k.zustand[A + 20, 52:57, O + 20:O + 22] = karte.BELEGT
+    nichts_sehen(world, k)
+    assert (k.zustand[A + 20, 50:57, O + 20:O + 22] == karte.BELEGT).all()
+
+
 def test_up_to_a_smeared_rim_the_way_is_free_but_nothing_is_there(world):
     """Negativ heißt: Hier verwischt eine Kante (tiefe.trim). Als Ding zählt das nicht, aber bis dorthin war nichts im Weg."""
     scene = tisch(world)
@@ -337,6 +359,25 @@ def test_the_measured_object_is_taken_out_and_its_neighbour_is_not(world):
     drin = umgebung.koerper(tasse).contains(k.mitten(), -0.005)
     assert drin.sum() > 100 and frei.gesperrt().ravel()[drin].all()     # 2 cm daneben, bleibt gesperrt
     assert k.gesperrt().sum() > frei.gesperrt().sum()                   # die erste Karte ist unverändert
+
+
+def test_a_crumb_in_the_shadow_of_the_object_belongs_to_it(world):
+    """Was von seinem verrauschten Rand übrig bleibt, wenn er selbst aus der Karte kommt, ist kein Nachbar. Ein größeres Stück schon."""
+    scene = tisch(world)
+    x, oben = KANTE + 0.15, scene.table_top_z
+    ziel = szene.Cylinder('ziel', (x, 0.0, oben + 0.05), 0.033, 0.095)
+    k = karte.Karte(scene)
+    k.zustand[:] = karte.FREI
+    mitten = k.mitten().reshape(*k.form, 3)
+    k.zustand[ziel.contains(k.mitten()).reshape(k.form)] = karte.BELEGT
+    weg = np.linalg.norm(mitten[..., :2] - [x, 0.0], axis=-1) - 0.033
+    dahinter, hoch = (mitten[..., 0] > x + 0.02) & (weg > 0.013) & (weg < 0.020), mitten[..., 2] - oben
+    krume = dahinter & (np.abs(mitten[..., 1] - 0.02) < 0.004) & (np.abs(hoch - 0.08) < 0.006)
+    ding = dahinter & (np.abs(mitten[..., 1] + 0.02) < 0.012) & (hoch > 0.0) & (hoch < 0.06)
+    assert 0 < krume.sum() <= karte.KRUEMEL < ding.sum()
+    k.zustand[krume | ding] = karte.BELEGT
+    neu = k.ohne(ziel)
+    assert (neu.zustand[krume] == karte.FREI).all() and (neu.zustand[ding] == karte.BELEGT).all()
 
 
 def test_distance_and_thicker_map_agree(world):

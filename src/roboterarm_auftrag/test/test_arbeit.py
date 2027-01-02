@@ -50,6 +50,7 @@ class Looker:
         from roboterarm_nachmessen import kuenstlich
         self.node, self.planer, self.world, self.joints, self.moveit_map, self.huelle = node, Planer(), kuenstlich.World(), np.zeros(6), None, None
         self.fahrten, self.antworten, self.suche, self.eng, self.im_weg, self.gefragt = [], [], None, None, [], []
+        self.wie_gekommen = False                               # geht es denselben Weg zurück?
 
     def _faehrt(self, name, ziel=None):
         self.planer.check_abbruch()
@@ -61,6 +62,12 @@ class Looker:
 
     def drive(self, q, **_):
         return self._faehrt('frei', q)
+
+    def zurueck(self, q, extra=()):
+        return self._faehrt('frei', q)
+
+    def ein_stueck_zurueck(self):
+        return self.wie_gekommen and self._faehrt('wie gekommen')[0]
 
     def aufrecht(self, q, *_, **__):
         return self._faehrt('aufrecht', q)
@@ -184,7 +191,7 @@ def test_when_the_guard_takes_over_the_order_says_why(a, waechter, grund, im_tex
         a.looker.fahrten.append('abgebrochen')
         a.waechter = waechter
         return False, 'Text'
-    a.looker.drive = a.looker.tragen = a.looker.aufrecht = a.looker.heim = bricht_ab
+    a.looker.zurueck = a.looker.drive = a.looker.tragen = a.looker.aufrecht = a.looker.heim = bricht_ab
     e = a.ausfuehren('haltung', Haltung.Goal())
     assert (e.grund, e.weiter, e.fahren) == (grund, ausgang.PERSON, ausgang.STEHEN) and im_text in e.text
     assert ('legt sich ab' in e.text) == (waechter['zustand'] == 'senkt' and grund == ausgang.AKKU_LEER)
@@ -246,11 +253,11 @@ def test_it_stops_at_once_when_the_guard_takes_over(a):
         for n in range(20):
             runden.append(n)
             a.planer.check_abbruch()                            # so fragt jede Fahrt, jede Planung und jedes Warten
-    a.looker.drive = sieht_sich_um
+    a.looker.zurueck = sieht_sich_um
     e = a.ausfuehren('haltung', Haltung.Goal())
     assert (e.grund, e.in_der_hand, runden) == (ausgang.AKKU_LEER, False, [0])
     a.waechter = {'zustand': 'geregelt'}
-    a.looker.drive = lambda *_, **__: (True, '')
+    a.looker.zurueck = lambda *_, **__: (True, '')
     assert a.ausfuehren('haltung', Haltung.Goal()).grund == ausgang.EINGENOMMEN, 'danach geht es wieder'
 
 
@@ -325,12 +332,14 @@ def test_it_is_patient_only_if_the_robot_has_already_driven_up_again(a):
     assert gefragt == [False, True, True, True, False]
 
 
-def test_with_the_fingers_around_the_object_it_first_goes_straight_back(a):
-    a.kennt_umgebung, a.wo, a.looker.joints = True, AM_DING, np.full(6, 0.5)
+@pytest.mark.parametrize('wie_gekommen', [False, True])
+def test_with_the_fingers_around_the_object_it_first_goes_straight_back(a, wie_gekommen):
+    """Am liebsten genau den Weg, auf dem die Finger kamen. Nach dem Abstellen kennt er so einen nicht, dann plant er ihn."""
+    a.kennt_umgebung, a.wo, a.looker.joints, a.looker.wie_gekommen = True, AM_DING, np.full(6, 0.5), wie_gekommen
     a._griff = SimpleNamespace(pre=(0.3, 0.0, -0.2), quaternion=(0, 0, 0, 1))
     a._ziel = szene.Cylinder('ziel', (0.4, 0.0, -0.25), 0.03, 0.1)
     e = a.ausfuehren('haltung', Haltung.Goal())
-    assert e.grund == ausgang.EINGENOMMEN and a.looker.fahrten == ['gerade', 'frei'] and a.wo == IN_RUHE
+    assert e.grund == ausgang.EINGENOMMEN and a.looker.fahrten == ['wie gekommen' if wie_gekommen else 'gerade', 'frei'] and a.wo == IN_RUHE
 
 
 def test_after_a_restart_it_does_not_move_through_unknown_surroundings(a):

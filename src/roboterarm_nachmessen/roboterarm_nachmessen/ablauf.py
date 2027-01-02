@@ -58,6 +58,7 @@ class Looker:
         self.momente = None                             # [(Winkel, Momente)] je Meldung, solange stand() misst
         self.umsicht = None                             # der Vorrat an Blicken, erst geladen, wenn er gebraucht wird
         self.last = None                                # the last path driven to its end
+        self.kette = []                                 # the way from where umsehen() began to the object, path by path, see zurueck()
         self.seen = None                                # (map, the same one with only what the camera saw), see air()
         self.huelle = None                              # points on the arm for aufrecht(), made once
         node.create_subscription(Image, depth_topic, lambda m: setattr(self, 'depth', m), 2)
@@ -98,11 +99,14 @@ class Looker:
         anew: call use() and umsehen() again. Only tragen() takes it along, when the robot has driven straight back.
         """
         self._umsicht_bereit()
-        scene = self.ohne_karte()
+        scene, self.kette = self.ohne_karte(), []
 
         def drive(q, mapped):
             self.use(mapped)
-            return self.drive(q, tries=BLICK)[0]
+            done = self.drive(q, tries=BLICK)[0]
+            if done:
+                self.kette.append(self.last)
+            return done
 
         def plan(found):
             self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
@@ -128,6 +132,8 @@ class Looker:
             found.halten = out.grasp.hold or out.grasp.lift
             return out
         found = umsehen.erkunden(self.umsicht, scene, hint, kind, drive, self.pictures, plan, hint_error, pitch, patient)
+        if found.plan:
+            self.kette += [path for step, path in found.plan.steps if step in ('Vorgriff', 'Anfahrt')]
         self.use(replace(scene, obstacles=scene.obstacles + (found.karte,)), found.fuer_moveit)
         return found
 
@@ -190,7 +196,7 @@ class Looker:
         plans the rest before anything moves over the surface. If it returns False, the arm goes on looking.
         """
         self._umsicht_bereit()
-        scene = self.ohne_karte()
+        scene, self.kette = self.ohne_karte(), []
         self.huelle = self.huelle or aufrecht.Huelle(self.world.geometry)
         # What was seen from here before still holds, if the robot has not moved: The arm may stand over the surface.
         alt = next((b for b in self.tables if b.name == karte.Karte.name), None)
@@ -272,6 +278,7 @@ class Looker:
         start, haut = self.planer.start(self.joints), attached[0][2]
         if not np.all(np.isfinite(start)):
             return False, 'der Arm meldet keine Winkel'
+        self.kette = []                                 # they lead through where the surface is now
         alt, vorher = next((b for b in self.tables if b.name == karte.Karte.name), None), self.world.scene
         tisch, jetzt = (next(b for b in s.obstacles if b.name == 'tisch') for s in (vorher, scene))
         weg = scene.table_front_x - vorher.table_front_x
@@ -357,6 +364,29 @@ class Looker:
             return False, f'keine Bahn mit {margin * 1000:.0f} mm Abstand, {near[0]} käme bis auf ' \
                           f'{near[2] * 1000:.0f} mm an {near[1]}'
         return self.run(result, extra, skip, attached)
+
+    def zurueck(self, q, extra=()):
+        """With an empty hand to joint angles q, if need be first back the way the arm came: (done, text).
+
+        After letting go, something in the map may be nearer than margin to the arm, and then no path keeps it. In the series of 90
+        grasps the arm stood still above the table three times until somebody helped (2027-01-01). But through that space it came. So it
+        goes back to where it looked last, and tries from there. The robot must not have moved since umsehen() began.
+        """
+        done, text = self.drive(q, extra=extra, tries=GRIFF if self._gekommen() else (MIT_LUFT, OHNE_LUFT))
+        while not done and self.ein_stueck_zurueck():
+            done, text = self.drive(q, extra=extra, tries=GRIFF)
+            text = f'erst ein Stück auf demselben Weg, dann {text}'
+        return done, text
+
+    def ein_stueck_zurueck(self):
+        """Drive the path that leads here back to where it began, see zurueck(): done. What it let go of stands where it stood then."""
+        path = self._gekommen()
+        return path is not None and self.planer.drive_back(path, free_from=path.free_from(back=True))
+
+    def _gekommen(self):
+        """The path of its way to the object that ends where the arm stands now, None if there is none."""
+        here = np.asarray(self.planer.start(self.joints), float)
+        return next((p for p in self.kette if np.abs(np.subtract(p.end, here)).max() <= SAME_POINT), None)
 
     def plan(self, q, start, extra=(), skip=(), attached=(), margin=ABSTAND, tries=(MIT_LUFT, OHNE_LUFT), seen_only=False):
         """(path, None) if it keeps margin, else (path, where it is too near). No path at all: (failed result, None).
@@ -488,7 +518,7 @@ class Looker:
             world_pts = self.world.camera.points(self.world.trim(depth_of(msg), cam)) @ cam[:3, :3].T + cam[:3, 3]
             results.append(messen.measure(world_pts, hint, kind, self.world.cfg,
                                           self.world.gripper_filter(self.world.arm.link6(self.joints)),
-                                          self.world.scene.table_top_z))
+                                          self.world.scene.table_top_z, view=(self.world.camera, cam)))
         good = [r for r in results if r.ok]
         if not good:
             return results[-1] if results else messen.Measurement(False, 'kein Tiefenbild nach dem Halt')
