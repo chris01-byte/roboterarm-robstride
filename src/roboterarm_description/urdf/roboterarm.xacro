@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!--
   Sechsachsiger Arm mit RobStride-Motoren, Greifer 85 mm und Handkamera.
-  Erzeugt mit tools/cad/build_model.py aus hardware/cad/arm_v1.0.step. Nicht von Hand ändern.
+  Erzeugt mit tools/cad/build_model.py aus hardware/cad/arm_2027-01-01.step. Nicht von Hand ändern.
   Namen, Nullstellung, Drehrichtungen und Grenzen: contracts/gelenke.md.
   Kraft- und Geschwindigkeitsgrenzen sind vorläufig, siehe README des Pakets.
 -->
@@ -16,12 +16,12 @@
         <material name="${prefix}aluminium"/>
       </visual>
       <collision>
-        <origin xyz="0 0 0.0312" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.04025" length="0.0524"/></geometry>
+        <origin xyz="-0.00014 0 0.035945" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.04025" length="0.0569"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0 0.019394 0.0115" rpy="0 0 0"/>
-        <geometry><box size="0.086497 0.125094 0.009"/></geometry>
+        <origin xyz="-0.00014 0.015894 0.016995" rpy="0 0 0"/>
+        <geometry><box size="0.086497 0.118094 0.012"/></geometry>
       </collision>
     </link>
 
@@ -31,16 +31,16 @@
         <material name="${prefix}aluminium"/>
       </visual>
       <collision>
-        <origin xyz="0.00034 -0.00589 -0.05113" rpy="1.570796 0 0"/>
-        <geometry><cylinder radius="0.040296" length="0.0774"/></geometry>
+        <origin xyz="0.00034 -0.00489 -0.04913" rpy="1.570796 0 0"/>
+        <geometry><cylinder radius="0.040254" length="0.0754"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0.00034 0.001774 -0.045314" rpy="0 0 0"/>
-        <geometry><box size="0.086883 0.047274 0.098629"/></geometry>
+        <origin xyz="0.000341 0.000724 -0.042317" rpy="0 0 0"/>
+        <geometry><box size="0.0869 0.053441 0.100634"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0 0 0.00875" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.026" length="0.0135"/></geometry>
+        <origin xyz="0 0 0.014245" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.026" length="0.0165"/></geometry>
       </collision>
     </link>
 
@@ -50,12 +50,16 @@
         <material name="${prefix}aluminium"/>
       </visual>
       <collision>
-        <origin xyz="-0.00034 -0.00001 -0.081337" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.040252" length="0.0634"/></geometry>
+        <origin xyz="-0.00034 -0.00001 -0.08334" rpy="0 0 0"/>
+        <geometry><cylinder radius="0.04039" length="0.063395"/></geometry>
       </collision>
       <collision>
-        <origin xyz="-0.000328 -0.003554 -0.022117" rpy="0 0 0"/>
-        <geometry><box size="0.086965 0.094078 0.08584"/></geometry>
+        <origin xyz="-0.000046 -0.004553 -0.02209" rpy="0 0 0"/>
+        <geometry><box size="0.086406 0.096079 0.089904"/></geometry>
+      </collision>
+      <collision>
+        <origin xyz="0 -0.03009 0" rpy="1.570796 0 0"/>
+        <geometry><cylinder radius="0.034335" length="0.029"/></geometry>
       </collision>
     </link>
 
@@ -66,18 +70,18 @@
       </visual>
       <collision>
         <origin xyz="0 0 -0.008497" rpy="0 0 0"/>
-        <geometry><cylinder radius="0.030007" length="0.025"/></geometry>
+        <geometry><cylinder radius="0.030145" length="0.025"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0 -0.000002 -0.077959" rpy="0 0 0"/>
+        <origin xyz="0.00014 -0.000002 -0.077959" rpy="0 0 0"/>
         <geometry><box size="0.042 0.042 0.124923"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0.000006 0.000505 -0.180834" rpy="0 0 0"/>
+        <origin xyz="0.000146 0.000505 -0.180834" rpy="0 0 0"/>
         <geometry><box size="0.086968 0.04301 0.110829"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0 0.00581 -0.19283" rpy="1.570796 0 0"/>
+        <origin xyz="0 0.005805 -0.19283" rpy="1.570796 0 0"/>
         <geometry><cylinder radius="0.04025" length="0.0474"/></geometry>
       </collision>
     </link>
@@ -88,11 +92,11 @@
         <material name="${prefix}aluminium"/>
       </visual>
       <collision>
-        <origin xyz="-0.000006 0.00285 -0.022712" rpy="0 0 0"/>
+        <origin xyz="0.000134 0.00285 -0.022712" rpy="0 0 0"/>
         <geometry><box size="0.058918 0.0535 0.080155"/></geometry>
       </collision>
       <collision>
-        <origin xyz="-0.00001 0.0001 -0.087489" rpy="0 0 0"/>
+        <origin xyz="0.00013 0.0001 -0.087489" rpy="0 0 0"/>
         <geometry><cylinder radius="0.029504" length="0.0534"/></geometry>
       </collision>
     </link>
@@ -122,21 +126,21 @@
         <geometry><box size="0.066171 0.038597 0.076772"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0.0003 -0.000004 -0.090709" rpy="0 0 0"/>
-        <geometry><box size="0.08396 0.035 0.072408"/></geometry>
+        <origin xyz="-0.000019 0.000134 -0.090712" rpy="0 0 0"/>
+        <geometry><box size="0.08396 0.035 0.072414"/></geometry>
       </collision>
       <collision>
-        <origin xyz="0.00055 -0.000004 -0.154923" rpy="0 0 0"/>
-        <geometry><box size="0.14086 0.0214 0.125683"/></geometry>
+        <origin xyz="0.000694 -0.000004 -0.154913" rpy="0 0 0"/>
+        <geometry><box size="0.141147 0.0214 0.125663"/></geometry>
       </collision>
       <collision>
-        <origin xyz="-0.000018 0.044478 -0.079291" rpy="0 0 0"/>
-        <geometry><box size="0.044 0.06069 0.03914"/></geometry>
+        <origin xyz="-0.00002 0.044576 -0.07911" rpy="0 0 0"/>
+        <geometry><box size="0.044 0.060887 0.038778"/></geometry>
       </collision>
     </link>
 
     <joint name="${prefix}j1" type="revolute">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <origin xyz="-0.00014 0 0" rpy="0 0 0"/>
       <parent link="${prefix}base_link"/>
       <child link="${prefix}link1"/>
       <axis xyz="0 0 1"/>
@@ -144,7 +148,7 @@
     </joint>
 
     <joint name="${prefix}j2" type="revolute">
-      <origin xyz="0.00034 0 -0.05113" rpy="0 0 0"/>
+      <origin xyz="0.00034 0 -0.04913" rpy="0 0 0"/>
       <parent link="${prefix}link1"/>
       <child link="${prefix}link2"/>
       <axis xyz="0 -1 0"/>
@@ -152,7 +156,7 @@
     </joint>
 
     <joint name="${prefix}j3" type="revolute">
-      <origin xyz="-0.00034 -0.00001 -0.09604" rpy="0 0 0"/>
+      <origin xyz="-0.00034 -0.00001 -0.09804" rpy="0 0 0"/>
       <parent link="${prefix}link2"/>
       <child link="${prefix}link3"/>
       <axis xyz="0 0 1"/>
@@ -168,7 +172,7 @@
     </joint>
 
     <joint name="${prefix}j5" type="revolute">
-      <origin xyz="-0.00001 0.0001 -0.11319" rpy="0 0 0"/>
+      <origin xyz="0.00013 0.0001 -0.11319" rpy="0 0 0"/>
       <parent link="${prefix}link4"/>
       <child link="${prefix}link5"/>
       <axis xyz="0 0 -1"/>
@@ -192,14 +196,14 @@
 
     <link name="${prefix}finger_tip"/>
     <joint name="${prefix}finger_tip_fixed" type="fixed">
-      <origin xyz="0.000582 -0.000004 -0.206264" rpy="3.141593 0 1.570796"/>
+      <origin xyz="0.000582 -0.000004 -0.206244" rpy="3.141593 0 1.570796"/>
       <parent link="${prefix}link6"/>
       <child link="${prefix}finger_tip"/>
     </joint>
 
     <link name="${prefix}camera_nominal"/>
     <joint name="${prefix}camera_nominal_fixed" type="fixed">
-      <origin xyz="-0.000018 0.048887 -0.093807" rpy="3.141593 1.361359 -1.570796"/>
+      <origin xyz="-0.00002 0.049085 -0.093445" rpy="3.141593 1.361359 -1.570796"/>
       <parent link="${prefix}link6"/>
       <child link="${prefix}camera_nominal"/>
     </joint>

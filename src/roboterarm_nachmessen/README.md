@@ -9,7 +9,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | Pfad | Inhalt |
 | --- | --- |
 | `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
-| `config/blicke.txt` | Vorrat an 12900 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
+| `config/blicke.txt` | Vorrat an 12600 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
 | `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, Schachteln nach ihrer Oberseite vermessen, Dosen und Flaschen dazu nach ihrer Seite |
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger, auf Wunsch so verschmiert und verrauscht wie die der wirklichen Kamera. `trim` schneidet die verschmierten Ränder weg, auch aus wirklichen Bildern |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |

@@ -15,10 +15,10 @@ nullpunktfehler_deg: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]   # der Motor meldet den wah
 zero_sta: 1                 # nach dem Einschalten zählt der Motor von -180 bis 180°, ab Werk (0) von 0 bis 360°
 
 links:                      # Masse in kg, Schwerpunkt im Rahmen des Glieds in m
-  arm_link1: {mass: 0.6256, com: [0.0002, 0.0006, -0.0441]}
-  arm_link2: {mass: 0.6129, com: [-0.0004, -0.0067, -0.0659]}
-  arm_link3: {mass: 0.5601, com: [-0.0001, 0.0048, -0.1615]}
-  arm_link4: {mass: 0.3409, com: [0.0000, -0.0007, -0.0829]}
+  arm_link1: {mass: 0.6256, com: [0.0003, 0.0006, -0.0441]}
+  arm_link2: {mass: 0.6129, com: [-0.0003, -0.0067, -0.0679]}
+  arm_link3: {mass: 0.5601, com: [0.0000, 0.0048, -0.1615]}
+  arm_link4: {mass: 0.3409, com: [0.0001, -0.0007, -0.0829]}
   arm_link5: {mass: 0.3398, com: [0.0037, 0.0000, -0.0468]}
   arm_link6: {mass: 0.4520, com: [-0.0003, 0.0088, -0.0941]}
 

@@ -14,6 +14,7 @@ usage: python -I measure_step.py <arm.step> <out_dir>
 """
 import json
 import os
+import re
 import sys
 from collections import defaultdict
 
@@ -41,8 +42,6 @@ LINKS = ['base', 'link1', 'link2', 'link3', 'link4', 'link5', 'gripper']
 STRAY_MM = 150.0          # solids farther from the J1 axis than this are strays
 DEFLECTION_MM = 0.2
 ANGLE_RAD = 0.35
-# parts that exist twice in arm CAD V1.0, the second copy is left out
-KNOWN_COPIES = ('Komponente177',)
 
 
 def load(path):
@@ -83,31 +82,9 @@ def load(path):
 
 
 def link_of(path):
-    """Link index of a part, by the component names of arm CAD V1.0."""
-    top, leaf = path[0], path[-1]
-    if top.startswith('Robstride02  J4:1') or top.startswith('J1 Motorhalter'):
-        return 0
-    if top.startswith('J1 & J2 Abst'):
-        if leaf.startswith(('Komponente186', '50x65x7')):
-            return 0
-        if leaf.startswith('Komponente187'):
-            return 1
-        if leaf.startswith('Komponente189'):
-            return 3
-        return 2
-    if top.startswith('J2 Motorhalter') or top.startswith('Robstride02 für J2'):
-        return 1
-    if top.startswith('J3 Motorhalter') or top.startswith('Robstride02  J4:3'):
-        return 2
-    if top.startswith('J4 Motorhalter') or top.startswith('Robstride02  J4:4'):
-        return 3
-    if top.startswith('J5 Motorhalter') or top.startswith('Robstride00 J5'):
-        return 4
-    if top.startswith('J6 Motorhalter') or top.startswith('Robstride00 J6'):
-        return 5
-    if top.startswith('Greifer85') or top.startswith('Komponente177'):
-        return 6
-    return -1
+    """Link index of a part. The arm CAD groups its parts by link, from Link0_Basis to Link6_J6_Greifer."""
+    m = re.match(r'Link([0-6])_', path[0])
+    return int(m.group(1)) if m else -1
 
 
 def tessellate(shape):
@@ -193,8 +170,6 @@ def main():
         key = (round(it['vol']), tuple(np.round(it['V'].min(0), 1)), tuple(np.round(it['V'].max(0), 1)))
         if abs(ctr[0]) > STRAY_MM or abs(ctr[1]) > STRAY_MM:
             it['skip'] = 'stray'
-        elif it['path'][0].startswith(KNOWN_COPIES):
-            it['skip'] = 'known copy'
         elif key in seen:
             it['skip'] = 'duplicate of ' + ' / '.join(seen[key][-2:])
         elif it['link'] < 0:
@@ -209,21 +184,17 @@ def main():
     def sel(pred):
         return [it for it in used if pred(it)]
 
-    def top(prefix):
-        return sel(lambda it: it['path'][0].startswith(prefix))
+    def part(link, prefix):
+        """Solids of the parts of a link whose name starts with prefix."""
+        return sel(lambda it: it['link'] == link and it['path'][1].startswith(prefix))
 
     def bbox(group):
         V = np.vstack([it['V'] for it in group])
         return V.min(0), V.max(0)
 
-    motors = {
-        'j1': top('Robstride02  J4:1'),
-        'j2': top('Robstride02 für J2'),
-        'j3': top('Robstride02  J4:3'),
-        'j4': top('Robstride02  J4:4'),
-        'j5': top('Robstride00 J5'),
-        'j6': top('Robstride00 J6'),
-    }
+    # every motor sits in the link before its joint
+    motors = {'j1': part(0, 'RobStride02'), 'j2': part(1, 'RobStride02'), 'j3': part(2, 'RobStride02'),
+              'j4': part(3, 'RobStride02'), 'j5': part(4, 'RobStride00'), 'j6': part(5, 'RobStride00')}
     ref = {'unit': 'mm', 'frame': 'STEP file', 'source': step.split('/')[-1], 'joints': {}}
     for name, group in motors.items():
         p, d, area, radius = main_axis([it['solid'] for it in group])
@@ -273,7 +244,7 @@ def main():
                          housing_center=[round(float(v), 3) for v in hcom],
                          bbox=[clo.round(2).tolist(), chi.round(2).tolist()])
 
-    plate = top('J1 Motorhalter')
+    plate = part(0, 'J1_Motorhalter_Basis')
     lo, hi = bbox(plate)
     ref['mount_plate'] = dict(bbox=[lo.round(2).tolist(), hi.round(2).tolist()])
     ref['links'] = {}

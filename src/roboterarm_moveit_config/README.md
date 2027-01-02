@@ -34,11 +34,11 @@ Nach OMPL legt MoveIt die Zeit auf die Bahn und rundet dabei Ecken ab. Mit dem S
 
 | Paar | Berührungen in 20 000 Stellungen | Geprüft |
 | --- | --- | --- |
-| Fuß und Glied 2 | 44 | ja |
-| Fuß und Greifer | 7 | ja |
-| Glied 1 und Greifer | 29 | ja |
-| Glied 2 und Greifer | 98 | ja |
-| Glied 3 und Greifer | 37 | ja |
+| Fuß und Glied 2 | 0 | ja, immer: An der Grenze von J2 kommen sie sich auf 10 mm nahe |
+| Fuß und Greifer | 6 | ja |
+| Glied 1 und Greifer | 22 | ja |
+| Glied 2 und Greifer | 66 | ja |
+| Glied 3 und Greifer | 23 | ja |
 | alle anderen 10 nicht benachbarten Paare | 0 | nein |
 
 Nach einer Änderung am Armmodell:

@@ -3,7 +3,7 @@
 
 A pair is left out of the collision check when
   - the links are neighbours in the chain (they touch at the joint by design), or
-  - their collision bodies never touch in SAMPLES random poses within the joint limits.
+  - their collision bodies never touch in SAMPLES random poses within the joint limits. Pairs in ALWAYS stay checked anyway.
 
 Uses the collision bodies of the URDF and python-fcl. Same seed, same result.
 
@@ -22,6 +22,8 @@ import test_model as tm  # noqa: E402
 
 SAMPLES = 20000
 SEED = 7
+# The upper arm comes within 10 mm of the base at the limit of J2 and hits it 8.5 degrees further, see contracts/gelenke.md.
+ALWAYS = {('base_link', 'link2')}
 # named poses in degrees, J1..J6, see contracts/gelenke.md
 POSES = {
     'ruhe': [0, 0, 0, 0, 0, 0],
@@ -75,7 +77,7 @@ def main():
     for a, b in pairs:
         if (a, b) in adjacent:
             disabled.append((a, b, 'Adjacent'))
-        elif hits[(a, b)] == 0:
+        elif hits[(a, b)] == 0 and (a, b) not in ALWAYS:
             disabled.append((a, b, 'Never'))
         print(f'{a:10s} {b:10s} {"benachbart" if (a, b) in adjacent else hits[(a, b)]}')
 

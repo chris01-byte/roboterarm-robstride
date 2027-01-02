@@ -6,7 +6,7 @@ Dieser Vertrag gilt für Treiber, Armmodell, Bahnplanung und die Roboter-Repos. 
 
 Der Rahmen `arm_base_link` sitzt am Fuß des Arms.
 
-- Ursprung auf der J1-Achse, 8 mm unter der Unterseite der Halteplatte.
+- Ursprung auf der J1-Achse, 12 mm unter der Unterseite der Halteplatte. Am CAD V1.0 waren es bis zum 31.12.2026 8 mm.
 - x zeigt nach vorn, y nach links, z nach oben. Das gilt für den Anbau als rechter Arm.
 - Die Halteplatte zeigt nach +y, also zur Robotermitte.
 
@@ -51,18 +51,20 @@ Nach dem Einrichten mit dem Lesewerkzeug prüfen: Hängt der Arm mit der Kamera 
 
 Programme rechnen in Radiant. Grad stehen nur in Dokumenten.
 
-Die Grenzen stammen aus der Armprüfung am früheren CAD. Am CAD V1.0 sind sie am 21.12.2026 nachgeprüft (A3, `tools/cad/grenzen_pruefen.py`): Jedes Gelenk wurde gedreht, bis sich seine beiden Glieder berühren. Benachbarte Glieder prüft MoveIt nicht gegeneinander, die eigene Bahnprüfung auch nicht. Dort schützen allein die Grenzen. Der Treiber lässt 3° hinter der Grenze zu, auch dort darf nichts berühren.
+Die Grenzen stammen aus der Armprüfung am früheren CAD. Am gültigen CAD sind sie am 01.01.2027 nachgeprüft (A3, `tools/cad/grenzen_pruefen.py`): Jedes Gelenk wurde gedreht, bis sein Glied das Nachbarglied oder das Glied davor berührt. Benachbarte Glieder prüft MoveIt nicht gegeneinander, die eigene Bahnprüfung auch nicht. Dort schützen allein die Grenzen. Der Treiber lässt 3° hinter der Grenze zu, bei J2 6°, und auch dort darf nichts berühren.
 
-| Gelenk | Grenzen | Erste Berührung der Nachbarglieder | Teile im CAD |
+| Gelenk | Grenzen | Erste Berührung | Teile im CAD |
 | --- | --- | --- | --- |
 | J1 | −120° bis +10° | keine zwischen −180° und +70° | Die Grenzen kommen vom Roboterkörper, nicht vom Arm. |
-| J2 | 0° bis +105° | +116° | `J1_ROBSTRIDE02_Bestand` gegen `J2 Motorhalter-Arm drehen` |
+| J2 | 0° bis +105° | +110,5° an der Basis, bei jedem Winkel von J1; +118° an der Schulter | `J3_Motorhalter` gegen `J1_Motorhalter_Basis`; `RobStride02` gegen `J2_Motorhalter` |
 | J3 | −30° bis +150° | keine zwischen −90° und +210° | Die Grenzen kommen von Kabeln und Bauform. |
-| J4 | −118° bis +118°, vorher ±120° | −122° und +123° | `J5 Motorhalter Ellenbogen schwenken` gegen `Komponente185` |
+| J4 | −118° bis +118°, vorher ±120° | −122° und +122,5° | `J5_Motorhalter` gegen `J4_Motorhalter` |
 | J5 | −10° bis +200° | keine zwischen −70° und +260° | Die Grenzen kommen von den Kabeln. |
-| J6 | −119° bis +100°, vorher −122° | −124° und +123,5° | `Komponente155` am Greifer gegen `J6 Motorhalter Handgelenk drehen` |
+| J6 | −119° bis +100°, vorher −122° | −124° und +123,5° | `Komponente155` am Greifer gegen `J6_Motorhalter` |
 
-Bei J4 und J6 hätte die Grenze des Treibers die Berührung zugelassen. Jetzt bleiben an der Grenze etwa 3 mm Luft und an der Grenze des Treibers noch etwa 1 bis 2 mm. Die Berührwinkel stehen in `src/roboterarm_description/config/grenzen_cad.json`, ein Test hält jede Grenze mindestens 4° davor. Fertigungstoleranzen und Kabel sind im CAD nicht enthalten; die Drehbereiche werden am gebauten Arm nachgemessen.
+Bei J4 und J6 hätte die Grenze des Treibers die Berührung zugelassen. Jetzt bleiben an der Grenze etwa 3 mm Luft und an der Grenze des Treibers noch etwa 1 bis 2 mm. Die Winkel sind auf etwa 1° genau.
+
+Zu den Nachweisen: Die Berührwinkel stehen in `src/roboterarm_description/config/grenzen_cad.json`, ein Test hält jede Grenze mindestens 4° davor. Fertigungstoleranzen und Kabel sind im CAD nicht enthalten; die Drehbereiche werden am gebauten Arm nachgemessen.
 
 Die Griffplanung hält den Vorgriff mindestens 1° vor jeder Grenze (`LIMIT_MARGIN` in `griffablauf.py`). Dort wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Der Abstand gehört zum gemessenen Durchhang und wird mit der Schwerkraft-Vorsteuerung (A5) neu festgelegt. Mit den engeren Grenzen lag im Nachmessen-Lauf ein Vorgriff mit J4 genau auf 118°: MoveIt lehnte das Nachstellen ab, und der Greifpunkt blieb 3,1 mm statt höchstens 3 mm daneben.
 
@@ -105,7 +107,7 @@ Fällt in „Kamera vorn“ der Strom aus, fällt J4 auf 0° zurück, J5 bleibt 
 
 Regeln am Tisch, entschieden am 20.12.2026:
 
-- Nach dem Anheben fährt der Arm in „Tragen am Tisch“, wenn die Fläche nicht höher als 0,79 m ist und die Handkamera dort Platz gesehen hat. Sonst hält er den Gegenstand still, 8 cm über der Fläche, notfalls 4 cm (26.12.2026). In „Tragen am Tisch“ steht der Gegenstand aufrecht. Der Greifpunkt liegt 14 cm über der Platte, 0,32 m vor der J1-Achse und 3 cm zur Robotermitte hin. Zur Platte bleiben mindestens 8 cm, zu Rumpf und L2-Gehäuse 3,7 cm.
+- Nach dem Anheben fährt der Arm in „Tragen am Tisch“, wenn die Fläche nicht höher als 0,79 m ist und die Handkamera dort Platz gesehen hat. Sonst hält er den Gegenstand still, 8 cm über der Fläche, notfalls 4 cm (26.12.2026). In „Tragen am Tisch“ steht der Gegenstand aufrecht. Der Greifpunkt liegt 14 cm über der Platte, 0,32 m vor der J1-Achse und 3 cm zur Robotermitte hin. Zur Platte bleiben mindestens 8 cm, zu Rumpf und L2-Gehäuse 3,5 cm.
 - Die Haltung gilt, solange die Tischplatte mindestens 0,26 m unter dem Ursprung von `arm_base_link` liegt. Bei Hub ganz oben sind das Tische bis 0,79 m. An einem Tisch von 0,75 m darf der Hub bis 4 cm unter ganz oben stehen.
 - „Tragen“ legt den Greifer am Tisch 1 cm unter die Platte. Der Arm wechselt deshalb erst nach „Tragen“, wenn der Roboter gerade zurückgefahren ist und wieder steht. HomeMy fährt bis auf 0,68 m vor die Kante, ohne Platz hinter sich bis auf 0,60 m. Ab 0,58 m kann er sich mit „Tragen“ nach beiden Seiten drehen (HomeMy, `contracts/ros/table-approach.md`, Regel 5).
 - Auf dieses Maß verlässt sich der Arm nicht (26.12.2026). Er misst die Kante neu und plant den Weg nach „Tragen“ mit der Karte, die er vor dem Griff gesehen hat; sie bleibt an der Fläche stehen. Hängt der Gegenstand noch über der Fläche, zieht er ihn zuerst gerade weiter zurück. Findet er keinen Weg, hält er still. An einem Tisch von 0,75 m geht es frühestens ab 0,47 m.
@@ -114,7 +116,7 @@ Regeln am Tisch, entschieden am 20.12.2026:
 - Der Arm bewegt sich nur, wenn der Roboter steht. Beim Zurückfahren hält er still, in „Tragen am Tisch“ oder dort, wo er angehoben hat.
 - Die unabhängige Bahnprüfung prüft den gehaltenen Gegenstand mit, so wie MoveIt.
 
-Gerechnet in der Prüfszene, also für den Körper des HomeMy; für den Amadeus gilt das noch nicht. Der Gegenstand ist 6 cm über seinem Boden gegriffen, ein niedriger tiefer (`grip_height` in `griff.py`). Zur Platte sind es dann 79,8 mm, gerundet 8 cm. Prüfungen: `src/roboterarm_planning/test/test_planung.py`. J3 und J4 stehen dabei 16° und 11° vor ihren Grenzen.
+Gerechnet in der Prüfszene, also für den Körper des HomeMy; für den Amadeus gilt das noch nicht. Der Gegenstand ist 6 cm über seinem Boden gegriffen, ein niedriger tiefer (`grip_height` in `griff.py`). Zur Platte sind es dann 81,8 mm. Prüfungen: `src/roboterarm_planning/test/test_planung.py`. J3 und J4 stehen dabei 16° und 11° vor ihren Grenzen.
 
 ## Feste Rahmen am letzten Glied
 

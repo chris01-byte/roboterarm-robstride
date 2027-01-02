@@ -172,10 +172,10 @@ def test_lengths(model, cad):
     assert (j6[2] - grasp[2]) * 1000 == pytest.approx(z['j6'] - cad['gripper']['grasp_point'][2], abs=0.02)
     assert (j6[2] - tip[2]) * 1000 == pytest.approx(z['j6'] - cad['gripper']['tip_z'], abs=0.02)
     # die Maße aus hardware/cad/README.md
-    assert (j2[2] - j4[2]) * 1000 == pytest.approx(288.9, abs=0.06)
+    assert (j2[2] - j4[2]) * 1000 == pytest.approx(290.9, abs=0.06)
     assert (j4[2] - j6[2]) * 1000 == pytest.approx(161.8, abs=0.06)
     assert (j6[2] - grasp[2]) * 1000 == pytest.approx(187.2, abs=0.06)
-    assert (j6[2] - tip[2]) * 1000 == pytest.approx(206.3, abs=0.06)
+    assert (j6[2] - tip[2]) * 1000 == pytest.approx(206.2, abs=0.06)
 
 
 def test_zero_pose(model):

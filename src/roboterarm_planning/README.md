@@ -164,7 +164,7 @@ Der Arm greift von Tisch, Küchenzeile oder Kommode, ohne ihre Höhe vorher zu k
 
 ### Der Standplatz
 
-Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenzeile ist die Schulter nur 15 cm höher als die Platte, und nahe Gegenstände lägen im Ellbogen. `standplatz.bester(hoehe, tiefe)` nennt den Abstand der Schulter zur Kante mit dem größten Spielraum. Gerechnet am 28.12.2026 mit dem Körpermodell des HomeMy und mit Griffen, die unter der Kante bis 8 cm vorstehen können, Hub ganz oben, Dose 65 mm, 15 cm außen bis 5 cm innen neben der Schulter:
+Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenzeile ist die Schulter nur 15 cm höher als die Platte, und nahe Gegenstände lägen im Ellbogen. `standplatz.bester(hoehe, tiefe)` nennt den Abstand der Schulter zur Kante mit dem größten Spielraum. Gerechnet am 28.12.2026 und mit dem Armmodell vom 01.01.2027 nachgerechnet, mit dem Körpermodell des HomeMy und mit Griffen, die unter der Kante bis 8 cm vorstehen können, Hub ganz oben, Dose 65 mm, 15 cm außen bis 5 cm innen neben der Schulter:
 
 | Höhe der Fläche | Schulter bis Kante | dort greifbar mit waagrechter Hand |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ Je höher die Fläche, desto weiter weg steht der Roboter. Neben einer Küchenze
 | 0,80 m | 31 cm | bis 24 cm |
 | 0,85 m | 40 cm | bis 20 cm |
 | 0,91 bis 1,00 m | 43 cm | bis 16 cm |
-| 1,05 m | 43 cm | bis 12 cm |
+| 1,05 m | 46 cm, bis zum 31.12.2026 43 cm | bis 12 cm |
 
 - **Steht der Gegenstand weiter hinten,** rückt der Roboter an der Küchenzeile etwas näher, bei 0,85 bis 0,93 m auf 40 cm. Dann reicht der Arm bis 20 cm.
 - **Unter 0,55 m und über 1,05 m** ist nicht gerechnet. Für niedrige Flächen müsste der Hub herunter: 20 cm tiefer ist ein Couchtisch von 0,55 m für den Arm wie einer von 0,75 m.

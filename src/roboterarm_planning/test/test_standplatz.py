@@ -8,7 +8,7 @@ from roboterarm_planning import standplatz
     (0.60, 0.10, 0.28), (0.72, 0.15, 0.28), (0.75, 0.20, 0.28),         # Tische: so nah wie bisher
     (0.79, 0.15, 0.31),
     (0.85, 0.12, 0.40), (0.91, 0.10, 0.43), (0.94, 0.12, 0.43),         # Küchenzeile: weiter weg
-    (1.00, 0.08, 0.43), (1.05, 0.12, 0.43),                             # Regalboden in Schulterhöhe
+    (1.00, 0.08, 0.43), (1.05, 0.12, 0.46),                             # Regalboden in Schulterhöhe
 ])
 def test_the_higher_the_surface_the_further_away(hoehe, tiefe, abstand):
     assert standplatz.bester(hoehe, tiefe) == abstand
