@@ -842,7 +842,7 @@ Stand: 02.01.2027, Zweig `mujoco/armmodell-cad-2027`, aufgesetzt auf die Reparat
 - **J2 endet bei 102° statt 105°** (Entscheidung des Besitzers vom 01.01.2027). Ab 110,5° berührt der Oberarm die Basis, der Treiber schaltete bisher erst bei 111° ab. Am alten CAD war es noch enger, 108,5°. Aufgefallen ist es nie, weil das Prüfwerkzeug nur Nachbarglieder kannte.
 - **Alle Prüfungen bestehen,** 1427 ohne Fehler. Ebenso alle Abläufe außer der Griffserie, die schon vorher nicht reichte.
 - **Ein Absturz der Kameramessung ist behoben.** Der Fehler steckte schon auf `main`, mit dem neuen Armmodell brach er jeden der ersten drei Läufe mit Fehlerfällen ab. Seit der Reparatur vom 02.01.2027 laufen sie durch.
-- **Der neue Arm passt an den HomeMy,** auch wenn er durch die neue Halteplatte 4 oder 7 mm tiefer hängt.
+- **Der neue Arm passt an den HomeMy,** wenn die J1-Achse wie geplant 26 cm neben der Robotermitte sitzt. Die Halteplatte im CAD ist nur ein Ansatz, die Adapterplatte zum Hublift ist noch nicht entworfen (Angabe des Besitzers vom 02.01.2027).
 
 ### Neu gerechnet
 
@@ -892,6 +892,6 @@ Neun Prüfungen der Bahnplanung nannten Zahlen des alten Arms. Geändert sind si
 
 ### Offene Punkte
 
-- **Anbauhöhe im Repo des HomeMy:** Die Unterseite der Halteplatte liegt 12 statt 8 mm über dem Ursprung von `arm_base_link`. Hängt der Arm am Roboter 4 oder 7 mm tiefer, bleiben in „Tragen am Tisch“ weniger als 8 cm zur Platte.
+- **Anbau am HomeMy:** Steht die Adapterplatte vom Linearwagen zu J1 fest, ist die Anbaulage im Repo des HomeMy anzupassen. Näher als 26 cm an der Robotermitte wird es in der Ruhe an der Glocke eng: 12 mm sind es bei 26 cm, 7 mm bei 25,5 cm und 2 mm bei 25 cm.
 - **Falsche Meldung „zugestellt“,** wenn an der Stelle nichts steht: wie im Abschnitt davor.
 - **Griffserie C6:** wie im Abschnitt davor, zu klären an der Karte (D2a).

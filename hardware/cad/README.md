@@ -6,7 +6,7 @@
 | `arm_2027-01-01_massbild.png` | Maßbild dazu mit den sechs Achsen, von vorn und von rechts, gezeichnet mit `tools/cad/massbild.py`. |
 | `arm_v1.0.step`, `arm_v1.0_massbild.png` | Die Fassung vom 19.12.2026. Sie gilt nicht mehr. |
 
-Die Fassung vom 01.01.2027 ist die gültige Geometrie des Arms, so wird er gebaut (Entscheidung des Besitzers vom 01.01.2027). Ältere Fassungen gelten nicht mehr.
+Die Fassung vom 01.01.2027 ist die gültige Geometrie des Arms, so wird er gebaut (Entscheidung des Besitzers vom 01.01.2027). Ältere Fassungen gelten nicht mehr. Nur die Halteplatte ist noch nicht fertig, siehe unten.
 
 ![Maßbild](arm_2027-01-01_massbild.png)
 
@@ -16,12 +16,12 @@ Die Fassung vom 01.01.2027 ist die gültige Geometrie des Arms, so wird er gebau
 | --- | --- | --- |
 | J2 bis J4 | 288,9 mm | 290,9 mm, die J2-Achse liegt 2 mm höher |
 | J1-Motor, Oberkante | z 56,4 mm | z 63,4 mm |
-| Halteplatte | z 8 bis 15 mm, reicht 80,9 mm zur Robotermitte | z 12 bis 22 mm, reicht 73,9 mm zur Robotermitte |
+| Halteplatte, nur ein Ansatz | z 8 bis 15 mm, reicht 80,9 mm zur Robotermitte | z 12 bis 22 mm, reicht 73,9 mm zur Robotermitte |
 | Oberarm berührt die Basis | ab J2 = 108,5° | ab J2 = 110,5° |
 
 Der J2-Halter ist neu. Alle Glieder ab J3 sind gleich geblieben, auch Greifer und Kamera.
 
-**Für das Roboter-Repo:** Bleibt die Unterseite der Halteplatte am Roboter, wo sie ist, sitzt `arm_base_link` 4 mm tiefer, und der Arm hängt ab J3 um 4 mm tiefer. Ist die Oberseite das feste Maß, sind es 7 mm. Die Anbaulage dort anpassen. Am Körper des HomeMy ist Platz dafür: `koerper_pruefen` findet mit dem neuen Arm in den sechs festen Haltungen, den 24 Kalibrierlagen und rund 258 Haltungen am Tisch keine Berührung, in der bisherigen Höhe wie 4 und 7 mm tiefer. Am engsten ist es wie bisher in der Ruhe, mit 12 mm.
+**Die Halteplatte ist nur ein Ansatz.** Am Ende sitzt der Arm an einem Hublift, und die Adapterplatte vom Linearwagen zu J1 ist noch nicht entworfen (Angabe des Besitzers vom 02.01.2027). Länge und Dicke der Halteplatte sagen deshalb nichts darüber, wo der Arm am Roboter sitzt. Das legt das Roboter-Repo fest, am HomeMy mit der J1-Achse 0,26 m neben der Robotermitte. Dort hat der neue Arm Platz: `koerper_pruefen` findet in den sechs festen Haltungen, den 24 Kalibrierlagen und rund 258 Haltungen am Tisch keine Berührung. Am engsten ist es wie bisher in der Ruhe, mit 12 mm zur Glocke. Sitzt die Achse nur 25,5 cm neben der Mitte, sind es 7 mm, bei 25 cm 2 mm.
 
 ## Koordinaten der Datei
 
