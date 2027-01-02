@@ -591,15 +591,19 @@ def test_a_grasp_through_space_that_stays_unseen_comes_last(welt):
     wege = umsehen.Wege(welt.umsicht, scene, k, blick.body_of(mass, 'dose'), umsehen.griffe(mass, 'dose', scene.table_top_z))
     alle = [w[1] for w in wege.moegliche(k, 8)]
     nur = {(a, b): np.argwhere(wege._raeume[a][1] & ~wege._raeume[b][1]) for a in alle for b in alle if a != b}
-    a, b = next((a, b) for a, b in nur if len(nur[a, b]) and len(nur[b, a]) > 1)
+    a, b = next((a, b) for a, b in nur if len(nur[a, b]) and len(nur[b, a]) > 150)
     wege.ohne.update(set(alle) - {a, b})
     k.zustand[tuple(nur[a, b][0])] = karte.UNBEKANNT                    # dem einen fehlt eine Zelle, dem anderen zwei
     k.zustand[tuple(nur[b, a][:2].T)] = karte.UNBEKANNT
     assert [w[:2] for w in wege.moegliche(k, 8)] == [(1, a), (2, b)]
-    vergeblich = np.zeros(k.form, bool)
-    vergeblich[tuple(nur[a, b][0])] = True
+    vergeblich = np.zeros(k.form, int)
+    vergeblich[tuple(nur[a, b][0])] = 1
     assert [w[:2] for w in wege.moegliche(k, 8, vergeblich)] == [(2, b), (1, a)]
     assert [w[1] for w in wege.moegliche(k, 1, vergeblich)] == [b]
+    # Fehlt dem anderen viel mehr, sieht er lieber noch einmal hin. Erst nach dem zweiten Blick umsonst nicht mehr.
+    k.zustand[tuple(nur[b, a][:150].T)] = karte.UNBEKANNT
+    assert [w[:2] for w in wege.moegliche(k, 8, vergeblich)] == [(1, a), (150, b)]
+    assert [w[1] for w in wege.moegliche(k, 8, 2 * vergeblich)] == [b, a]
 
 
 def test_only_what_a_look_should_have_shown_counts_as_looked_for_in_vain(welt):

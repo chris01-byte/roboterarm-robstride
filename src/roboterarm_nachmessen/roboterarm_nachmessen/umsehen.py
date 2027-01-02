@@ -44,6 +44,7 @@ FAST, DAZU = 120, 4
 DANEBEN = 0.005, 0.020
 GEDULD = 3                      # so oft versucht er einen abgelehnten Blick noch einmal, wenn es keinen anderen mehr gibt
 GRIFFE = 8                      # so viele mögliche Griffe werden verglichen: Welcher braucht am wenigsten Unbekanntes?
+UMSONST = 100                   # Zellen: So viel wiegt es, dass ein Blick umsonst auf seinen Weg fiel, der zweite doppelt
 MIT_NEIGUNG = 4                 # so viele Blicke lang wartet er auf einen Griff mit der gewünschten Neigung (griffe)
 BLIND = 'neben der Schulter hat der Roboter nicht weit genug nach hinten gesehen'
 # Wäre ohne das schon ein Griff bekannt, und fehlen dem besten anderen noch so viele Zellen, hört er auf: Von weiter weg heranfahren geht
@@ -590,6 +591,11 @@ class Wege:
         return any(self.geht(n) for n in range(len(self.strecken)))
 
     @property
+    def blick_fehlt(self):
+        """Scheiden Griffe aus, weil der Roboter nicht weit genug nach hinten sah? Nach erreichbar fragen, dann ist jeder gerechnet."""
+        return BLIND in self._geht.values()
+
+    @property
     def gruende(self):
         """Warum Griffe schon ohne die Karte ausscheiden, mit Anzahl."""
         return dict(Counter(grund for grund in self._geht.values() if grund).most_common(3))
@@ -616,10 +622,11 @@ class Wege:
     def moegliche(self, karte, anzahl, vergeblich=None):
         """Griffe, denen nichts Belegtes im Weg ist: [(Zahl der ungesehenen Zellen, Nummer, Griff, Winkel, ihre Maske)].
 
-        karte: ohne den Gegenstand selbst. Wem am wenigsten fehlt, der steht vorn, bei Gleichstand der bessere Griff. Zuletzt
-        kommen Griffe durch Raum, in den der Arm schon umsonst hineinsehen wollte (vergeblich, Maske).
+        karte: ohne den Gegenstand selbst. Wem am wenigsten fehlt, der steht vorn, bei Gleichstand der bessere Griff. Griffe durch
+        Raum, in den der Arm schon umsonst hineinsehen wollte, stehen weiter hinten (vergeblich: wie oft, je Zelle). Aber nicht
+        ganz hinten: Fehlte dort nur eine Zelle, nahm er sonst lieber einen Weg, auf dem 960 fehlten (02.01.2027).
         """
-        out, zuletzt, belegt = [], [], karte.nur_belegtes()
+        out, offen, belegt = [], 0, karte.nur_belegtes()
         for n, (g, haltungen, grund) in enumerate(self.strecken):
             if grund or n in self.ohne or self._versperrt(belegt, haltungen) or not self.geht(n):
                 continue
@@ -630,11 +637,12 @@ class Wege:
             frei, gesehen, _ = self._raeume[n]
             if not (frei & (karte.zustand == karten.BELEGT)).any():
                 fehlt = gesehen & (karte.zustand == karten.UNBEKANNT)
-                umsonst = vergeblich is not None and (fehlt & vergeblich).any()
-                (zuletzt if umsonst else out).append((int(fehlt.sum()), n, g, haltungen, fehlt))
-                if len(out) == anzahl:
+                umsonst = int(vergeblich[fehlt].max(initial=0)) if vergeblich is not None else 0
+                out.append((int(fehlt.sum()) + UMSONST * umsonst, (int(fehlt.sum()), n, g, haltungen, fehlt)))
+                offen += not umsonst
+                if offen == anzahl:
                     break
-        return (sorted(out, key=lambda w: w[:2]) + sorted(zuletzt, key=lambda w: w[:2]))[:anzahl]
+        return [w for _, w in sorted(out, key=lambda w: (w[0], w[1][1]))][:anzahl]
 
     def nur_blind(self, karte):
         """Wäre jetzt ein Griff ganz bekannt, wenn der Roboter beim Heranfahren weiter nach hinten gesehen hätte?"""
@@ -714,7 +722,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
     out, masken, schon, wege, fehler = Fund(karte=karte), [], set(), None, np.inf
     genau, abgelehnt, stelle = False, Counter(), np.asarray(ort, float)[:2]     # wie oft MoveIt welchen Griff ablehnte
     bestaetigt = False                                  # Hat die Handkamera die Fläche schon in der gemessenen Höhe gesehen?
-    vergeblich = np.zeros(karte.form, bool)             # Hier wollte der Arm hineinsehen, aber etwas stand davor
+    vergeblich = np.zeros(karte.form, np.int16)         # So oft wollte der Arm hier hineinsehen, aber etwas stand davor
     verweigert, geduld = set(), False                   # Blicke, zu denen MoveIt keinen Weg fand
     blind = None                                        # nach so vielen Blicken lag es nur noch daran, siehe Wege.nur_blind
 
@@ -769,7 +777,7 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
         karte.sehen(world.camera, lage, tiefe, bilder, eigenes)
         out.blicke += 1
         if bedarf:
-            vergeblich |= bedarf.umsonst(erwartet)
+            vergeblich += bedarf.umsonst(erwartet)
         gesehen = world.camera.points(tiefe) @ lage[:3, :3].T + lage[:3, 3]
         wo, wie = (stelle, daneben) if out.messung is None else (out.messung.center[:2], 0.005)
         messung = messen.measure(gesehen, wo, art, world.cfg, eigenes, oben, wie, bestaetigt, (world.camera, lage, tiefe))
@@ -836,8 +844,8 @@ def erkunden(umsicht, scene, ort, art, fahren, aufnehmen, planen=lambda fund: Tr
                          'der Gegenstand ist von hier nur ungenau zu messen')
         elif not out.erreichbar:
             out.grund = f'von hier aus kein Griff: {wege.gruende}'
-            if genau or not knapp_erreichbar(wege, out.messung, art, oben, neigung, fehler):
-                break
+            if genau or not (wege.blick_fehlt or knapp_erreichbar(wege, out.messung, art, oben, neigung, fehler)):
+                break                                   # fehlt nur der Blick nach hinten, sagt er das erst, wenn er genau gemessen hat
         else:
             out.grund = 'kein Weg zum Griff' if abgelehnt else 'für jeden Griff steht etwas im Weg'
     return out
