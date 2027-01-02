@@ -6,6 +6,9 @@ import pytest
 
 from roboterarm_nachmessen import blick, kuenstlich, messen, tiefe
 
+# Die Kamera im Rahmen des Arms, 69 cm vor dem Gegenstand, aufgezeichnet in ablauf_serie.py am 02.01.2027
+SIDEWAYS = np.array([[-0.3492, -0.3727, 0.8597, -0.0017], [-0.9370, 0.1335, -0.3227, -0.3061], [0.0055, -0.9183, -0.3959, 0.1328]])
+
 
 @pytest.fixture(scope='module')
 def real():
@@ -270,15 +273,18 @@ def test_from_afar_the_noise_of_an_empty_table_is_no_object(real, kind):
         assert not r.ok and 'Zweifel' not in r.reason and r.table_z is not None, r
 
 
-def test_an_object_without_table_around_it_is_measured_all_the_same():
+@pytest.mark.parametrize('kind, measured', [('dose', False), ('becher', True)])
+def test_what_stands_on_a_table_that_is_only_seen_further_away(kind, measured):
     """Hinten am Tisch sah die Kamera nur den Deckel der Dose und von der Platte das Stück davor. Das Rauschen war dann keine Zahl, und das
-    Programm brach ab (02.01.2027)."""
+    Programm brach ab (02.01.2027). Eine Dose misst er von dort nicht, ein Becher braucht nur seinen Rand."""
     rng, x, y = np.random.default_rng(2), 0.54, -0.10
     a, r = rng.uniform(0, 2 * math.pi, 700), 0.032 * np.sqrt(rng.uniform(0, 1, 700))
+    r = r if kind == 'dose' else rng.uniform(0.029, 0.032, 700)
     lid = np.column_stack([x + r * np.cos(a), y + r * np.sin(a), 0.115 + rng.normal(0, 0.002, 700)])
     table = np.column_stack([rng.uniform(0.28, 0.38, 9000), rng.uniform(-0.3, 0.1, 9000), rng.normal(0, 0.002, 9000)])
-    m = messen.measure(np.vstack([lid, table]), (x, y), 'dose', kuenstlich.World().cfg, z_guess=0.0, sure=True)
-    assert m.ok and math.dist(m.center[:2], (x, y)) < 0.003 and m.height == pytest.approx(0.115, abs=0.005), m
+    m = messen.measure(np.vstack([lid, table]), (x, y), kind, kuenstlich.World().cfg, z_guess=0.0, sure=True)
+    assert m.table_z == pytest.approx(0.0, abs=0.002) and m.ok == measured, m
+    assert m.reason == 'kein Tisch daneben zu sehen' if not measured else math.dist(m.center[:2], (x, y)) < 0.003, m
 
 
 @pytest.mark.parametrize('seed', range(6))
@@ -424,6 +430,22 @@ def test_nothing_there(world):
     _, pts, link6 = world.view(cam, [], np.random.default_rng(2))
     r = messen.measure(pts, (x, y), 'dose', world.cfg, world.gripper_filter(link6), world.scene.table_top_z)
     assert not r.ok
+
+
+@pytest.mark.parametrize('kind, yaw', [('dose', 0.0), ('schachtel', 0.6)])
+def test_an_object_behind_a_finger_is_not_measured(real, kind, yaw):
+    """Ein Blick über den Tisch auf den Weg zum Griff, wie in der Simulation am 02.01.2027: Der Gegenstand steht am Bildrand hinter
+    einem Finger, und der verdeckt den Tisch um ihn herum. Ohne den fehlt das Maß für das Rauschen. Die Messung stürzte hier ab, und
+    eine Schachtel läge von hier aus gemessen 11 mm daneben."""
+    x, y = spot(real, 0.26, -0.05)
+    cam = np.vstack([SIDEWAYS, [0.0, 0.0, 0.0, 1.0]])
+    depth = tiefe.render(tiefe.averaged(real.camera, 3), cam, real.fixed + real.objects([(kind, 'ziel', x, y, yaw)]),
+                         rng=np.random.default_rng(1), gripper=real.gripper_depth())
+    pts = real.camera.points(real.trim(depth, cam)) @ cam[:3, :3].T + cam[:3, 3]
+    fingers = real.gripper_filter(cam @ np.linalg.inv(real.arm.camera_nominal))
+    r = messen.measure(pts, (x, y), kind, real.cfg, fingers, real.scene.table_top_z, hint_error=0.005, sure=True)
+    assert not r.ok and r.reason == 'kein Tisch daneben zu sehen'
+    assert r.table_z == pytest.approx(real.scene.table_top_z, abs=0.003), 'die Fläche selbst sieht er weiter weg sehr wohl'
 
 
 def test_one_bad_image_does_not_move_the_result():

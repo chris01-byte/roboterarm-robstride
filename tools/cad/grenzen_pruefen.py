@@ -15,15 +15,24 @@ Je Gelenk:
   3. Das Gelenk in STEP-Schritten über den Vertragsbereich hinaus drehen und den kleinsten Abstand der
      übrigen Punkte messen, dazu die Teile, die sich am nächsten kommen.
 
+Danach dasselbe gegen das übernächste Glied, etwa Oberarm gegen Basis bei J2. Dieses Paar prüft zwar die
+Bahnplanung, aber nur bis zur Grenze. Der Treiber lässt noch ein paar Grad dahinter zu, und auch dort darf
+nichts berühren. Das Gelenk dazwischen läuft dabei in SCHRITTE Stellungen über seinen ganzen Bereich. Hier gibt
+es keine gemeinsame Lagerung, deshalb zählt jeder Punkt.
+
 Der gemessene Abstand zweier Punktwolken liegt bis etwa SPACING / 2 über dem wahren Abstand der Flächen.
 Unter BERUEHRT gilt deshalb als Berührung. Über NAH misst das Verfahren nichts Genaueres: Was im
 Vertragsbereich näher war, zählt als Lagerung, also liegt der kleinste gemeldete Abstand dort bei etwa NAH.
+
+Neben <out.json> mit allen Verläufen schreibt es grenzen_cad.json, nur die Berührwinkel. Die liegt im Paket
+roboterarm_description, und test_model.py hält die Grenzen davor.
 
 usage: python -I grenzen_pruefen.py <measure_dir> [<out.json>] [j4,j6]   (measure_dir von measure_step.py)
 """
 import json
 import math
 import sys
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +48,8 @@ REFERENZEN = 15     # Referenzstellungen im Vertragsbereich
 BERUEHRT = 1.0      # mm: darunter berühren sich die Glieder
 STEP = 0.5          # Grad
 WEITER = 60.0       # Grad: so weit über den Vertragsbereich hinaus wird gedreht
+SCHRITTE = 9        # Stellungen des Gelenks dazwischen bei der Prüfung gegen das übernächste Glied
+DAHINTER = 12.0     # Grad: so weit über den Vertragsbereich hinaus wird gegen das übernächste Glied gedreht
 
 
 def sample(triangles, spacing, rng):
@@ -144,9 +155,56 @@ def check_joint(j, parent, child, xyz, axis, src, to_link, rng, index):
     )
 
 
+def check_far(j, between, far, child, joints, src, to_link, rng, index):
+    """Ab welchem Winkel berührt das Kindglied von j das übernächste Glied far, mit dem Gelenk between dazwischen?"""
+    F, f_part, f_names = link_cloud(src, index - 1, far, to_link, rng)
+    C, c_part, c_names = link_cloud(src, index + 1, child, to_link, rng)
+    tree = cKDTree(F)
+    lo, hi = float(j['lower']), float(j['upper'])
+    out = {}
+    for seite, grenze, richtung in (('unten', lo, -1), ('oben', hi, +1)):
+        winkel = grenze + richtung * np.arange(-4.0, DAHINTER + 1e-9, STEP)
+        verlauf, erste = [], None
+        for q in winkel:
+            bester = (np.inf, None, None)
+            for zwischen in np.linspace(between['lower'], between['upper'], SCHRITTE):
+                punkte = placed(placed(C, *joints[j['name']], q), *joints[between['name']], zwischen)
+                d, i = tree.query(punkte, distance_upper_bound=60.0)
+                k = int(np.argmin(d))
+                if d[k] < bester[0]:
+                    bester = (float(d[k]), [short(c_names[c_part[k]]), short(f_names[f_part[i[k]]])], float(zwischen))
+            verlauf.append([float(q), None if bester[1] is None else round(bester[0], 2)])
+            if erste is None and bester[0] < BERUEHRT:
+                erste = dict(winkel=float(q), teile=bester[1], **{between['name']: round(bester[2], 1)})
+        out['beruehrt_' + seite], out['verlauf_' + seite] = erste, verlauf
+    return dict(glied=far, dazwischen=between['name'], gedreht=[lo - DAHINTER, hi + DAHINTER], **out)
+
+
 def placed(points, xyz, axis, q):
     """Punkte des Kindglieds im Rahmen des Elternglieds, Gelenk auf q Grad."""
     return xyz + points @ bm.rot(axis, math.radians(q)).T
+
+
+def kurz(results, quelle):
+    """Nur die Berührwinkel, für config/grenzen_cad.json."""
+    def seite(r, name, schluessel):
+        b = r['beruehrt_' + name]
+        return None if b is None else b[schluessel]
+
+    def angaben(r):
+        return {'beruehrt_unten': seite(r, 'unten', 'winkel'), 'beruehrt_oben': seite(r, 'oben', 'winkel'),
+                'teile_unten': seite(r, 'unten', 'teile'), 'teile_oben': seite(r, 'oben', 'teile'), 'gedreht': r['gedreht']}
+    gelenke = []
+    for r in results:
+        g = {'gelenk': r['joint'], **angaben(r)}
+        if 'uebernaechstes' in r:
+            f = r['uebernaechstes']
+            g['uebernaechstes'] = {'glied': f['glied'], 'dazwischen': f['dazwischen'], **angaben(f)}
+        gelenke.append(g)
+    return {'quelle': f'tools/cad/grenzen_pruefen.py an hardware/cad/{quelle}, {date.today():%d.%m.%Y}',
+            'bedeutung': 'Winkel in Grad, bei dem das Glied eines Gelenks sein Nachbarglied erstmals berührt, unter uebernaechstes '
+                         'das Glied davor, mit dem Gelenk dazwischen in jeder Stellung; null: bis zum Ende von gedreht keine Berührung',
+            'gelenke': gelenke}
 
 
 def main():
@@ -161,12 +219,12 @@ def main():
 
     rng = np.random.default_rng(0)
     results = []
+    joints = {j['name']: (r_cad[parent].T @ (origin_cad[child] - origin_cad[parent]), r_cad[parent].T @ axis_cad[j['name']])
+              for j, parent, child in zip(bm.JOINTS, bm.LINKS[:-1], bm.LINKS[1:])}
     for k, (j, parent, child) in enumerate(zip(bm.JOINTS, bm.LINKS[:-1], bm.LINKS[1:])):
         if only and j['name'] not in only:
             continue
-        xyz = r_cad[parent].T @ (origin_cad[child] - origin_cad[parent])
-        axis = r_cad[parent].T @ axis_cad[j['name']]
-        r = check_joint(j, parent, child, xyz, axis, src, to_link, rng, k)
+        r = check_joint(j, parent, child, *joints[j['name']], src, to_link, rng, k)
         results.append(r)
         bu, bo = r['beruehrt_unten'], r['beruehrt_oben']
         print(f"{r['joint']}: Vertrag {r['vertrag'][0]:+.0f} bis {r['vertrag'][1]:+.0f} Grad | "
@@ -175,8 +233,17 @@ def main():
               f"{r['engster_im_vertrag']['abstand_mm']:.1f} mm bei {r['engster_im_vertrag']['winkel']:+.1f} Grad", flush=True)
         print(f"    berührt unten: {'nicht bis ' + format(r['gedreht'][0], '+.0f') if bu is None else format(bu['winkel'], '+.1f') + ' Grad ' + ' gegen '.join(bu['teile'])}")
         print(f"    berührt oben:  {'nicht bis ' + format(r['gedreht'][1], '+.0f') if bo is None else format(bo['winkel'], '+.1f') + ' Grad ' + ' gegen '.join(bo['teile'])}")
+        if k:
+            f = r['uebernaechstes'] = check_far(j, bm.JOINTS[k - 1], bm.LINKS[k - 1], child, joints, src, to_link, rng, k)
+            for seite, ende in (('unten', f['gedreht'][0]), ('oben', f['gedreht'][1])):
+                b = f['beruehrt_' + seite]
+                print(f"    gegen {f['glied']} {seite}: " + (f'nicht bis {ende:+.0f}' if b is None else
+                      f"{b['winkel']:+.1f} Grad {' gegen '.join(b['teile'])}, {f['dazwischen']} auf {b[f['dazwischen']]:+.0f}"), flush=True)
     if out:
         Path(out).write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding='utf-8')
+        if not only:
+            Path(out).with_name('grenzen_cad.json').write_text(
+                json.dumps(kurz(results, ref['source']), indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

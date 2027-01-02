@@ -1,6 +1,6 @@
 {
- "quelle": "tools/cad/grenzen_pruefen.py an hardware/cad/arm_v1.0.step, 21.12.2026",
- "bedeutung": "Winkel in Grad, bei dem sich die beiden Glieder eines Gelenks erstmals berühren; null: bis zum Ende von gedreht keine Berührung",
+ "quelle": "tools/cad/grenzen_pruefen.py an hardware/cad/arm_2027-01-01.step, 01.01.2027",
+ "bedeutung": "Winkel in Grad, bei dem das Glied eines Gelenks sein Nachbarglied erstmals berührt, unter uebernaechstes das Glied davor, mit dem Gelenk dazwischen in jeder Stellung; null: bis zum Ende von gedreht keine Berührung",
  "gelenke": [
   {
    "gelenk": "j1",
@@ -16,16 +16,31 @@
   {
    "gelenk": "j2",
    "beruehrt_unten": null,
-   "beruehrt_oben": 116.0,
+   "beruehrt_oben": 118.0,
    "teile_unten": null,
    "teile_oben": [
-    "J1_ROBSTRIDE02_Bestand:1",
-    "J2 Motorhalter-Arm drehen:1"
+    "RobStride02_Koerper:1",
+    "J2_Motorhalter:1"
    ],
    "gedreht": [
     -60.0,
     165.0
-   ]
+   ],
+   "uebernaechstes": {
+    "glied": "base_link",
+    "dazwischen": "j1",
+    "beruehrt_unten": null,
+    "beruehrt_oben": 110.5,
+    "teile_unten": null,
+    "teile_oben": [
+     "J3_Motorhalter:1",
+     "J1_Motorhalter_Basis:1"
+    ],
+    "gedreht": [
+     -12.0,
+     117.0
+    ]
+   }
   },
   {
    "gelenk": "j3",
@@ -36,24 +51,48 @@
    "gedreht": [
     -90.0,
     210.0
-   ]
+   ],
+   "uebernaechstes": {
+    "glied": "link1",
+    "dazwischen": "j2",
+    "beruehrt_unten": null,
+    "beruehrt_oben": null,
+    "teile_unten": null,
+    "teile_oben": null,
+    "gedreht": [
+     -42.0,
+     162.0
+    ]
+   }
   },
   {
    "gelenk": "j4",
-   "beruehrt_unten": -122.0,
-   "beruehrt_oben": 123.0,
+   "beruehrt_unten": -122.5,
+   "beruehrt_oben": 122.5,
    "teile_unten": [
-    "J5 Motorhalter Ellenbogen schwenken:1",
-    "Komponente185:1"
+    "J5_Motorhalter:1",
+    "J4_Motorhalter:1"
    ],
    "teile_oben": [
-    "J5 Motorhalter Ellenbogen schwenken:1",
-    "Komponente185:1"
+    "J5_Motorhalter:1",
+    "J4_Motorhalter:1"
    ],
    "gedreht": [
     -178.0,
     178.0
-   ]
+   ],
+   "uebernaechstes": {
+    "glied": "link2",
+    "dazwischen": "j3",
+    "beruehrt_unten": null,
+    "beruehrt_oben": null,
+    "teile_unten": null,
+    "teile_oben": null,
+    "gedreht": [
+     -130.0,
+     130.0
+    ]
+   }
   },
   {
    "gelenk": "j5",
@@ -64,24 +103,51 @@
    "gedreht": [
     -70.0,
     260.0
-   ]
+   ],
+   "uebernaechstes": {
+    "glied": "link3",
+    "dazwischen": "j4",
+    "beruehrt_unten": null,
+    "beruehrt_oben": null,
+    "teile_unten": null,
+    "teile_oben": null,
+    "gedreht": [
+     -22.0,
+     212.0
+    ]
+   }
   },
   {
    "gelenk": "j6",
-   "beruehrt_unten": -124.0,
+   "beruehrt_unten": -125.0,
    "beruehrt_oben": 123.5,
    "teile_unten": [
     "HomeMy_Arm_rechts_Komponente155:1",
-    "J6 Motorhalter Handgelenk drehen:1"
+    "J6_Motorhalter:1"
    ],
    "teile_oben": [
     "HomeMy_Arm_rechts_Komponente155:1",
-    "J6 Motorhalter Handgelenk drehen:1"
+    "J6_Motorhalter:1"
    ],
    "gedreht": [
     -179.0,
     160.0
-   ]
+   ],
+   "uebernaechstes": {
+    "glied": "link4",
+    "dazwischen": "j5",
+    "beruehrt_unten": -130.5,
+    "beruehrt_oben": null,
+    "teile_unten": [
+     "Komponente67:1",
+     "RobStride00_J5:2"
+    ],
+    "teile_oben": null,
+    "gedreht": [
+     -131.0,
+     112.0
+    ]
+   }
   }
  ]
 }

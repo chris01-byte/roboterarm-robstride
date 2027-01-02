@@ -16,7 +16,7 @@ for package in ('roboterarm_planning', 'roboterarm_nachmessen', 'roboterarm_kali
 
 from roboterarm_planning import aufrecht, erreichbar, flaeche, griff, griffablauf, karte, szene  # noqa: E402
 from roboterarm_planning.koerper_pruefen import JOINTS  # noqa: E402
-from roboterarm_planning.pruefung import check_path, clearances, held_surface  # noqa: E402
+from roboterarm_planning.pruefung import check_path, clearances, held_surface, too_near  # noqa: E402
 
 DOSE = szene.Cylinder('ziel', (0.0, 0.0, 0.0), 0.0325, 0.115)
 UNTEN = 0.06
@@ -68,8 +68,14 @@ def pruefen(world, scene, weg, neigung, start, ziel, luft=0.010):
     assert np.all(weg >= world.arm.lower - 1e-6) and np.all(weg <= world.arm.upper + 1e-6)
     traegt = [('arm_grasp_point', 'dose', gehalten(neigung))]
     fuss = {('arm_base_link', b.name) for b in scene.obstacles}
-    hit = check_path(world.geometry, scene, JOINTS, weg, skip=fuss, margin=luft, attached=traegt)
+    hit = check_path(world.geometry, scene, JOINTS, weg, skip=fuss, attached=traegt)
     assert hit is None, hit[1:3]
+    # Luft ist der wirkliche Abstand, wie beim Fahren (ablauf.Looker.near). check_path(margin=…) nimmt einen in jede Richtung
+    # größeren Quader, schräg über Eck verlangt das bis zum 1,7-Fachen. Daran scheiterten 2 von 60 Wegen, die 12 mm Luft hatten.
+    for q in (weg[0], weg[-1]):
+        assert not clearances(world.geometry, scene, JOINTS, q, luft, skip=fuss, attached=traegt)
+    eng = too_near(world.geometry, scene, JOINTS, weg, luft, skip=fuss, attached=traegt, step_deg=1.0)
+    assert eng is None, eng
 
 
 @pytest.mark.parametrize('neigung', (0.0, 0.35, 0.7))

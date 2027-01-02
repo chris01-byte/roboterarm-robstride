@@ -34,7 +34,7 @@ LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 # limits in degrees; effort in Nm and velocity in rad/s are provisional, see README of the package
 JOINTS = [
     dict(name='j1', sign=+1, lower=-120, upper=10, effort=6.0, velocity=0.5),
-    dict(name='j2', sign=-1, lower=0, upper=105, effort=30.0, velocity=0.5),
+    dict(name='j2', sign=-1, lower=0, upper=102, effort=30.0, velocity=0.5),
     dict(name='j3', sign=+1, lower=-30, upper=150, effort=6.0, velocity=0.5),
     dict(name='j4', sign=-1, lower=-118, upper=118, effort=6.0, velocity=0.5),     # A3: berührt bei -122/+123
     dict(name='j5', sign=-1, lower=-10, upper=200, effort=3.6, velocity=0.5),
@@ -50,21 +50,22 @@ VISUAL_TRIANGLES = {'base_link': 9000, 'link1': 12000, 'link2': 10000, 'link3': 
 
 # collision bodies: (kind, name patterns of the parts they must contain, joint whose axis a cylinder follows)
 COLLISION = {
-    'base_link': [('cylinder', [r'^Robstride02  J4:1', r'Komponente186', r'50x65x7'], 'j1'),
-                  ('box', [r'^J1 Motorhalter'], None)],
-    'link1': [('cylinder', [r'^Robstride02 für J2'], 'j2'),
-              ('box', [r'^J2 Motorhalter'], None),
-              ('cylinder', [r'Komponente187'], 'j1')],
-    'link2': [('cylinder', [r'^Robstride02  J4:3', r'Komponente188', r'Komponente191', r'35x52x4'], 'j3'),
-              ('box', [r'^J3 Motorhalter'], None)],
-    'link3': [('cylinder', [r'Komponente189'], 'j3'),
-              ('box', [r'Komponente183', r'Komponente184'], None),
-              ('box', [r'Komponente185'], None),
-              ('cylinder', [r'^Robstride02  J4:4'], 'j4')],
-    'link4': [('box', [r'^J5 Motorhalter'], None),
-              ('cylinder', [r'^Robstride00 J5'], 'j5')],
-    'link5': [('box', [r'^J6 Motorhalter'], None),
-              ('cylinder', [r'^Robstride00 J6'], 'j6')],
+    'base_link': [('cylinder', [r'RobStride02', r'J1_Lagerdeckel', r'J1_Radiallager'], 'j1'),
+                  ('box', [r'J1_Motorhalter_Basis'], None)],
+    'link1': [('cylinder', [r'RobStride02', r'J2_Getriebegehaeuse', r'J2_Sonnenrad', r'J2_Kugellager', r'J2_Axiallager'], 'j2'),
+              ('box', [r'J2_Motorhalter'], None),
+              ('cylinder', [r'J1_Abtriebsnabe'], 'j1')],
+    'link2': [('cylinder', [r'RobStride02', r'J3_Lagergehaeuse', r'J3_Lagerdeckel', r'J3_Axiallager'], 'j3'),
+              ('box', [r'J3_Motorhalter'], None),
+              ('cylinder', [r'J2_Planet'], 'j2')],            # Träger und Räder des Getriebes drehen mit dem Oberarm
+    'link3': [('cylinder', [r'J3_Abtriebsnabe'], 'j3'),
+              ('box', [r'Oberarmrohr'], None),
+              ('box', [r'J4_Motorhalter'], None),
+              ('cylinder', [r'RobStride02'], 'j4')],
+    'link4': [('box', [r'J5_Motorhalter'], None),
+              ('cylinder', [r'RobStride00'], 'j5')],
+    'link5': [('box', [r'J6_Motorhalter'], None),
+              ('cylinder', [r'RobStride00'], 'j6')],
     'link6': [('box', [r'Komponente155', r'Komponente67', r'Gehaeuse_Aussenkoerper'], None),
               ('box', [r'Grundkoerper', r'Mutter', r'Komponente69'], None),
               ('fingers', [r'Finger_', r'Greifpad', r'Lenker_', r'Koppel_'], None),

@@ -87,7 +87,7 @@ def test_motor_config_matches_the_contract():
     """config/motoren.yaml nennt die sechs Gelenke mit den Grenzen aus contracts/gelenke.md."""
     cfg = joints.load()
     assert [j.name for j in cfg.joints] == [f'arm_j{i}' for i in range(1, 7)]
-    limits = {'arm_j1': (-120, 10), 'arm_j2': (0, 105), 'arm_j3': (-30, 150),
+    limits = {'arm_j1': (-120, 10), 'arm_j2': (0, 102), 'arm_j3': (-30, 150),
               'arm_j4': (-118, 118), 'arm_j5': (-10, 200), 'arm_j6': (-119, 100)}
     for j in cfg.joints:
         assert (math.degrees(j.lower), math.degrees(j.upper)) == pytest.approx(limits[j.name])

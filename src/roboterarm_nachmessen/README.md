@@ -9,7 +9,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | Pfad | Inhalt |
 | --- | --- |
 | `config/nachmessen.yaml` | Tiefenbild, Messung, Form der Testgegenstände |
-| `config/blicke.txt` | Vorrat an 12900 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
+| `config/blicke.txt` | Vorrat an 12600 Haltungen zum Umsehen, geschrieben von [`tools/nachmessen/blicke.py`](../../tools/nachmessen/blicke.py) |
 | `roboterarm_nachmessen/messen.py` | Die Messung: Tischebene, Gegenstand abgrenzen, ihn nach seiner Oberseite und den Seiten vermessen, die zur Kamera zeigen |
 | `roboterarm_nachmessen/tiefe.py` | Zeichnet künstliche Tiefenbilder: Strahlen gegen Quader, Zylinder, Becher und die eigenen Finger, auf Wunsch so verschmiert und verrauscht wie die der wirklichen Kamera. `trim` schneidet die verschmierten Ränder weg, auch aus wirklichen Bildern |
 | `roboterarm_nachmessen/kuenstlich.py` | Künstliche Welt: Arm, Szene, Gegenstände, Blick der Kamera, Rauschen |
@@ -19,8 +19,8 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 | `roboterarm_nachmessen/blick.py` | Sucht eine Armstellung, aus der die Kamera auf die Stelle blickt, frei und erreichbar. Nur noch für `ablauf_nachmessen.py` und die Prüfung des Körpermodells |
 | `roboterarm_nachmessen/ablauf.py` | Mit ROS: `Looker.umsehen` fährt die Blicke, holt die Bilder und plant den Griff, `Looker.platz_suchen` tut dasselbe zum Abstellen, `Looker.zurueck` bringt die leere Hand wieder nach Hause, `Looker.drive` fährt mit Abstand und sagt an, wo der Arm frei ist, `Looker.stand` mittelt Winkel und Momente des ruhenden Arms, für das Wiegen |
 | `roboterarm_nachmessen/tiefe_node.py` | Tiefenkamera-Attrappe für die Simulation, Knoten `gemini_tiefe_attrappe` |
-| `test/test_nachmessen.py` | 96 Prüfungen, ohne ROS und ohne Hardware |
-| `test/test_karte.py`, `test/test_umsehen.py` | 107 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
+| `test/test_nachmessen.py` | 99 Prüfungen, ohne ROS und ohne Hardware |
+| `test/test_karte.py`, `test/test_umsehen.py` | 109 Prüfungen der Karte und des Umsehens, ohne ROS: Was gilt als frei, und wann bleibt der Arm stehen? |
 | `test/test_platz.py` | 23 Prüfungen der Suche nach einem Platz zum Abstellen, an künstlichen Bildern, ohne ROS |
 | `test/test_bildzeit.py` | Ein spät angekommenes Bild aus der Fahrt zählt nicht, hier und in der Kalibrierung. Braucht ROS |
 | `test/test_abstand.py` | Geplant wird mit dickerem Tisch und Gegenstand, ohne passende Bahn bleibt der Arm stehen. Braucht ROS |
@@ -31,7 +31,7 @@ Stand: in der Simulation geprüft, mit künstlichen Tiefenbildern. Mit der echte
 2. Punkte auf den eigenen Fingern weglassen. Sie liegen in der unteren Bildhälfte, 5 bis 12 cm vor der Kamera.
 3. Die Tischebene suchen. Auf 1 cm genau hat sie der Roboter schon gemessen, dort zählt die waagrechte Schicht mit den meisten Punkten. Zwischen anderen Dingen ist oft nur ein kleiner Rest des Tisches zu sehen. Ist er schmaler als 17 cm, gilt er als waagrecht: Frei angepasst kippte die Ebene dort zum Brett daneben. In 634 Blicken auf 50 vollgestellte Flächen lag die Höhe am Gegenstand höchstens 1,2 mm daneben, vorher bis 13 mm (26.12.2026).
 4. Punkte über dem Tisch in 8 cm um die gemeldete Stelle, mit 6 cm Rand, auf einem 4-mm-Raster in Gruppen teilen. Über dem Tisch heißt: höher als 6 mm und als das 3,5-Fache des Rauschens. Aus 0,7 m sah der Arm auf der leeren Platte sonst Dinge, 1 cm hoch, und sagte in 18 von 24 Fällen `zugestellt` statt `nicht_gefunden` (02.01.2027). Ist die Stelle genauer bekannt, zählt nur, was bis 5 cm neben dieser Genauigkeit beginnt: In einem Schrankfach hielt der Arm sonst eine Tasse daneben für den verdeckten Becher (27.12.2026).
-5. Die Gruppe nehmen, die der gemeldeten Stelle am nächsten kommt. Liegt eine zweite, etwa gleich große Gruppe kaum weiter weg, gibt es keine Messung, sondern „Zweifel“.
+5. Die Gruppe nehmen, die der gemeldeten Stelle am nächsten kommt. Liegt eine zweite, etwa gleich große Gruppe kaum weiter weg, gibt es keine Messung, sondern „Zweifel“. Ist bei einer Dose oder Schachtel der Tisch im Umkreis von 14 cm verdeckt, misst der Blick nichts: Dann schaut der Arm an ihr vorbei, und meist steht ein Finger davor. Gemessen hätte er eine Schachtel von dort 11 mm daneben (02.01.2027).
 6. Die Oberseite vermessen. Sie ist von oben ganz zu sehen, die Seiten nur von einer Seite. Damit nahe Teile nicht mehr zählen als ferne, kommt sie erst auf ein gleichmäßiges 2-mm-Raster. **Vorn ist ein Gegenstand aber dort, wo die Kamera ihn sieht, hinten nicht:** Da verwischt sie die Kante, und `trim` schneidet sie ab. Becher und Schachteln standen für den Arm deshalb bis 6 mm zu nah an der Kamera (02.01.2027). Darum zählen die Seiten, die zu ihr zeigen, jetzt mit:
    - Dose: Mitte und Fläche des Deckels, dazu die Rundung ihrer Seite.
    - Becher: Kreis durch den Rand. Wo er steht, sagt seine vordere Wand, wenn genug von ihr zu sehen ist.

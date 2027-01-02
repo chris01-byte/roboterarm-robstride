@@ -1,17 +1,17 @@
 {
  "unit": "mm",
  "frame": "STEP file",
- "source": "arm_v1.0.step",
+ "source": "arm_2027-01-01.step",
  "joints": {
   "j1": {
    "point": [
     0.0,
-    0.0,
+    0.14,
     0.0
    ],
    "direction": [
     -0.0,
-    0.0,
+    -0.0,
     1.0
    ],
    "cyl_area": 10150.5,
@@ -19,51 +19,51 @@
    "motor_bbox": [
     [
      -39.24,
-     -39.18,
-     11.0
+     -39.04,
+     18.0
     ],
     [
      39.21,
-     39.25,
-     56.4
+     39.39,
+     63.4
     ]
    ]
   },
   "j2": {
    "point": [
-    -0.0,
-    -0.34,
-    -51.13
+    0.0,
+    -0.2,
+    -49.13
    ],
    "direction": [
     1.0,
     -0.0,
-    -0.0
+    0.0
    ],
-   "cyl_area": 35093.9,
+   "cyl_area": 10150.5,
    "cyl_radius": 39.25,
    "motor_bbox": [
     [
-     -43.59,
-     -39.59,
-     -90.42
+     -13.59,
+     -39.38,
+     -88.35
     ],
     [
      31.81,
-     38.9,
-     -11.88
+     39.05,
+     -9.9
     ]
    ]
   },
   "j3": {
    "point": [
     -0.01,
-    -0.0,
+    0.14,
     0.0
    ],
    "direction": [
     -0.0,
-    0.0,
+    -0.0,
     1.0
    ],
    "cyl_area": 10150.5,
@@ -71,12 +71,12 @@
    "motor_bbox": [
     [
      -39.25,
-     -39.18,
+     -39.04,
      -147.17
     ],
     [
      39.2,
-     39.25,
+     39.39,
      -101.77
     ]
    ]
@@ -84,7 +84,7 @@
   "j4": {
    "point": [
     0.0,
-    0.0,
+    0.14,
     -340.0
    ],
    "direction": [
@@ -97,12 +97,12 @@
    "motor_bbox": [
     [
      -16.9,
-     -39.18,
+     -39.04,
      -379.21
     ],
     [
      28.5,
-     39.25,
+     39.39,
      -300.76
     ]
    ]
@@ -173,16 +173,16 @@
    0.006,
    -689.034
   ],
-  "tip_z": -708.054,
+  "tip_z": -708.034,
   "bbox": [
    [
     -47.85,
     -18.28,
-    -708.05
+    -708.03
    ],
    [
-    48.95,
-    73.83,
+    49.24,
+    74.03,
     -483.52
    ]
   ]
@@ -194,25 +194,25 @@
    -0.97815
   ],
   "glass_center": [
-   -0.018,
-   48.897,
-   -595.597
+   -0.02,
+   49.095,
+   -595.235
   ],
   "housing_center": [
-   0.037,
-   51.671,
-   -583.525
+   0.036,
+   51.869,
+   -583.162
   ],
   "bbox": [
    [
     -21.02,
-    28.86,
-    -599.65
+    29.06,
+    -599.29
    ],
    [
     20.98,
-    73.83,
-    -569.23
+    74.03,
+    -568.87
    ]
   ]
  },
@@ -220,71 +220,71 @@
   "bbox": [
    [
     -42.15,
-    -42.25,
-    8.0
+    -42.11,
+    12.0
    ],
    [
-    80.94,
-    42.25,
-    15.0
+    73.94,
+    42.39,
+    22.0
    ]
   ]
  },
  "links": {
   "base": {
    "solids": 37,
-   "volume_cm3": 215.6,
+   "volume_cm3": 231.2,
    "bbox": [
     [
      -42.15,
-     -42.25,
-     6.0
+     -42.11,
+     8.5
     ],
     [
-     80.94,
-     42.25,
-     56.4
+     73.94,
+     42.39,
+     63.4
     ]
    ],
-   "triangles": 39180
+   "triangles": 39344
   },
   "link1": {
-   "solids": 87,
-   "volume_cm3": 354.2,
+   "solids": 72,
+   "volume_cm3": 324.6,
    "bbox": [
     [
-     -43.59,
-     -42.78,
-     -93.63
+     -41.59,
+     -42.65,
+     -91.63
     ],
     [
      31.81,
-     42.1,
-     14.5
+     42.25,
+     21.5
     ]
    ],
-   "triangles": 62880
+   "triangles": 52128
   },
   "link2": {
-   "solids": 46,
-   "volume_cm3": 270.1,
+   "solids": 55,
+   "volume_cm3": 331.7,
    "bbox": [
     [
-     -49.59,
-     -42.49,
+     -51.59,
+     -42.36,
      -163.17
     ],
     [
      42.49,
-     42.47,
-     -31.33
+     42.05,
+     -15.81
     ]
    ],
-   "triangles": 26400
+   "triangles": 36367
   },
   "link3": {
    "solids": 5,
-   "volume_cm3": 307.6,
+   "volume_cm3": 307.7,
    "bbox": [
     [
      -29.02,
@@ -297,7 +297,7 @@
      -144.17
     ]
    ],
-   "triangles": 52119
+   "triangles": 33680
   },
   "link4": {
    "solids": 2,
@@ -334,81 +334,24 @@
    "triangles": 22064
   },
   "gripper": {
-   "solids": 24,
-   "volume_cm3": 213.3,
+   "solids": 37,
+   "volume_cm3": 214.7,
    "bbox": [
     [
      -47.85,
      -18.28,
-     -708.05
+     -708.03
     ],
     [
-     48.95,
-     73.83,
+     49.24,
+     74.03,
      -483.52
     ]
    ],
-   "triangles": 103359
+   "triangles": 114731
   }
  },
- "left_out": [
-  [
-   "Abtriebsscheibe_vorne:1 / Abtriebsscheibe_vorne_part:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Greifer85_Baugruppe_halb_offen:1 / 8x19x6:1",
-   "stray"
-  ],
-  [
-   "Komponente177:1",
-   "known copy"
-  ],
-  [
-   "J2 Motorhalter-Arm drehen:2",
-   "duplicate of J2 Motorhalter-Arm drehen:1"
-  ]
- ],
+ "left_out": [],
  "model": {
   "file_to_arm": [
    [

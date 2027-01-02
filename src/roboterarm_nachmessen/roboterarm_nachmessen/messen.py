@@ -35,6 +35,9 @@ SMALL_REST = 0.17               # m: Of a table seen less wide than that, the ti
 # nothing stood the arm looked ten times and then said the spot was blocked, in 18 of 24 tries (2027-01-02).
 ABOVE = 3.5
 LEVEL = math.cos(math.radians(4.0))     # tables stand level, and the calibrated camera adds less than a degree
+# So many points of the table around the object tell how noisy the image is there. Without them the arm looked past it: A finger hid the
+# table and part of the object, and a box measured from there was 11 mm off (2027-01-02).
+BESIDE_IT = 30
 # m: The side of a round object is looked at in slices of this height. Each needs so many points, and they have to lie at one distance from
 # the axis to so much. By so much it has to be thicker than the top to count.
 SLICE, SIDE_POINTS, SAME, THICKER = 0.010, 40, 0.003, 0.004
@@ -188,8 +191,8 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
     dist = np.linalg.norm(points[:, :2] - hint, axis=1)
     table = np.abs(height) < 0.015
     around = table & (dist < reach)
-    # Noise of the table around it. In some looks only what is further away of it is to be seen, above all at the far end of a table.
-    noise = 1.48 * float(np.median(np.abs(height[around if around.sum() >= 30 else table])))
+    # Noise of the table around it. If none of it is to be seen there, that of the rest decides what stands on it, see BESIDE_IT.
+    noise = 1.48 * float(np.median(np.abs(height[around if around.sum() >= BESIDE_IT else table])))
     near = (height > max(m['ueber_tisch'], ABOVE * noise)) & (height < 0.35) & (dist < reach)
     pts, h, d = points[near], height[near], dist[near]
     if len(pts) < m['min_punkte']:
@@ -231,6 +234,8 @@ def measure(points, hint, kind, cfg, gripper_filter=None, z_guess=None, hint_err
         return Measurement(False, 'Oberseite nicht zu sehen', table_z=table_at(hint))
     top = float(np.median(oh[in_band]))                               # the face itself, not its noise
     if kind != 'becher':                                              # a rim is too thin to pile up
+        if around.sum() < BESIDE_IT:
+            return Measurement(False, 'kein Tisch daneben zu sehen', table_z=table_at(hint))
         wide = max(m['deckel_band'], 2.5 * noise)
         face = _face(oh, noise, m['deckel_band'])
         if np.sum(np.abs(oh - face) < wide) >= 30:

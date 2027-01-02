@@ -9,7 +9,7 @@ import yaml
 PKG = Path(__file__).resolve().parents[1]
 JOINTS = [f'arm_j{i}' for i in range(1, 7)]
 LINKS = ['arm_base_link'] + [f'arm_link{i}' for i in range(1, 7)]
-LIMITS_DEG = {'arm_j1': (-120, 10), 'arm_j2': (0, 105), 'arm_j3': (-30, 150),
+LIMITS_DEG = {'arm_j1': (-120, 10), 'arm_j2': (0, 102), 'arm_j3': (-30, 150),
               'arm_j4': (-118, 118), 'arm_j5': (-10, 200), 'arm_j6': (-119, 100)}
 
 

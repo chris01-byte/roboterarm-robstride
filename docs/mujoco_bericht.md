@@ -1,6 +1,6 @@
 # MuJoCo: Bericht
 
-Bericht zum Auftrag in [`mujoco_konzept.md`](mujoco_konzept.md). Nach jeder Stufe kommt ein Abschnitt dazu, danach die Griffserie C6 aus dem Masterplan und die Werte des Besitzers vom 01.01.2027: Massen aus dem CAD und Silikonbacken.
+Bericht zum Auftrag in [`mujoco_konzept.md`](mujoco_konzept.md). Nach jeder Stufe kommt ein Abschnitt dazu, danach die Griffserie C6 aus dem Masterplan und die Werte des Besitzers vom 01.01.2027: Massen aus dem CAD und Silikonbacken. Zuletzt das Armmodell aus diesem CAD.
 
 ## M0: Einrichten und Rauchtest
 
@@ -678,7 +678,7 @@ Darf `mujoco/c6-griffserie` nach `main`, als Vorspulen ohne Zusammenführungscom
 
 ## Massen aus dem CAD und Silikonbacken
 
-Stand: 01.01.2027, Zweig `mujoco/cad-massen-silikon` von `main` mit Commit a187039. Der Besitzer hat sein CAD-Modell des Arms übergeben (`HomeMy_Arm_rechts`, Fusion, 01.01.2027, mit Massen, Schwerpunkten und Trägheiten) und die Backen beschrieben: aus vollem Silikon gegossen, Shore-Härte 32. Gerechnet ist das als Shore A, die übliche Skala für Gießsilikon. Für die Reibung sollten Näherungswerte gesucht werden.
+Stand: 01.01.2027, Zweig `mujoco/cad-massen-silikon` von `main` mit Commit a187039. Der Besitzer hat sein CAD-Modell des Arms übergeben (`HomeMy_Arm_rechts`, Fusion, 01.01.2027, mit Massen, Schwerpunkten und Trägheiten) und die Backen beschrieben: aus vollem Silikon gegossen, Shore A 32 (die Skala hat er am 02.01.2027 bestätigt). Für die Reibung sollten Näherungswerte gesucht werden.
 
 ### Kurz
 
@@ -738,7 +738,7 @@ Im CAD hat die Backe Stege von 2,5 mm Breite mit 0,6 mm tiefen Rillen dazwischen
 | Gegenstand bei 20 N | liegt auf | Druck | Reibwert |
 | --- | --- | --- | --- |
 | Dose oder Becher, 65 mm, glatt | 69 mm² | 290 kPa | 0,11, weit außerhalb der Messwerte |
-| dieselbe Dose, Backe ohne Rillen | 139 mm² | 143 kPa | 0,20 |
+| dieselbe Dose, Backe ohne Rillen und ohne Loch | 139 mm² | 143 kPa | 0,20 |
 | ebene Wand der Pappschachtel | 317 mm² | 63 kPa | 0,57 |
 
 Die Rechnung für die Dose reicht über die Messwerte hinaus und rechnet mit gleitender Reibung. Haften ist meist besser. Deshalb gilt als Näherung der kleinste wirklich gemessene Wert, und die 0,12 rechnet die Studie als ungünstigen Fall mit:
@@ -824,10 +824,87 @@ Dasselbe mit Becher und Schachtel, einmal mit sauberer und einmal mit staubiger 
 | um 0,5 kg | 0,25 | wie hier angenommen |
 | ab 0,8 kg | ab 0,4 | gut, mehr als dreifache Reserve |
 
-**Backen verbessern:** Nach derselben Rechnung halten glatt gegossene Backen an der Dose 8,1 statt 4,6 N, also das 1,75-Fache, glatte mit Shore A 10 sogar 10,4 N. Der Versuch zeigt, ob das stimmt.
+**Backen verbessern:** Nach derselben Rechnung halten beide Backen zusammen die glatte Dose bei 20 N so:
+
+| Backe | hält |
+| --- | --- |
+| wie im CAD, mit Rillen und dem Schraubenloch in der Mitte | 4,5 N, das sind 0,46 kg |
+| glatt gegossen, Loch in der Mitte | 6,8 N, 0,69 kg |
+| glatt gegossen, Loch neben der Auflage | 8,1 N, 0,83 kg |
+| ebenso, Silikon mit Shore A 10 | 10,4 N, 1,06 kg |
+
+- **Das Loch zählt mit.** Es hat 5,9 mm Durchmesser und sitzt genau dort, wo die Dose anliegt. Bis zum 02.01.2027 standen hier 8,1 N für jede glatte Backe, das gilt aber nur ohne das Loch. Mit den Rillen von heute hilft es wenig, die Dose 9 mm daneben zu fassen: 4,9 statt 4,5 N.
+- **Flacher Schraubenkopf:** Die Mulde ist 3,2 mm tief. Der Kopf einer Zylinderschraube M3 ist 3 mm hoch, und die Dose drückt sich rund 0,3 mm ein. Er könnte also anliegen. Ein Linsenkopf mit 1,65 mm hat Luft. Im CAD fehlt die Schraube.
+- **Fester zudrücken hilft kaum:** 28 statt 20 N halten nur 15 % mehr.
+
+Der Versuch zeigt, ob das stimmt.
 
 ### Offene Punkte
 
-- **Das Armmodell zeigt noch das CAD vom 19.12.2026.** Im neuen liegt die J2-Achse 2 mm höher (J2 bis J4 290,9 statt 288,9 mm), der J1-Motor 7 mm höher, und der J2-Halter ist neu. Die Glieder ab J3 sind gleich. So wird der Arm gebaut (Besitzer, 01.01.2027), das Armmodell zieht in einem eigenen Schritt nach (`tools/cad/`).
+- **Das Armmodell zeigt noch das CAD vom 19.12.2026.** Im neuen liegt die J2-Achse 2 mm höher (J2 bis J4 290,9 statt 288,9 mm), der J1-Motor 7 mm höher, und der J2-Halter ist neu. Die Glieder ab J3 sind gleich. So wird der Arm gebaut (Besitzer, 01.01.2027), das Armmodell zieht in einem eigenen Schritt nach (`tools/cad/`). *Erledigt am 02.01.2027, siehe nächster Abschnitt.*
 - **Die Griffserie C6 und das Steckenbleiben nach dem Loslassen:** siehe oben, zu klären an der Karte (D2a).
 - **Momentgrenzen von J2, J5 und J6:** siehe oben, zu entscheiden mit A5.
+
+## Neues Armmodell aus dem CAD vom 01.01.2027
+
+Stand: 02.01.2027, Zweig `mujoco/armmodell-cad-2027`, aufgesetzt auf die Reparatur der Kameramessung (7c11b3c) und `main` mit Commit 1f99c73. Der Besitzer baut den Arm nach seinem CAD vom 01.01.2027 (Entscheidung vom selben Tag). Das Armmodell, die Gelenkgrenzen und alles, was daraus gerechnet ist, ziehen damit nach.
+
+### Kurz
+
+- **Das Armmodell zeigt jetzt den Arm, der gebaut wird.** Seine sechs Achsen stimmen auf 0,004 mm mit dem MuJoCo-Modell des Besitzers überein. J2 liegt 2 mm höher, der J1-Motor 7 mm, ab J3 ist alles gleich.
+- **J2 endet bei 102° statt 105°** (Entscheidung des Besitzers vom 01.01.2027). Ab 110,5° berührt der Oberarm die Basis, der Treiber schaltete bisher erst bei 111° ab. Am alten CAD war es noch enger, 108,5°. Aufgefallen ist es nie, weil das Prüfwerkzeug nur Nachbarglieder kannte.
+- **Alle Prüfungen bestehen,** 1427 ohne Fehler. Ebenso alle Abläufe außer der Griffserie, die schon vorher nicht reichte.
+- **Ein Absturz der Kameramessung ist behoben.** Der Fehler steckte schon auf `main`, mit dem neuen Armmodell brach er jeden der ersten drei Läufe mit Fehlerfällen ab. Seit der Reparatur vom 02.01.2027 laufen sie durch.
+- **Der neue Arm passt an den HomeMy,** wenn die J1-Achse wie geplant 26 cm neben der Robotermitte sitzt. Die Halteplatte im CAD ist nur ein Ansatz, die Adapterplatte zum Hublift ist noch nicht entworfen (Angabe des Besitzers vom 02.01.2027).
+
+### Neu gerechnet
+
+Zur Gegenprobe liefen die Werkzeuge auch mit dem alten Arm und dem Körpermodell des HomeMy. Dabei kamen genau die bisherigen Tabellen heraus.
+
+| Datei | Ergebnis mit dem neuen Arm |
+| --- | --- |
+| `blicke.txt` | 12634 statt 12911 Blicke, J2 bis 98° statt 101°, also 4° vor der neuen Grenze |
+| `standplatz.yaml` | Die empfohlenen Abstände bleiben bis 1,00 m Höhe gleich, bei 1,05 m sind es 46 statt 43 cm |
+| `abstellen.yaml` | 0,80 m: 8 bis 17 statt 8 bis 14 cm hinter der Kante. 0,95 m: nur noch 11 statt 8 bis 11 cm. So steht es auch in `contracts/auftrag.md` (Zustimmung des Besitzers vom 02.01.2027) |
+| `lagen_wand.yaml` | bleibt. Die 24 Lagen sind mit dem neuen Arm frei und treffen auf 0,65 mm, neu ausgewählte nur auf 0,78 mm |
+| SRDF | bleibt. Fuß und Oberarm berühren sich jetzt in keiner zufälligen Stellung mehr, MoveIt prüft das Paar trotzdem weiter |
+
+### Angepasste Prüfungen
+
+Neun Prüfungen der Bahnplanung nannten Zahlen des alten Arms. Geändert sind sie mit Zustimmung des Besitzers vom 02.01.2027:
+
+| Prüfung | Änderung |
+| --- | --- |
+| „Tragen am Tisch“, vier Prüfungen | Greifpunkt 142 statt 140 mm über der Platte, der Gegenstand 81,8 statt 79,8 mm, zum Körper 35,4 statt 37,1 mm |
+| Breite der Fingerspitzen | erwartet 72 statt 75 mm, gleiche Toleranz. Im CAD sind sie unverändert, das vereinfachte Netz ist neu |
+| Standplatz bei 1,05 m | 46 statt 43 cm |
+| `test_aufrecht.py`, Luft um einen Weg | misst jetzt den wirklichen Abstand wie beim Fahren. Vorher zählte ein in jede Richtung um 10 mm größerer Quader, schräg über Eck also bis zu 17 mm. Daran scheiterten auch mit dem alten Arm 2 von 60 Wegen, mit dem neuen 4 von 58, alle mit mindestens 11,9 mm Luft |
+| `test_umsehen.py`, genaue Prüfung der Blicke | 240 statt 80 Stichproben, weil knappe Fälle seltener geworden sind. Fälschlich frei war keiner von 720 |
+| `test_umsehen.py`, sichere Blicke zuerst | andere Szene, 0,85 statt 0,92 m hoch. In der alten kam der Fall mit dem neuen Arm nicht mehr vor. Gleiche Schwellen |
+
+### Abläufe mit dem neuen Arm
+
+| Ablauf | Ergebnis |
+| --- | --- |
+| `ablauf_halten.py`, nach echter Uhr | alles in Ordnung, 134 Prüfungen, auch mit der neuen Meldung der Gelenkwinkel |
+| `ablauf_sim.py`, `ablauf_planung.py`, `ablauf_kalibrierung.py`, `ablauf_nachmessen.py` | alles in Ordnung |
+| `ablauf_greifen.py` mit MuJoCo | alles in Ordnung, 10 von 10 Griffen |
+| `ablauf_auftrag.py` mit MuJoCo und dem Körpermodell des HomeMy | alles in Ordnung, Dose und Schachtel |
+| `ablauf_serie.py`, die ersten 30 Griffe | 22 gelingen. Zugefasst hat der Greifer 23-mal, gehalten immer, angestoßen ist nichts. Die 8 anderen scheiterten am Umsehen, 5 davon an denselben Stellen wie mit dem alten Arm. Drei Griffe liefen zweimal: Beim ersten Mal war der Rechner überlastet, und der Greifer-Treiber verlor seinen Servo |
+| `ablauf_serie.py`, Fehlerfälle, nach der Reparatur der Kameramessung | acht enden im Halt, auch „Schachtel rutscht heraus“, 1,2 und 4 kg, an denen die Messung vorher abstürzte. Der Not-Halt schaltet die Motoren ab, nach einem schrägen Griff kam der Arm aber nicht ganz zur Ruhe, siehe unten. Einmal von 44 lehnte die Bahnplanung den geraden Rückzug ab, mit halbem Tempo gelang er sofort. Die falsche Meldung „zugestellt“ kommt wie mit dem alten Arm |
+
+**Sieht der neue Arm schlechter?** In der Serie sah es zuerst so aus, mit dem alten Arm waren es in derselben Runde 25 von 30. Eine größere Stichprobe ohne Bahnplanung und Physik (`tools/nachmessen/serie.py`, je 40 gewürfelte Fälle) spricht dagegen:
+
+| Reihe | alter Arm | neuer Arm |
+| --- | --- | --- |
+| Flächen verschiedener Höhe | 40 von 40 | 39 von 40 |
+| Tische | 40 von 40 | 40 von 40 |
+| vollgestellte Flächen | 25 von 29 möglichen | 27 von 28 möglichen |
+
+**Not-Halt nach einem schrägen Griff.** Hält der Arm die Dose um 20° geneigt, dreht sich nach dem Sturz auf den Tisch manchmal noch ein Gelenk mit bis zu 0,1° je Sekunde weiter, und die Prüfung „der Arm liegt still“ schlägt an. Das ist die weiche Haftreibung von MuJoCo (`haftreibung` in `mujoco.yaml`), ein echtes Gelenk bleibt stehen. Mit dem neuen Arm hat es nichts zu tun: Nachgerechnet an je 45 leicht verschiedenen schrägen Griffen kriechen alter und neuer Arm beide in 6 Fällen und gleich schnell. Nach einem waagrechten Griff liegt der Arm jedes Mal still. Die Prüfung ist unverändert.
+
+### Offene Punkte
+
+- **Anbau am HomeMy:** Steht die Adapterplatte vom Linearwagen zu J1 fest, ist die Anbaulage im Repo des HomeMy anzupassen. Näher als 26 cm an der Robotermitte wird es in der Ruhe an der Glocke eng: 12 mm sind es bei 26 cm, 7 mm bei 25,5 cm und 2 mm bei 25 cm.
+- **Falsche Meldung „zugestellt“,** wenn an der Stelle nichts steht: wie im Abschnitt davor.
+- **Griffserie C6:** wie im Abschnitt davor, zu klären an der Karte (D2a).

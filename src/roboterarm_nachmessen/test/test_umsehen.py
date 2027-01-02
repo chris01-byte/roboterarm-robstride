@@ -124,11 +124,28 @@ def test_a_view_counts_as_free_only_if_the_exact_arm_keeps_clear(welt):
     welt.umsicht.naechster(k, umsehen.griffraum(k, ort))
     vorauswahl = np.flatnonzero(welt.umsicht._eng_in[2] == 0)
     fuss, zu_nah = {('arm_base_link', b.name) for b in alles.obstacles}, 0
-    for n in np.random.default_rng(5).choice(vorauswahl, 80, replace=False):
+    for n in np.random.default_rng(5).choice(vorauswahl, 240, replace=False):
         eng = min(clearances(welt.world.geometry, alles, blick.JOINTS, welt.umsicht.q[n], 0.02, skip=fuss).values(), default=0.02)
         assert not welt.umsicht.frei(n) or eng > 0.010
         zu_nah += eng <= 0.010
     assert zu_nah > 3
+
+
+@pytest.mark.parametrize('verdeckt', [1, 2])
+def test_a_view_past_the_object_costs_neither_the_measurement_nor_the_grasp(welt, monkeypatch, verdeckt):
+    """Auf dem Weg zum Griff schaut er auch an dem Gegenstand vorbei, und ein Finger verdeckt den Tisch daneben. So ein Blick misst
+    nichts (messen.BESIDE_IT). Was er vorher gemessen hat, gilt weiter, und beim ersten Blick sieht er einfach noch einmal hin."""
+    scene, ort = vor(welt, 0.77)
+    echt, gemessen = messen.measure, []
+
+    def measure(*args, **kw):
+        r = echt(*args, **kw)
+        gemessen.append(messen.Measurement(False, 'kein Tisch daneben zu sehen', table_z=r.table_z) if len(gemessen) + 1 == verdeckt else r)
+        return gemessen[-1]
+    monkeypatch.setattr(messen, 'measure', measure)
+    fund, war = umsehen_mit(welt, scene, ort, [dose(scene, ort)], gemeldet=ort + [0.04, -0.03])
+    assert len(war) >= verdeckt and not gemessen[verdeckt - 1].ok
+    assert fund.wahl and not fund.grund and np.linalg.norm(fund.messung.center[:2] - ort) < 0.005
 
 
 @pytest.mark.parametrize('hoehe', [0.60, 0.77, 0.90])
@@ -499,7 +516,7 @@ def test_a_line_of_sight_through_the_unseen_counts_as_blocked(welt):
 
 def test_he_prefers_the_view_that_is_sure_to_show_the_object(welt, monkeypatch):
     """Genau dort, wo er am liebsten hindurchsähe, war noch niemand. Es könnte etwas im Bild stehen, also sieht er anders hin."""
-    scene, ort = vor(welt, 0.92, tief=0.14)
+    scene, ort = vor(welt, 0.85, tief=0.14)
     ziel = szene.Cylinder('ziel', (*ort, scene.table_top_z + DOSE[1] / 2), *DOSE)
 
     def blicke(k):

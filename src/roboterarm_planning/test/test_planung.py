@@ -321,7 +321,7 @@ def back_off(scene, dx):
 
 def test_carry_at_the_table_holds_the_object_upright_14_cm_above_the_table(geometry, scene):
     r, t = geometry.poses(dict(zip(JOINTS, deg(*TRAGEN_AM_TISCH))))['arm_grasp_point']
-    assert t[2] - scene.table_top_z == pytest.approx(0.14, abs=0.002)
+    assert t[2] - scene.table_top_z == pytest.approx(0.142, abs=0.002)
     assert r[:, 0] @ [0, 0, 1] > math.cos(math.radians(2)), 'Kameraseite oben, der Gegenstand steht aufrecht'
     assert 0.0 < t[1] < 0.26, 'innerhalb der Schulterlinie, zur Robotermitte hin'
 
@@ -332,8 +332,8 @@ def test_carry_at_the_table_keeps_3_cm_with_the_held_object(geometry, scene, kin
     assert check_path(geometry, scene, JOINTS, [q], skip=fixed_to_body(scene), attached=held(scene, kind),
                       margin=0.03) is None
     gaps = clearances(geometry, scene, JOINTS, q, 0.2, skip=fixed_to_body(scene), attached=held(scene, kind))
-    assert min(d for (_, body), d in gaps.items() if body == 'tisch') == pytest.approx(0.080, abs=0.0005), 'laut Vertrag 8 cm'
-    assert min(d for (_, body), d in gaps.items() if body.startswith('koerper')) == pytest.approx(0.037, abs=0.0005)
+    assert min(d for (_, body), d in gaps.items() if body == 'tisch') == pytest.approx(0.0818, abs=0.0005), 'laut Vertrag mindestens 8 cm'
+    assert min(d for (_, body), d in gaps.items() if body.startswith('koerper')) == pytest.approx(0.0354, abs=0.0005)
 
 
 def test_carry_at_the_table_keeps_the_arm_off_the_can(geometry, scene):
@@ -556,7 +556,7 @@ def test_the_gripper_counts_half_open_and_fully_open(geometry):
     p = geometry.points['arm_link6']
     vorn = p[p[:, 2] < -0.170]
     assert np.ptp(p[p[:, 2] < -0.130][:, 0]) == pytest.approx(0.140, abs=0.002)
-    assert np.ptp(vorn[vorn[:, 2] < -0.198][:, 0]) == pytest.approx(0.075, abs=0.003), 'ganz vorn nur halb offen'
+    assert np.ptp(vorn[vorn[:, 2] < -0.198][:, 0]) == pytest.approx(0.072, abs=0.003), 'ganz vorn nur halb offen'
     dazwischen = np.abs(vorn[:, 0])
     assert dazwischen.min() == pytest.approx(0.021, abs=0.001) and not np.any(np.abs(dazwischen - 0.0) < 0.020)
     drin = np.zeros(len(p), bool)

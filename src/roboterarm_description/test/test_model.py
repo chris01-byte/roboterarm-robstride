@@ -18,7 +18,7 @@ PREFIX = 'arm_'
 JOINTS = ['j1', 'j2', 'j3', 'j4', 'j5', 'j6']
 LINKS = ['base_link', 'link1', 'link2', 'link3', 'link4', 'link5', 'link6']
 # Grenzen in Grad, wie in contracts/gelenke.md
-LIMITS_DEG = {'j1': (-120, 10), 'j2': (0, 105), 'j3': (-30, 150),
+LIMITS_DEG = {'j1': (-120, 10), 'j2': (0, 102), 'j3': (-30, 150),
               'j4': (-118, 118), 'j5': (-10, 200), 'j6': (-119, 100)}
 ZERO = dict.fromkeys(JOINTS, 0.0)
 # Haltungen aus der Armprüfung, in Grad
@@ -172,10 +172,10 @@ def test_lengths(model, cad):
     assert (j6[2] - grasp[2]) * 1000 == pytest.approx(z['j6'] - cad['gripper']['grasp_point'][2], abs=0.02)
     assert (j6[2] - tip[2]) * 1000 == pytest.approx(z['j6'] - cad['gripper']['tip_z'], abs=0.02)
     # die Maße aus hardware/cad/README.md
-    assert (j2[2] - j4[2]) * 1000 == pytest.approx(288.9, abs=0.06)
+    assert (j2[2] - j4[2]) * 1000 == pytest.approx(290.9, abs=0.06)
     assert (j4[2] - j6[2]) * 1000 == pytest.approx(161.8, abs=0.06)
     assert (j6[2] - grasp[2]) * 1000 == pytest.approx(187.2, abs=0.06)
-    assert (j6[2] - tip[2]) * 1000 == pytest.approx(206.3, abs=0.06)
+    assert (j6[2] - tip[2]) * 1000 == pytest.approx(206.2, abs=0.06)
 
 
 def test_zero_pose(model):
@@ -272,7 +272,7 @@ def test_limits_stay_clear_of_the_cad_contacts():
 
     Die Grenze des Treibers liegt 3° hinter dem Vertrag, bei J2 6° (roboterarm_robstride/config/motoren.yaml).
     Auch sie und noch 1° Luft bleiben vor der Stelle, an der sich die Glieder eines Gelenks im CAD berühren
-    (tools/cad/grenzen_pruefen.py).
+    (tools/cad/grenzen_pruefen.py). Dasselbe gilt gegen das Glied davor: Bei J2 ist das die Basis.
     """
     cad = json.loads((PKG / 'config' / 'grenzen_cad.json').read_text(encoding='utf-8'))
     motors = yaml.safe_load((PKG.parent / 'roboterarm_robstride' / 'config' / 'motoren.yaml').read_text(encoding='utf-8'))
@@ -281,11 +281,13 @@ def test_limits_stay_clear_of_the_cad_contacts():
         lo, hi = LIMITS_DEG[g['gelenk']]
         j = motors['joints']['arm_' + g['gelenk']]
         spare = j.get('limit_margin_deg', motors['limit_margin_deg']) + 1
-        if g['beruehrt_unten'] is None:
-            assert g['gedreht'][0] <= lo - spare, g
-        else:
-            assert lo - spare >= g['beruehrt_unten'], g
-        if g['beruehrt_oben'] is None:
-            assert g['gedreht'][1] >= hi + spare, g
-        else:
-            assert hi + spare <= g['beruehrt_oben'], g
+        assert ('uebernaechstes' in g) == (g['gelenk'] != 'j1')
+        for b in (g, g.get('uebernaechstes', g)):
+            if b['beruehrt_unten'] is None:
+                assert b['gedreht'][0] <= lo - spare, b
+            else:
+                assert lo - spare >= b['beruehrt_unten'], b
+            if b['beruehrt_oben'] is None:
+                assert b['gedreht'][1] >= hi + spare, b
+            else:
+                assert hi + spare <= b['beruehrt_oben'], b

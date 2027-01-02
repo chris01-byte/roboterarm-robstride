@@ -51,7 +51,7 @@ Die Lage ist mit `tools/kalibrierung/studie.py` gewählt. Für jede Lage: alle K
 | 0,80 m | 1,13 m | 15 | 1,18 mm | 2,59 mm |
 | 0,50 m | 1,00 m | 0 | – | – |
 
-Gewählt: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden bei ganz oben stehendem Hub. Bei 0,50 m müsste der Ellenbogen weiter als 120° einknicken, bei 0,80 m reicht der Arm kaum noch.
+Gewählt: 0,60 m vor der Schulter, Brettmitte 1,00 m über dem Boden bei ganz oben stehendem Hub. Mit dem Armmodell vom 01.01.2027 sind die 24 Lagen nachgeprüft und bleiben: Sie sind frei, das Brett liegt ganz im Bild, und die Fingerspitze trifft quer auf 0,65 mm (120 Ziehungen, quadratisches Mittel). Eine neue Auswahl mit `lagen_erzeugen.py` war mit 0,78 mm schlechter. Bei 0,50 m müsste der Ellenbogen weiter als 120° einknicken, bei 0,80 m reicht der Arm kaum noch.
 
 Angenommen ist dabei: Ecken 0,2 px nach Mittelung über 8 Bilder, Gelenkwinkel 0,03°, Spiel an J2 ±0,05°, Nullpunkte J2 bis J5 ±0,5°, Kamerasitz ±5 mm und ±1,5°, J1 und J6 ±0,2° nach B1. Die Werte „quer“ gelten quer zur Greifrichtung. Der Tiefenfehler der Gemini selbst ist nicht enthalten, er wirkt vor allem längs der Greifrichtung.
 
