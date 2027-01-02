@@ -1,6 +1,6 @@
 # MuJoCo: Bericht
 
-Bericht zum Auftrag in [`mujoco_konzept.md`](mujoco_konzept.md). Nach jeder Stufe kommt ein Abschnitt dazu, am Ende die Griffserie C6 aus dem Masterplan.
+Bericht zum Auftrag in [`mujoco_konzept.md`](mujoco_konzept.md). Nach jeder Stufe kommt ein Abschnitt dazu, danach die Griffserie C6 aus dem Masterplan und die Werte des Besitzers vom 01.01.2027: Massen aus dem CAD und Silikonbacken.
 
 ## M0: Einrichten und Rauchtest
 
@@ -452,6 +452,8 @@ Stand: 22.12.2026, Zweig `mujoco/m4-auswertung` von `main` mit Commit f2e99b4. D
 
 ### Kurz
 
+Die Zahlen dieser Stufe gelten für Reibwert 0,6. Mit den Silikonbacken sind sie überholt, siehe „Massen aus dem CAD und Silikonbacken“ am Ende.
+
 - **20 N je Finger halten in jedem gerechneten Fall,** im ungünstigsten mit 2,7-facher Reserve, sonst mit 3,5- bis 11-facher.
 - **Beim Tragen braucht es rund 1 N mehr als die Regel** `m·g / (2·µ)`, genau 0,6 bis 1,2 N. Beim bloßen Anheben sind es 0,1 bis 0,3 N.
 - **Für empfindliche Gegenstände sind 20 N viel.** Der Becher braucht beim Tragen 3 N. Mit 9 N hätte er noch dreifache Reserve.
@@ -673,3 +675,159 @@ Die übrigen 11 kommen der Glocke des Roboters zu nah (7) oder starten so tief a
 ### Frage an die Person
 
 Darf `mujoco/c6-griffserie` nach `main`, als Vorspulen ohne Zusammenführungscommit? Mit dabei ist der Commit mit der Zustimmung zu T4 (b6d72dc). Antwort vom 24.12.2026: ja.
+
+## Massen aus dem CAD und Silikonbacken
+
+Stand: 01.01.2027, Zweig `mujoco/cad-massen-silikon` von `main` mit Commit a187039. Der Besitzer hat sein CAD-Modell des Arms übergeben (`HomeMy_Arm_rechts`, Fusion, 01.01.2027, mit Massen, Schwerpunkten und Trägheiten) und die Backen beschrieben: aus vollem Silikon gegossen, Shore-Härte 32. Gerechnet ist das als Shore A, die übliche Skala für Gießsilikon. Für die Reibung sollten Näherungswerte gesucht werden.
+
+### Kurz
+
+- **Der Arm ist laut CAD schwerer als angenommen:** 2,93 statt 2,50 kg ab J1. Jede Momentgrenze reicht weiter, und in jedem Ausfall hält der Arm oder senkt sich langsam ab.
+- **Silikon greift auf glatten, runden Dingen schlechter als gedacht.** Gemessen an Silikon dieser Härte sinkt der Reibwert mit dem Druck, auf Stahl bis 0,26. Bisher galt 0,6 für alles.
+- **Die Dose hält bei 20 N noch mit 2,3-facher statt 5-facher Reserve.** Im ungünstigen Fall rutscht sie.
+- **Die Griffserie C6 schafft nur noch 74 von 90 Griffen,** verlangt sind 81. Das liegt am Umsehen vom 26.12.2026, nicht an diesen Werten. Alle anderen Abläufe bestehen.
+- **Der Reibwert muss gemessen werden,** bevor der Greifer etwas Wertvolles trägt. Ein Versuch mit zwei Litern Wasser und einer Kofferwaage genügt, siehe unten.
+
+### Massen
+
+| Glied | bisher | CAD | Schwerpunkt bisher | Schwerpunkt CAD |
+| --- | --- | --- | --- | --- |
+| Segment 1 | 0,430 kg | 0,626 kg | 0 / 0 / −45 mm | 0 / 1 / −44 mm |
+| Segment 2 | 0,500 kg | 0,613 kg | 0 / 0 / −66 mm | 0 / −7 / −66 mm |
+| Segment 3 | 0,540 kg | 0,560 kg | 0 / 0 / −157 mm | 0 / 5 / −162 mm |
+| Segment 4 | 0,350 kg | 0,341 kg | 0 / 0 / −82 mm | 0 / −1 / −83 mm |
+| Segment 5 | 0,350 kg | 0,340 kg | 0 / 0 / −45 mm | 4 / 0 / −47 mm |
+| Hand mit Greifer und Kamera | 0,330 kg | 0,452 kg | 0 / 7 / −93 mm | 0 / 9 / −94 mm |
+
+- **Umrechnung:** Das CAD zeichnet den Arm mit J5 auf −90° und um 90° gedreht. Die Werte sind in die Rahmen des URDF umgerechnet. Dazu kommen die Trägheitstensoren in `mujoco.yaml`, vorher waren sie aus den Kollisionskörpern geschätzt.
+- **Plausibel:** Die Motoren stehen mit 405 g (RS02) und 310 g (RS00) darin, die Druckteile massiv mit 1,23 g/cm³. Mit weniger Füllung gedruckt ist der Arm leichter. Die früheren 2,50 kg könnten daher kommen. Einmal wiegen klärt es: Ab J1 müssten es 2,93 kg sein.
+- **Nicht übernommen:** die Masse der Finger. Im CAD hat jedes Teil des Greifers dieselbe mittlere Dichte von 2,17 g/cm³, Silikon wie Stahl. Die Summe der Hand mag stimmen, die Aufteilung nicht.
+- **`grasp_point`** steht jetzt in `sim.yaml` wie im URDF. Damit ist der Vorschlag aus M1 erledigt.
+
+Was die Motoren damit tragen, gerechnet wie in [`treiber.md`](treiber.md), mit 0,85 kg am Greifpunkt:
+
+| Gelenk | braucht bisher | braucht jetzt | Grenze | Reserve jetzt |
+| --- | --- | --- | --- | --- |
+| J2, am Gelenk | 12,9 Nm | 13,7 Nm | 20 Nm | 1,46-fach |
+| J3 | 4,8 Nm | 5,1 Nm | 6 Nm | 1,18-fach |
+| J4 | 4,8 Nm | 5,1 Nm | 6 Nm | 1,18-fach |
+| J5 und J6 | 1,95 Nm | 2,07 Nm | 3 Nm | 1,45-fach |
+
+J4 gibt in der ungünstigsten Stellung ab 1,19 kg nach, vorher ab 1,27 kg. Zu schwer ist ein Gegenstand ab 0,95 kg, das passt weiter. Nach der 1,5-fachen Regel aus `motoren.yaml` kämen J2 auf 4,5 statt 4,0 Nm am Motor und J5 und J6 auf 3,5 statt 3,0 Nm. Geändert ist dort nichts, das sind Sicherheitswerte.
+
+### Was über die Reibung zu finden ist
+
+Passende Messwerte gibt es an Dragon Skin 30, einem Silikon mit Shore A 30 ([Meccanica 58, 2023](https://doi.org/10.1007/s11012-023-01719-5), Tabelle 2, frei zugänglich). Trocken, sauber, gleitend:
+
+| Druck | Stahl, 20 °C | Pappe, 20 °C | Acrylglas, 10 °C |
+| --- | --- | --- | --- |
+| 12 kPa | 0,63 | 0,71 | 0,57 |
+| 35 kPa | 0,45 | 0,62 | 0,39 |
+| 59 kPa | 0,36 | 0,58 | 0,33 |
+| 83 kPa | 0,30 | | |
+| 106 kPa | 0,26 | | |
+
+- **Je mehr Druck, desto kleiner der Reibwert.** Die Kraft, die das Silikon seitlich überträgt, nähert sich auf Stahl einer Grenze von etwa 42 kPa. Fester zudrücken hilft dann kaum noch.
+- **Zweite Quelle:** An Backen aus demselben Silikon hielten glatte mehr als geriffelte, trocken und nass ([Int. J. Adv. Manuf. Technol., 2025](https://doi.org/10.1007/s00170-025-16625-1)).
+- **Kippversuche täuschen:** Liegt ein Gegenstand nur mit seinem Gewicht auf, ist der Druck winzig und der Reibwert zu gut.
+
+### Was das für diese Backen heißt
+
+Im CAD hat die Backe Stege von 2,5 mm Breite mit 0,6 mm tiefen Rillen dazwischen und in der Mitte ein Schraubenloch. Anliegen kann die Hälfte ihrer 634 mm². Gerechnet ist sie als Silikonschicht auf starrem Finger (Elastizitätsmodul 1,24 MPa aus Shore A 32), mit den Messwerten von oben:
+
+| Gegenstand bei 20 N | liegt auf | Druck | Reibwert |
+| --- | --- | --- | --- |
+| Dose oder Becher, 65 mm, glatt | 69 mm² | 290 kPa | 0,11, weit außerhalb der Messwerte |
+| dieselbe Dose, Backe ohne Rillen | 139 mm² | 143 kPa | 0,20 |
+| ebene Wand der Pappschachtel | 317 mm² | 63 kPa | 0,57 |
+
+Die Rechnung für die Dose reicht über die Messwerte hinaus und rechnet mit gleitender Reibung. Haften ist meist besser. Deshalb gilt als Näherung der kleinste wirklich gemessene Wert, und die 0,12 rechnet die Studie als ungünstigen Fall mit:
+
+| Wert in `greifer.yaml` | bisher | jetzt | Vermerk |
+| --- | --- | --- | --- |
+| `reibwert`, glattes Metall, Glas, Kunststoff | 0,6 | 0,25 | Näherung aus der Messung bei 106 kPa |
+| `reibwert_je_art`, Pappe | 0,6 | 0,55 | Näherung aus der Messung bei 59 kPa |
+| `steifigkeit_n_mm` | 30 | 24 | Gestänge 30 N/mm (Annahme), dahinter die Backe mit 128 N/mm |
+
+### Greifkraft neu gerechnet
+
+`ros2 run roboterarm_mujoco studie`, kleinste Kraft je Finger beim Tragen und Reserve der 20 N:
+
+| Fall | Dose 0,40 kg | Becher 0,25 kg | Schachtel 0,20 kg |
+| --- | --- | --- | --- |
+| bisher, Reibwert 0,6 | 3,9 N, 5,1-fach | 3,0 N, 6,8-fach | 2,5 N, 8,1-fach |
+| **Vorgabe: 0,25 glatt, 0,55 Pappe** | **8,9 N, 2,3-fach** | **6,1 N, 3,3-fach** | **2,6 N, 7,8-fach** |
+| Masse +30 % | 11,5 N, 1,7-fach | 7,8 N, 2,6-fach | 3,3 N, 6,1-fach |
+| Reibwert 0,12 für alles | 18,2 N, 1,1-fach | 12,3 N, 1,6-fach | 9,7 N, 2,1-fach |
+| ungünstig: 0,12 und Masse +30 % | 23,5 N, **hält nicht** | 15,9 N, 1,3-fach | 12,5 N, 1,6-fach |
+
+- **Die Steifigkeit zählt weiter kaum:** 12 oder 48 N/mm ändern die Kraft um höchstens 0,1 N.
+- **Stromausfall beim Tragen am Tisch:** Die Dose schlägt auf und fällt jetzt aus den Backen. Mit Reibwert 0,6 blieb sie darin.
+- **Die Empfehlung aus M4,** Becher mit 9 N und Schachtel mit 7 N zu greifen, gilt für den Becher nicht mehr. Bis zur Messung bleibt es bei 20 N für alles.
+
+### Abläufe mit den neuen Werten
+
+Mit MuJoCo, im Gleichtakt, wenn nichts anderes dabeisteht. Gelaufen ist die Serie auf `main` mit Commit 640f7e3 und dazu der Bodenkorrektur der Karte (7b74982, noch nicht auf `main`), die übrigen Abläufe auf 640f7e3 oder a187039, dazwischen liegt nur der Akku-Schutz. Ohne die Bodenkorrektur hält der Arm die Unterseite des 3 cm dicken Prüftischs für den Boden und findet auch mit den alten Werten viele Griffe nicht.
+
+| Ablauf | Ergebnis |
+| --- | --- |
+| `ablauf_sim.py`, `ablauf_planung.py`, `ablauf_kalibrierung.py`, `ablauf_nachmessen.py` | alles in Ordnung |
+| `ablauf_halten.py`, nach echter Uhr | alles in Ordnung, 116 Prüfungen. Auch der schwerere Arm hält bei jeder Ursache oder senkt sich langsam ab, höchstens mit 0,48 rad/s |
+| `ablauf_auftrag.py` | alles in Ordnung, mit dem Körpermodell des HomeMy (`ROBOTERARM_KOERPER`): Dose und Schachtel mit MuJoCo, der Becher mit der Attrappe, geholt, gefahren und abgestellt. Mit dem Beispielmodell dieses Repos geht es nicht, auch nicht auf `main`: Dessen Glocke steht der Fahrhaltung im Weg |
+| `ablauf_greifen.py` | alles in Ordnung: 10 von 10 Griffen, jeder Fehlerfall endet im Halt. Mit der Attrappe ebenso, nur rutschte dort die 1,2-kg-Dose beim Anheben heraus, siehe unten |
+| `ablauf_serie.py`, Fehlerfälle | acht enden im Halt, der Not-Halt schaltet die Motoren wie gewollt ab. Zwei Meldungen sind falsch, siehe unten |
+| `ablauf_serie.py`, 90 Griffe | **74 von 90, verlangt sind 81** |
+
+**Die Griffserie reicht damit nicht mehr. An Massen und Silikon liegt es nicht:**
+
+- **Der Griff hält.** Mit den neuen Werten fasste der Greifer in Serie und Wiederholungen 86-mal zu, und 86-mal blieb der Gegenstand fest. Der Arm stieß nirgends an.
+- **Es scheitert am Umsehen,** davor oder danach:
+
+| Woran | Griffe |
+| --- | --- |
+| Auf dem Weg zum Griff blieb Raum, den die Kamera nicht gesehen hat | 5 |
+| Für jeden Griff stand laut Karte etwas im Weg, obwohl auf dem Tisch nur der Gegenstand stand | 4 |
+| Kein Vorgriff gefunden | 2 |
+| Lage um 5,2 und 8,5 mm falsch gemessen, erlaubt sind 5 mm. Gegriffen hat er trotzdem | 2 |
+| Schachtel 70 statt 66 mm breit gegriffen | 1 |
+| Nach dem Abstellen kein Weg zurück nach Ruhe | 2 |
+
+- **Gegenprobe:** Die 11 Griffe, die im ersten Anlauf misslangen, liefen noch einmal mit beiden Werten. Mit den alten gelangen 5, mit den neuen 6, und die Gründe waren dieselben.
+- **Seit dem 24.12.2026 ist die Aufgabe schwerer.** Damals kannte die Planung den Tisch und alles rundherum, und 90 von 90 Griffen gelangen. Seit dem 26.12. gilt alles als belegt, was die Handkamera nicht selbst gesehen hat.
+
+**Der Arm kann stecken bleiben.** Dreimal, einmal davon mit den alten Werten, stand nach dem Loslassen eine belegte Zelle der Karte näher als 10 mm am Arm. Dann findet er keinen Weg mehr mit 10 mm Luft, weder nach Ruhe noch zum nächsten Blick. In der Serie konnten deshalb nach Griff 78 zwölf Griffe nicht beginnen. Sie sind in neuen Läufen nachgeholt und zählen oben mit diesem Anlauf. Am echten Roboter bliebe der Arm über dem Tisch stehen, bis jemand hilft. Er hält dabei, er fällt nicht.
+
+**Schwere glatte Dinge rutschen, bevor der Arm sie wiegt.** Bei 20 N je Finger und Reibwert 0,25 halten die Backen 1,02 kg. Die 1,2-kg-Dose fiel in der Attrappe beim Anheben auf den Tisch zurück, der Arm brach ab und meldete das. In MuJoCo rutscht sie so langsam, dass er sie noch als zu schwer erkennt. Der Fehlerfall „zu schwer“ in `ablauf_greifen.py` nimmt deshalb jetzt eine Schachtel mit 1,2 kg, Pappe halten die Backen bis 2,2 kg. Verlangt ist dasselbe wie vorher: auf 0,1 kg genau erkannt und wieder abgestellt.
+
+**Zwei falsche Meldungen:**
+
+- Steht an der gemeldeten Stelle nichts, sagt der Arm „zugestellt“ statt „nicht gefunden“, auch mit den alten Werten. Ein einziger zweifelhafter Blick genügt dafür. Das ist offen.
+- Eine 4-kg-Dose meldete er als „etwa 1,2 kg“: Die Backen rutschten an ihr hoch, und die Motoren spürten nur die Reibung. Behoben: Ab 1,0 kg sagt er jetzt „mindestens“ (`rutscht_ab_kg` in `gewicht.yaml`, Zustimmung des Besitzers vom 01.01.2027). Ab wann etwas zu schwer ist, bleibt gleich. Die Abläufe nehmen „mindestens“ dafür nur noch über 2 kg hin, darunter muss das Gewicht auf 0,1 kg stimmen.
+
+Die Karte gehört nicht zu diesem Zweig. Auf `claude/geisterpunkte` liegt ein Versuch gegen „für jeden Griff steht etwas im Weg“.
+
+### So lässt sich die Reibung zu Hause messen
+
+Der Versuch trifft Form und Druck wie am Greifer bei 20 N. Nötig sind eine Backe, der Gegenstand, 2 kg Gewicht (zwei Liter Wasser) und eine Kofferwaage.
+
+1. Dose auf die Seite legen und gegen Rollen sichern, zum Beispiel zwischen zwei Büchern.
+2. Backe mit den Rillen nach unten oben auf die Dose legen, die Rillen längs der Dose, so wie sie im Greifer anliegt.
+3. Die 2 kg mittig auf die Backe stellen. Ein Brettchen dazwischen hilft.
+4. Die Backe mit der Kofferwaage langsam längs der Dose ziehen, bis sie rutscht, und die Anzeige ablesen. Dreimal.
+5. Reibwert = Anzeige in kg geteilt durch 2.
+
+Dasselbe mit Becher und Schachtel, einmal mit sauberer und einmal mit staubiger Backe.
+
+| Anzeige | Reibwert | Bedeutung |
+| --- | --- | --- |
+| unter 0,3 kg | unter 0,15 | Die Dose rutscht bei 20 N beinahe. Backen ändern |
+| um 0,5 kg | 0,25 | wie hier angenommen |
+| ab 0,8 kg | ab 0,4 | gut, mehr als dreifache Reserve |
+
+**Backen verbessern:** Nach derselben Rechnung halten glatt gegossene Backen an der Dose 8,1 statt 4,6 N, also das 1,75-Fache, glatte mit Shore A 10 sogar 10,4 N. Der Versuch zeigt, ob das stimmt.
+
+### Offene Punkte
+
+- **Das Armmodell zeigt noch das CAD vom 19.12.2026.** Im neuen liegt die J2-Achse 2 mm höher (J2 bis J4 290,9 statt 288,9 mm), der J1-Motor 7 mm höher, und der J2-Halter ist neu. Die Glieder ab J3 sind gleich. So wird der Arm gebaut (Besitzer, 01.01.2027), das Armmodell zieht in einem eigenen Schritt nach (`tools/cad/`).
+- **Die Griffserie C6 und das Steckenbleiben nach dem Loslassen:** siehe oben, zu klären an der Karte (D2a).
+- **Momentgrenzen von J2, J5 und J6:** siehe oben, zu entscheiden mit A5.

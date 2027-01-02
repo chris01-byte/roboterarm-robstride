@@ -11,10 +11,11 @@ schließen, 30 mm anheben, wiegen, prüfen, tragen, zurück, absetzen,
 öffnen, zurückziehen, Ruhe. Die Dose bleibt stehen, wo der Arm sie abstellt. Die
 nächste Runde bekommt die Stelle wie von der OAK, 1 bis 3 cm daneben, und misst neu.
 
-Danach drei Fehlerfälle: die Dose ist vor dem Schließen weg, die Dose rutscht nach
-dem Anheben heraus, und die Dose ist zu schwer. Die ersten beiden enden im Halt, die
-schwere stellt der Arm gleich wieder ab. Danach geht er in Ruhe. Jedes Ergebnis steht
-mit einem Satz für die Person auf arm/griff (contracts/griff.md).
+Danach die Fehlerfälle: die Dose ist vor dem Schließen weg, die Dose rutscht nach dem
+Anheben heraus, eine Schachtel ist zu schwer, und beim Tragen fallen USB-Kabel und Strom
+des Greifers aus. Die ersten beiden enden im Halt, die Schachtel stellt der Arm gleich
+wieder ab. Danach geht er in Ruhe. Jedes Ergebnis steht mit einem Satz für die Person auf
+arm/griff (contracts/griff.md).
 
 Die ganze Zeit hört das Skript auf arm/frei (contracts/frei.md) und rechnet nach: Meldete der
 Wächter den Arm als frei, war dann wirklich rundherum Luft?
@@ -55,7 +56,9 @@ ROUNDS = 10
 FORCE = 20.0            # N je Finger
 LIFT = 0.03             # C5: 30 mm anheben
 SPARE = 0.020           # so viel weiter als die Dose öffnet der Greifer vor dem Zustellen
-SCHWER = 1.2            # die zu schwere Dose, kg. Erlaubt sind 0,85
+SCHWER = 1.2            # der zu schwere Gegenstand, kg. Erlaubt sind 0,85
+SCHWER_ART = 'schachtel'        # eine glatte Dose halten die Silikonbacken bei 20 N nur bis 1,02 kg (greifer.yaml), sie
+                                # rutscht heraus, bevor der Arm sie wiegt
 GRENZEN = [j.limit_torque * j.gear_ratio for j in joints.load().joints]     # Momentgrenze je Gelenk, Nm
 LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 SUCCEEDED, ABORTED = 4, 6
@@ -507,10 +510,14 @@ def finish(c, looker, planer, scene, home, ctx):
 
 def richtig_gemeldet(c, ergebnis, kg=None, steht=None):
     """Steht das Ergebnis so auf arm/griff, wie Roboter und App es lesen? kg: das wahre Gewicht. steht: wo der Gegenstand
-    vor dem Roboter wirklich steht, wenn der Arm ihn von hier aus nicht greifen kann; auf 1 cm muss das in der Meldung stehen."""
+    vor dem Roboter wirklich steht, wenn der Arm ihn von hier aus nicht greifen kann; auf 1 cm muss das in der Meldung stehen.
+
+    Das Gewicht muss auf 0,1 kg stimmen. Nur was der Arm gar nicht heben kann, ab 2 kg, darf er mit „mindestens“ zu leicht
+    nennen: Ein Motor gibt nach, oder es rutscht durch die Backen."""
     m = c.gelesen or {}
+    gemeldet = m.get('gewicht_kg') or 0.0
     passt = m.get('ergebnis') == ergebnis and bool(m.get('text')) and (
-        kg is None or abs((m.get('gewicht_kg') or 0.0) - kg) <= 0.10 or m.get('gewicht_mindestens'))
+        kg is None or abs(gemeldet - kg) <= 0.10 or kg > 2.0 and bool(m.get('gewicht_mindestens')) and gemeldet < kg)
     if steht is not None:
         wo = m.get('ort') or {}
         daneben = math.dist([wo.get(k, math.inf) for k in 'xyz'], steht)
@@ -563,21 +570,22 @@ def main():
     looker.spin(1.0)
     passed = 0
     for n, fault in enumerate([None] * args.runden + [f for f in FAELLE if f in args.faelle]):
+        art = SCHWER_ART if fault == 'zu_schwer' else 'dose'
         if fault in ('verloren', 'zu_schwer', 'usb'):
-            c.place(x0, y0, kg=SCHWER if fault == 'zu_schwer' else None)
+            c.place(x0, y0, art, kg=SCHWER if fault == 'zu_schwer' else None)
             looker.spin(1.0)
         truth = np.array(c.objects['ziel'][2:4])
         a, miss = rng.uniform(0, 2 * math.pi), rng.uniform(0.01, 0.03)
         hint = truth + miss * np.array([math.cos(a), math.sin(a)])
         title = {None: f'Griff {n + 1}', 'weg': 'Fehlerfall: Dose vor dem Schließen weg',
                  'verloren': 'Fehlerfall: Dose rutscht nach dem Anheben heraus',
-                 'zu_schwer': f'Fehlerfall: Dose wiegt {SCHWER} kg',
+                 'zu_schwer': f'Fehlerfall: {SCHWER_ART.capitalize()} wiegt {SCHWER} kg',
                  'usb': 'Fehlerfall: USB-Kabel und Strom des Greifers fallen beim Tragen aus'}[fault]
         print(f'{n + 1}. {title}, gemeldet {miss * 100:.1f} cm daneben', flush=True)
         entry = {'runde': n + 1, 'fehlerfall': fault, 'gemeldet_daneben_mm': round(miss * 1000)}
         scene, ctx = [], {}
         try:
-            result = one_round(c, looker, planer, world, hint, entry, scene, ctx, fault)
+            result = one_round(c, looker, planer, world, hint, entry, scene, ctx, fault, art)
         finally:
             finish(c, looker, planer, scene, (x0, y0), ctx)
         if fault is None and result is True:

@@ -97,7 +97,7 @@ Ab 4.0 ist `mujoco` ein Metapaket. Der kompilierte Teil heißt `mujoco-core`.
 | `welt_node.py` | `WeltNode(MujocoBusNode)` mit `ARM = MujocoWelt` und im selben Prozess `GreiferSeite(GreiferAttrappeNode)`, der Knoten der Greifer-Attrappe vor derselben Welt |
 | `attrappe_mujoco.py` | die Programme `attrappe_mujoco` und `welt_mujoco`, mit Abbruch ohne MuJoCo |
 | `traegheit.py` | rechnet die angenommenen Trägheitstensoren aus den Kollisionskörpern |
-| `config/mujoco.yaml` | nur neue Werte, jeder mit dem Vermerk „gemessen“ oder „Annahme“ |
+| `config/mujoco.yaml` | nur neue Werte, jeder mit dem Vermerk „gemessen“, „CAD“ oder „Annahme“ |
 
 ## Eine Quelle je Wert
 
@@ -130,7 +130,7 @@ Mit Greifer, Tisch und Gegenständen (`baue_welt`):
 
 - **Finger:** zwei Körper an `arm_link6`, je ein Schiebegelenk quer und eins längs. Das zweite folgt dem ersten über ein Polynom, das den Bogen aus `kinematik.pad_shift` auf 0,04 mm trifft. Ihre Masse ist aus der von `arm_link6` herausgenommen, die Hand wiegt und hängt wie vorher.
 - **Hand:** Der Quader des URDF, der den Raum zwischen den Backen füllt, stößt hier nicht an. An seiner Stelle stehen die Finger.
-- **Antrieb:** je Finger ein Positionssteller mit 30 N/mm zum Spindelweg. Die Spindel hemmt selbst, ein Gegenstand drückt sie nicht auf. Die Fingerkraft ist die Kraft der Steller.
+- **Antrieb:** je Finger ein Positionssteller mit der Steifigkeit aus `greifer.yaml` (24 N/mm) zum Spindelweg. Die Spindel hemmt selbst, ein Gegenstand drückt sie nicht auf. Die Fingerkraft ist die Kraft der Steller.
 - **Reibung:** Pad gegen Gegenstand 0,6, alles andere 0,4. MuJoCo nähme sonst den größeren Wert beider Körper, deshalb haben die Pads Vorrang (`priority`).
 - **Gegen Schleichen:** elliptischer Reibkegel, `impratio` 10 und 5 Durchläufe `noslip` mit dem Verfahren „primal“ von MuJoCo 4.
 - **Nachhinken auf Bögen:** Fährt die Hand Bögen, wandert der Gegenstand im Griff ein wenig, auch ohne zu rutschen: 0,2 bis 0,3 mm in 9 s Tragen. MuJoCo gleicht Bewegung im Kontakt mit der Zeitkonstante `solref` aus. Bei den Pads ist sie so klein, wie es der Zeitschritt erlaubt.
@@ -156,7 +156,7 @@ Im Hauptordner mit `pytest` oder mit `colcon test`. Ohne MuJoCo werden sie über
 ## Grenzen
 
 - Die Trägheitstensoren sind Annahmen. Gemessen ist keine Trägheit.
-- Reibwerte, Steifigkeit der Finger und die Form der Pads sind Annahmen. Die Pads sind glatte Quader ohne ihre Rillen, Gegenstände sind starr. Eine echte Dose gibt nach, ein Pappbecher erst recht.
+- Reibwerte, Steifigkeit der Finger und die Form der Pads sind Annahmen. Die Pads sind glatte Quader ohne ihre Rillen, ihr Reibwert gilt je Art des Gegenstands und hängt nicht vom Druck ab. Gegenstände sind starr. Eine echte Dose gibt nach, ein Pappbecher erst recht.
 - Rutscht ein Gegenstand im Griff ab und steht wieder zwischen den Backen auf dem Tisch, merkt der Treiber das nicht. Er erkennt einen Verlust nur daran, dass die Finger 3 mm weiter zugehen.
 - Der Greifer-Treiber läuft nach der Wanduhr, auch im Gleichtakt. Rechnet die Simulation langsamer als Echtzeit, schließt der Greifer für ihn langsamer.
 - Kamerabilder kommen nicht aus MuJoCo. Die Kamera-Attrappen bleiben.

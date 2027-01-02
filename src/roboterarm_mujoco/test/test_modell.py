@@ -120,7 +120,7 @@ def test_jeder_wert_in_mujoco_yaml_traegt_einen_vermerk():
     werte = modell.lade_werte()
     assert set(werte['traegheit_je_kg']) == set(SIM['links'])
     ohne = [f'{gruppe}.{name}' for gruppe, eintraege in werte.items() for name, eintrag in eintraege.items()
-            if eintrag.get('vermerk') not in ('gemessen', 'Annahme')]
+            if eintrag.get('vermerk') not in ('gemessen', 'CAD', 'Annahme')]
     assert ohne == []
 
 

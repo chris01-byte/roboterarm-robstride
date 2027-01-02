@@ -37,7 +37,8 @@ def mit(waage, kg, dazu=(0,) * 6):
 @pytest.mark.parametrize('kg', [0.0, 0.2, 0.85, 1.1])
 def test_it_finds_the_weight_from_the_torques(waage, kg):
     g = waage.wiegen(LEER, mit(waage, kg))
-    assert g.kg == pytest.approx(kg, abs=1e-6) and not g.mindestens and g.erlaubt_kg == 0.85
+    assert g.kg == pytest.approx(kg, abs=1e-6) and g.erlaubt_kg == 0.85
+    assert g.mindestens is g.rutscht is (kg >= 1.0), 'ab 1 kg kann er durch die Backen rutschen'
 
 
 @pytest.mark.parametrize('kg, zu_schwer', [(0.85, False), (0.94, False), (0.96, True)])
@@ -57,6 +58,20 @@ def test_a_motor_at_its_limit_means_at_least_this_much(waage):
     momente[3] = 5.9
     g = waage.wiegen(LEER, Stand(AM_TISCH, tuple(momente)))
     assert g.mindestens and g.zu_schwer
+
+
+def test_from_where_it_may_slip_fits_the_silicone_jaws(waage):
+    """Was die Backen mit der üblichen Kraft auf glattem Metall halten, steht in greifer.yaml. Ändert sich das, muss
+    rutscht_ab_kg mit. Darunter liegt, was noch nicht als zu schwer gilt: Was der Arm trägt, rutscht nicht."""
+    cfg = pytest.importorskip('roboterarm_greifer.anbindung').config()
+    haelt = 2.0 * cfg['attrappe']['reibwert'] * cfg['greifen']['kraft_n'] / gewicht.ERDBESCHLEUNIGUNG
+    assert waage.cfg['erlaubt_kg'] + waage.cfg['toleranz_kg'] < waage.cfg['rutscht_ab_kg'] <= haelt < 1.1
+
+
+def test_without_the_value_nothing_slips(waage):
+    cfg = {k: v for k, v in waage.cfg.items() if k != 'rutscht_ab_kg'}
+    g = Waage(Zweigelenk(), GRENZEN, cfg).wiegen(LEER, mit(waage, 1.1))
+    assert not g.mindestens and not g.rutscht and g.zu_schwer
 
 
 def test_what_does_not_leave_the_table_weighs_at_least_as_much_as_the_arm_pulls(waage):
@@ -118,6 +133,8 @@ def test_too_heavy_says_how_heavy_and_how_much_is_allowed():
     assert (m['gewicht_kg'], m['erlaubt_kg'], m['gewicht_mindestens']) == (1.62, 0.85, False)
     fest = griffmeldung.meldung('zu_schwer', None, Gewicht(1.4, True, 0.85, True))
     assert fest['gewicht_mindestens'] and 'mindestens 1,4 kg, oder etwas hält den Gegenstand fest' in fest['text']
+    rutscht = griffmeldung.meldung('zu_schwer', 'Dose', Gewicht(1.2, True, 0.85, True, rutscht=True))
+    assert rutscht['gewicht_mindestens'] and 'zu schwer: mindestens 1,2 kg. Der Arm' in rutscht['text']
     with pytest.raises(ValueError):
         griffmeldung.meldung('zu_schwer', 'Dose')
 

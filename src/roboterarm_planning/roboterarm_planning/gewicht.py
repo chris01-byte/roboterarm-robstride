@@ -8,8 +8,10 @@ Die Reibung verfälscht das, vor allem am Getriebe von J2. Jedes Gelenk zählt d
 kleiner seine Reibung ist. Am Tisch entscheiden meist J4 und J6.
 
 Steht ein Motor an seiner Momentgrenze, oder kommt der Greifer gar nicht hoch, trägt der Tisch noch mit. Dann wiegt der
-Gegenstand mindestens so viel wie gemessen, oder etwas hält ihn fest.
+Gegenstand mindestens so viel wie gemessen, oder etwas hält ihn fest. Ist er schwerer, als die Backen sicher halten, kann er
+durch sie hindurchrutschen. Auch dann wiegt er mindestens so viel, denn die Motoren spüren nur die Reibung.
 """
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,9 +37,10 @@ class Stand:
 @dataclass(frozen=True)
 class Gewicht:
     kg: float
-    mindestens: bool        # ein Motor stand an seiner Momentgrenze, oder der Gegenstand kam nicht vom Tisch
+    mindestens: bool        # ein Motor stand an seiner Momentgrenze, der Gegenstand kam nicht vom Tisch, oder rutscht
     erlaubt_kg: float
     zu_schwer: bool
+    rutscht: bool = False   # nur deshalb mindestens: Er ist schwerer, als die Backen sicher halten
 
 
 def einstellungen(datei=None):
@@ -48,7 +51,7 @@ def einstellungen(datei=None):
     if len(cfg['reibung_nm']) != 6 or not all(v > 0.0 for v in cfg['reibung_nm']):
         raise ValueError('gewicht.yaml: reibung_nm braucht sechs Werte über null')
     if not (cfg['erlaubt_kg'] > 0.0 and cfg['toleranz_kg'] >= 0.0 and cfg['eichung'] > 0.0 and
-            0.0 < cfg['grenze_anteil'] <= 1.0):
+            0.0 < cfg['grenze_anteil'] <= 1.0 and cfg.get('rutscht_ab_kg', math.inf) > 0.0):
         raise ValueError('gewicht.yaml: ein Wert liegt außerhalb seines Bereichs')
     return cfg
 
@@ -87,7 +90,8 @@ class Waage:
         steht_noch = self.hoehe(voll.winkel) - self.hoehe(leer.winkel) < ABGEHOBEN
         if steht_noch and not zu_schwer:
             raise NichtGewogen('der Greifer ist nicht hochgekommen')
-        return Gewicht(kg, am_ende or steht_noch, erlaubt, zu_schwer)
+        rutscht = not (am_ende or steht_noch) and kg >= self.cfg.get('rutscht_ab_kg', math.inf)
+        return Gewicht(kg, am_ende or steht_noch or rutscht, erlaubt, zu_schwer, rutscht)
 
     def hoehe(self, winkel):
         return float(self.arm.grasp_point(np.asarray(winkel, float))[2, 3])

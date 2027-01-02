@@ -94,7 +94,7 @@ def test_finger_folgen_spindel_und_bogen():
 
 
 def test_ein_gegenstand_drueckt_die_spindel_nicht_auf():
-    """Die Spindel hemmt selbst: Zieht man den Finger mit 30 N auf, gibt nur die Feder von 30 N/mm nach."""
+    """Die Spindel hemmt selbst: Zieht man den Finger mit 30 N auf, gibt nur die Feder nach (steifigkeit_n_mm)."""
     welt = MujocoWelt(CFG, URDF, SIM, netze=False)
     p = Pruefstand(welt)
     p.freigeben()
@@ -102,7 +102,8 @@ def test_ein_gegenstand_drueckt_die_spindel_nicht_auf():
     s = welt.greifer.s_jetzt
     welt.data.qfrc_applied[dof] = 30.0
     p.halte(0.3)
-    assert 1000 * welt.data.qpos[welt._finger_q] == pytest.approx([s + 1.0, s + 1.0], abs=0.03)
+    nach = 30.0 / GREIFER['attrappe']['steifigkeit_n_mm']
+    assert 1000 * welt.data.qpos[welt._finger_q] == pytest.approx([s + nach, s + nach], abs=0.03)
     assert welt.greifer.s_jetzt == s
     welt.data.qfrc_applied[dof] = 0.0
     p.halte(0.3)
@@ -266,11 +267,14 @@ def test_t6_haelt_angehoben_10_s_ohne_rutschen(art):
     assert kraft == pytest.approx(20.0, rel=0.05)
 
 
-@pytest.mark.parametrize('faktor, haelt', [(1.5, True), (1.2, True), (0.8, False), (0.5, False)])
-def test_t7_rutschgrenze_liegt_bei_der_regel(faktor, haelt):
-    """Regel: Je Finger braucht es m·g / (2·µ). Hält 1,2-fach und rutscht 0,8-fach, liegt die Grenze auf 20 %."""
-    welt, p, wege = vor_dem_griff('dose')
-    p.spanne(faktor * MASSEN['dose'] * 9.81 / (2 * MU))
+@pytest.mark.parametrize('art, faktor, haelt', [('dose', 1.5, True), ('dose', 1.2, True), ('dose', 0.8, False),
+                                                ('dose', 0.5, False), ('schachtel', 1.2, True), ('schachtel', 0.8, False)])
+def test_t7_rutschgrenze_liegt_bei_der_regel(art, faktor, haelt):
+    """Regel: Je Finger braucht es m·g / (2·µ). Hält 1,2-fach und rutscht 0,8-fach, liegt die Grenze auf 20 %.
+
+    Auf Pappe greifen die Silikonbacken besser als auf der glatten Dose, µ steht je Art in greifer.yaml."""
+    welt, p, wege = vor_dem_griff(art)
+    p.spanne(faktor * MASSEN[art] * 9.81 / (2 * attrappe.reibwert(GREIFER, art)))
     vorher = im_griff(welt)
     p.fahre(wege['heben'], 1.5)
     p.halte(1.0)

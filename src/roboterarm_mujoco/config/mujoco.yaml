@@ -1,19 +1,19 @@
 # Werte nur für MuJoCo (docs/mujoco_konzept.md). Hier steht nur Neues.
 # Massen, Schwerpunkte, Reibung, Rotorträgheit, Anschlagsabstand, Takt und Schwerkraft stehen in
 # roboterarm_sim/config/sim.yaml, Grenzen und Übersetzungen in roboterarm_robstride/config/motoren.yaml,
-# die Geometrie im URDF. Jeder Wert trägt den Vermerk "gemessen" oder "Annahme".
+# die Geometrie im URDF. Jeder Wert trägt den Vermerk "gemessen", "CAD" oder "Annahme".
 
 # Trägheitstensor je kg Gliedmasse, um den Schwerpunkt aus sim.yaml, in den Achsen des Glieds:
 # [ixx, iyy, izz, ixy, ixz, iyz] in m². MuJoCo nimmt ihn mal der Masse aus sim.yaml.
-# Annahme: gerechnet mit roboterarm_mujoco/traegheit.py aus den Kollisionskörpern des URDF,
-# gleichmäßige Dichte, um den Schwerpunkt dieser Körper. Gemessen ist keine Trägheit.
+# Aus dem CAD des Besitzers vom 01.01.2027 wie die Massen in sim.yaml, mit halb offenem Greifer. Gemessen ist keine Trägheit.
+# Bis zum 31.12.2026 standen hier Werte aus den Kollisionskörpern des URDF (roboterarm_mujoco/traegheit.py).
 traegheit_je_kg:
-  arm_link1: {wert: [1.0558e-03, 1.2135e-03, 8.5592e-04, 2.2815e-08, 6.4662e-07, -1.4577e-05], vermerk: Annahme}
-  arm_link2: {wert: [1.9183e-03, 1.8420e-03, 1.1949e-03, 9.1739e-09, -1.5330e-07, 4.5273e-05], vermerk: Annahme}
-  arm_link3: {wert: [4.6082e-03, 4.8664e-03, 6.0219e-04, 3.1414e-09, 8.8673e-08, 7.5221e-05], vermerk: Annahme}
-  arm_link4: {wert: [1.6329e-03, 1.6634e-03, 4.9565e-04, -2.5533e-09, -6.0144e-08, -4.1349e-05], vermerk: Annahme}
-  arm_link5: {wert: [6.8739e-04, 6.6203e-04, 4.9331e-04, 5.5732e-09, -1.4143e-05, 9.5855e-09], vermerk: Annahme}
-  arm_link6: {wert: [3.8829e-03, 4.5170e-03, 1.2509e-03, 5.0882e-06, -4.1737e-05, -1.1277e-04], vermerk: Annahme}
+  arm_link1: {wert: [9.8723e-04, 9.8981e-04, 7.5804e-04, -2.2572e-08, 9.4618e-07, -1.6737e-05], vermerk: CAD}
+  arm_link2: {wert: [1.4771e-03, 1.3070e-03, 8.9766e-04, 1.6328e-06, -2.5646e-06, 3.3384e-04], vermerk: CAD}
+  arm_link3: {wert: [4.0073e-03, 4.1792e-03, 4.6539e-04, 1.7369e-07, -3.7232e-06, 1.4507e-04], vermerk: CAD}
+  arm_link4: {wert: [6.1745e-04, 6.1046e-04, 4.0944e-04, -3.5553e-08, -4.6666e-09, 5.1330e-05], vermerk: CAD}
+  arm_link5: {wert: [4.6873e-04, 5.0990e-04, 4.4071e-04, -3.5478e-09, -1.9996e-05, -4.5512e-08], vermerk: CAD}
+  arm_link6: {wert: [2.5670e-03, 2.6065e-03, 9.1099e-04, -2.7804e-06, 6.0627e-05, -1.1408e-04], vermerk: CAD}
 
 # Härte der Gelenk-Nebenbedingungen: MuJoCo solref [Zeitkonstante s, Dämpfungsverhältnis] und
 # solimp [dmin, dmax, Breite, Mitte, Potenz]. Annahme: so hart, wie es der Zeitschritt erlaubt

@@ -89,7 +89,7 @@ Pilz lehnt knapp 1 % der geraden Bahnen ab, weil ein Gelenk seine Beschleunigung
 
 Der Vorgriff bleibt mindestens 1° vor jeder Gelenkgrenze (`LIMIT_MARGIN`). Am Vorgriff wird gegen den Durchhang nachgestellt, in der Simulation um bis zu 0,6°. Läge ein Gelenk auf seiner Grenze, lehnte MoveIt das ab. Mit 2° fiel die vorderste Reihe der Griffkarte weg, dort steht J3 im Vorgriff bei 148° bis 149°.
 
-**Wiegen:** Der Arm hebt zuerst nur 3 cm und wiegt dabei. Was über 0,85 kg liegt, mit 0,10 kg Spielraum für die Messung, stellt er denselben Weg gerade wieder ab: Ab 1,27 kg gäbe J4 in der ungünstigsten Stellung nach. In der Simulation liegt die Messung höchstens 0,03 kg daneben, mit dreifacher Reibung 0,05 kg. J2 allein läge wegen seines Getriebes bis 0,5 kg daneben, deshalb zählt jedes Gelenk nach Hebel und Reibung. Am echten Arm sind Reibung und Eichung noch zu bestimmen.
+**Wiegen:** Der Arm hebt zuerst nur 3 cm und wiegt dabei. Was über 0,85 kg liegt, mit 0,10 kg Spielraum für die Messung, stellt er denselben Weg gerade wieder ab: Ab 1,19 kg gäbe J4 in der ungünstigsten Stellung nach. In der Simulation liegt die Messung höchstens 0,03 kg daneben, mit dreifacher Reibung 0,05 kg. J2 allein läge wegen seines Getriebes bis 0,5 kg daneben, deshalb zählt jedes Gelenk nach Hebel und Reibung. Am echten Arm sind Reibung und Eichung noch zu bestimmen.
 
 ## Senkrecht tragen
 
